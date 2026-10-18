@@ -1,4 +1,5 @@
 #include <signal.h>
+#include <string>
 #include <thread>
 #include <unistd.h> // for usleep
 
@@ -14,11 +15,17 @@ void ctrlc(int) {
     exit_requested = true;
 }
 
-int main() {
+int main(int argc, char** argv) {
     LOG_DEBUG("LOG ID : ", log_main_get_id());
 
     Robot robot;
     RestAPI api(robot);
+
+    // --unit-test runs the bench hardware checks (TEST state) once and exits.
+    for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--unit-test")
+            robot.unitTestMode = true;
+    }
 
 #ifndef __CROSS_COMPILE_ARM__
     // Desktop build: no real lidar / I2C hardware.
