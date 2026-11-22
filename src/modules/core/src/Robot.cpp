@@ -26,7 +26,7 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL1{
 const ActuatorFace::actuatorsIdx_t IDX_WALL2{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
-    .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
+    .servoIdx = {SERVO_TURN_LEFT_TOWER, -1, -1}};
 const ActuatorFace::actuatorsIdx_t IDX_WALL3{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
@@ -36,13 +36,13 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL4{
     .electroIdx = {-1, -1, -1},
     .servoIdx = {-1, -1, -1}};
 const ActuatorFace::actuatorsIdx_t IDX_GATE1{
-    .pumpIdx = PUMP_1_NUM,
-    .electroIdx = {EV_7_NUM, -1, -1},
-    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
+    .pumpIdx = 1, // gate pump is pump 1 on the 2027 board
+    .electroIdx = {7, -1, -1}, // electrovalve 7
+    .servoIdx = {SERVO_GRAAL_DOOR_LIFT_LEFT, SERVO_TURN_RIGHT_TOWER, -1}};
 const ActuatorFace::actuatorsIdx_t IDX_GATE2{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
-    .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
+    .servoIdx = {SERVO_GRAAL_DOOR_LIFT_RIGHT, SERVO_BACK_RAIL, -1}};
 } // namespace
 
 Robot::Robot()

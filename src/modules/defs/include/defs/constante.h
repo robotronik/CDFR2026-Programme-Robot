@@ -15,22 +15,16 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define ROBOT_WIDTH 400
 #define OPPONENT_ROBOT_RADIUS 250
 
-// Define the nums of the arduino for the STEPPERS
-#define STEPPER_NUM_1        1
-#define STEPPER_NUM_2        2
-#define STEPPER_NUM_3        3
-#define STEPPER_NUM_4        4
-
-// Define the nums of the arduino for the SERVOS
-#define SERVO_CLAW_CLOSE_1   1
-#define SERVO_SPIN_1         2
-#define SERVO_SPIN_2         3
-#define SERVO_SPIN_3         4
-#define SERVO_SPIN_4         5
-#define SERVO_NUM_6          6
-#define SERVO_NUM_7          7
+// Define the nums of the arduino for the SERVOS (see docs/robot.md)
+#define SERVO_TURN_LEFT_TOWER        1
+#define SERVO_GRAAL_DOOR_LIFT_LEFT   2
+#define SERVO_TURN_RIGHT_TOWER       3
+#define SERVO_GRAAL_DOOR_LIFT_RIGHT  4
+#define SERVO_BACK_RAIL              5
+#define SERVO_FIRE_BULLETS           6
+#define SERVO_7                      7 // not assigned yet
 // Number of servos.
-#define SERVO_COUNT          7
+#define SERVO_COUNT                  7
 
 // Define the nums of the arduino for the SENSORS
 #define BUTTON_SENSOR_NUM    1
@@ -38,23 +32,10 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define SENSOR_NUM_3         3
 #define LS_TOP_NUM           4
 #define LS_BOTTOM_NUM        5
-// Define the nums of the arduino for the PUMPS
-#define PUMP_3_NUM           6
-#define PUMP_2_NUM           7
-#define PUMP_1_NUM           8
 
-// Define the nums of the arduino for the ELECTROVALVES (2027 board, 1..10)
-#define EV_1_NUM             1
-#define EV_2_NUM             2
-#define EV_3_NUM             3
-#define EV_4_NUM             4
-#define EV_5_NUM             5
-#define EV_6_NUM             6
-#define EV_7_NUM             7
-#define EV_8_NUM             8
-#define EV_9_NUM             9
-#define EV_10_NUM            10
-
+// Define the number of pumps and electrovalves on the 2027 Arduino board
+#define PUMP_COUNT           6
+#define EV_COUNT             10
 
 #define TABLE_X_MAX 1000
 #define TABLE_Y_MAX 1500

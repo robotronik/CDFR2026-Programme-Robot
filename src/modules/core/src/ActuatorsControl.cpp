@@ -42,45 +42,12 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 
 bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
     if (pumpIdx <= 0) return true;
-    return arduino.writeSensor(pumpIdx, state);
+    return arduino.setPump(pumpIdx, state);
 }
 
 bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
     if (electroIdx <= 0) return true;
-    return arduino.writeSensor(electroIdx, state);
-}
-// ------------------------------------------------------
-//                   STEPPER CONTROL
-// ------------------------------------------------------
-
-// Example of stepper control
-// Moves the platforms elevator to a predefined level
-// 0:startpos, 1:lowest, 2:Banner, 3:highest
-bool ActuatorsControl::moveColumnsElevator(int level) {
-    static int previousLevel = -1;
-
-    int target = 0;
-    switch (level) {
-    case 0:
-        target = 0;
-        break;
-    case 1:
-        target = 6000;
-        break;
-    case 2:
-        target = 8000;
-        break;
-    case 3:
-        target = 20000;
-        break;
-    }
-    if (previousLevel != level) {
-        previousLevel = level;
-        arduino.moveStepper(target, STEPPER_NUM_2);
-    }
-    int32_t currentValue;
-    if (!arduino.getStepper(currentValue, STEPPER_NUM_2)) return false; // TODO Might need to change this (throw error)
-    return (currentValue == target);
+    return arduino.setElectro(electroIdx, state);
 }
 
 // ------------------------------------------------------
@@ -93,19 +60,17 @@ bool ActuatorsControl::homeActuators() {
 }
 
 void ActuatorsControl::enableActuators() {
-    for (int i = 0; i < 4; i++) {
-        arduino.enableStepper(i);
-    }
-    arduino.enableServos();
+    arduino.enablePower();
 }
 
 void ActuatorsControl::disableActuators() {
-    arduino.stopMotorDC();
-    for (int i = 0; i < 4; i++) {
-        arduino.disableStepper(i);
+    for (int i = 1; i <= PUMP_COUNT; i++) {
+        setPumpState(false, i);
     }
-    setPumpState(false, PUMP_1_NUM);
-    arduino.disableServos();
+    for (int i = 1; i <= EV_COUNT; i++) {
+        setElectroState(false, i);
+    }
+    arduino.disablePower();
 }
 
 // ------------------------------------------------------

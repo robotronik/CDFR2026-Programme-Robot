@@ -543,7 +543,8 @@ void RestAPI::start() {
         int req_id = req_data["id"];
         int req_speed = req_data["speed"];
 
-        // The move is executed from the main loop, not from the API thread.
+        // Run from the main control loop, like the other manual actions, so the
+        // I2C bus is not driven from the HTTP thread.
         manual_currentFunc = [this, req_id, req_value, req_speed] {
             return robot.actuators.moveServoAndWait(req_id, req_value, req_speed);
         };
@@ -551,19 +552,58 @@ void RestAPI::start() {
         return jsonMessage("Successful");
     });
 
-    // Define a route for a POST request to rotate a stepper to a certain value
-    CROW_ROUTE(app, "/set_stepper").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
+    // Define a route for a POST request to enable/disable a pump
+    CROW_ROUTE(app, "/set_pump").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
         json req_data;
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
         if (robot.state() != RobotState::Manual)
-            return jsonError(400, "Cannot rotate stepper when not in MANUAL mode");
+            return jsonError(400, "Cannot control a pump when not in MANUAL mode");
 
-        int req_value = req_data["value"];
+        if (!req_data.contains("id") || !req_data.contains("state"))
+            return jsonError(400, "Missing pump id or state");
+
         int req_id = req_data["id"];
+        bool req_state = req_data["state"];
 
-        robot.arduino.moveStepper(req_value, req_id);
+        if (req_id < 1 || req_id > PUMP_COUNT)
+            return jsonError(400, "Pump id out of range");
+
+        if (manual_currentFunc != nullptr)
+            return jsonError(400, "Another action is currently running, cannot execute the requested action");
+
+        // Run from the main control loop, like the other manual actions, so the
+        // I2C bus is not driven from the HTTP thread.
+        manual_currentFunc = [this, req_id, req_state] { return robot.arduino.setPump(req_id, req_state); };
+
+        return jsonMessage("Successful");
+    });
+
+    // Define a route for a POST request to enable/disable an electrovalve
+    CROW_ROUTE(app, "/set_ev").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
+        json req_data;
+        if (!parseBody(req, req_data))
+            return jsonError(400, "Invalid JSON");
+
+        if (robot.state() != RobotState::Manual)
+            return jsonError(400, "Cannot control an electrovalve when not in MANUAL mode");
+
+        if (!req_data.contains("id") || !req_data.contains("state"))
+            return jsonError(400, "Missing electrovalve id or state");
+
+        int req_id = req_data["id"];
+        bool req_state = req_data["state"];
+
+        if (req_id < 1 || req_id > EV_COUNT)
+            return jsonError(400, "Electrovalve id out of range");
+
+        if (manual_currentFunc != nullptr)
+            return jsonError(400, "Another action is currently running, cannot execute the requested action");
+
+        // Run from the main control loop, like the other manual actions, so the
+        // I2C bus is not driven from the HTTP thread.
+        manual_currentFunc = [this, req_id, req_state] { return robot.arduino.setElectro(req_id, req_state); };
 
         return jsonMessage("Successful");
     });
@@ -581,15 +621,7 @@ void RestAPI::start() {
 
         std::string req_value = req_data["value"];
 
-        if (req_value == "PumpOn")
-            manual_currentFunc = [this] { return robot.gate1.grabStone(); };
-        else if (req_value == "PumpOff")
-            manual_currentFunc = [this] { return robot.gate1.releaseStone(); };
-        else if (req_value == "ElectroOn")
-            manual_currentFunc = [this] { return robot.gate1.enableElectro(); };
-        else if (req_value == "ElectroOff")
-            manual_currentFunc = [this] { return robot.gate1.disableElectro(); };
-        else if (req_value == "TowerInitial")
+        if (req_value == "TowerInitial")
             manual_currentFunc = [this] { return robot.gate1.rotate(0); };
         else if (req_value == "TowerPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(1); };
