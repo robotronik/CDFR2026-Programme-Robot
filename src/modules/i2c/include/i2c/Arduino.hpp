@@ -12,14 +12,18 @@ public:
     bool init();
 
     // Functions return true if successfully executed
-    void enableServos();
-    void disableServos();
+    // POW_EN drives every DCDC converter at once (servos, pumps and valves).
+    void enablePower();
+    void disablePower();
     void moveServo(int ServoID, int position);
     void moveServoSpeed(int ServoID, int position, int speed);
     bool getServo(int ServoID, int& position);
     bool readSensor(int SensorID, bool& value);
-    bool writeSensor(int SensorID, bool state);
+    bool setPump(int PumpID, bool state);
+    bool setElectro(int ElectroID, bool state);
 
+    // Steppers and the DC motor are not present on the 2027 Arduino board;
+    // these methods are kept for API compatibility.
     void moveStepper(int32_t absPosition, int StepperID);
     void setStepperSpeed(int StepperID, int speed);
     void setStepper(int32_t absPosition, int StepperID);
@@ -35,6 +39,6 @@ public:
 
 private:
     int i2cFile = -1;
-    void setServoPower(bool power);
+    void setPower(bool power);
     void RGB(int LED_ID, uint8_t mode, uint8_t r, uint8_t g, uint8_t b);
 };
