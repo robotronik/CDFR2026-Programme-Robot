@@ -237,6 +237,9 @@ bool Robot::step() {
             startMatchHardware(actions.currentStrategy()->startingPosition());
             table.opponentPos = OPPONENT_POS_UNKNOWN;
             calibrationAge = -1; // Force a fresh camera localisation
+
+            // if (calibrateCamera(*this))
+            //     LOG_GREEN_INFO("Camera calibration successful");
         }
 
         if (manual_ctrl) {
