@@ -64,23 +64,19 @@ HttpGet get(httplib::Client& cli, const std::string& path, json& response) {
     return {true, {}};
 }
 
-// Shared state between the background thread and the main loop (guarded by g_mutex).
-std::mutex g_mutex;
-std::condition_variable g_wake;   // wakes the background thread on stop()
-std::thread g_thread;
-bool g_runRequested = false;
-MatTableData g_data;              // last table received
-bool g_hasData = false;
-std::chrono::steady_clock::time_point g_stamp;
+}  // namespace
 
-// g_mutex must be held.
-bool isFresh() {
-    return g_hasData && std::chrono::steady_clock::now() - g_stamp <= STALE_PERIOD;
+Mat::~Mat() {
+    stop();
 }
 
-// Polls the mat endlessly. Only the (re)connection, the connection loss and
-// the failure of the very first attempt are logged (never the later retries).
-void workerLoop() {
+bool Mat::isFreshLocked() const {
+    return hasData && std::chrono::steady_clock::now() - stamp <= STALE_PERIOD;
+}
+
+// Only the (re)connection, the connection loss and the failure of the very
+// first attempt are logged (never the later retries).
+void Mat::workerLoop() {
     httplib::Client cli(MAT_URL);
     configure(cli);
 
@@ -90,14 +86,14 @@ void workerLoop() {
         json response;
         const HttpGet objects = get(cli, Mat::MAT_OBJECTS_PATH, response);
 
-        std::unique_lock<std::mutex> lock(g_mutex);
-        if (g_runRequested == false) {
+        std::unique_lock<std::mutex> lock(mutex);
+        if (runRequested == false) {
             break;
         }
         if (objects.ok) {
-            g_data = parseMatTableData(response);
-            g_hasData = true;
-            g_stamp = std::chrono::steady_clock::now();
+            lastData = parseMatTableData(response);
+            hasData = true;
+            stamp = std::chrono::steady_clock::now();
         }
         lock.unlock();
 
@@ -114,7 +110,7 @@ void workerLoop() {
         }
 
         lock.lock();
-        g_wake.wait_for(lock, POLL_PERIOD, [] { return !g_runRequested; });
+        wake.wait_for(lock, POLL_PERIOD, [this] { return !runRequested; });
     }
 
     // The HTTP client belongs to this thread only: /stop is sent here.
@@ -129,45 +125,43 @@ void workerLoop() {
     }
 }
 
-}  // namespace
-
 bool Mat::start() {
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard<std::mutex> lock(mutex);
 
-    if (!g_thread.joinable()) {
-        g_runRequested = true;
-        g_thread = std::thread(workerLoop);
+    if (!worker.joinable()) {
+        runRequested = true;
+        worker = std::thread(&Mat::workerLoop, this);
     }
-    return isFresh();
+    return isFreshLocked();
 }
 
 void Mat::stop() {
     {
-        std::lock_guard<std::mutex> lock(g_mutex);
-        g_runRequested = false;
+        std::lock_guard<std::mutex> lock(mutex);
+        runRequested = false;
     }
-    g_wake.notify_all();
+    wake.notify_all();
 
-    if (g_thread.joinable()) {
-        g_thread.join();
+    if (worker.joinable()) {
+        worker.join();
     }
 
-    std::lock_guard<std::mutex> lock(g_mutex);
-    g_hasData = false;
+    std::lock_guard<std::mutex> lock(mutex);
+    hasData = false;
 }
 
 bool Mat::ready() {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    return isFresh();
+    std::lock_guard<std::mutex> lock(mutex);
+    return isFreshLocked();
 }
 
 bool Mat::latest(MatTableData& data) {
-    std::lock_guard<std::mutex> lock(g_mutex);
+    std::lock_guard<std::mutex> lock(mutex);
 
-    if (!isFresh()) {
+    if (!isFreshLocked()) {
         return false;
     }
-    data = g_data;
+    data = lastData;
     return true;
 }
 
