@@ -59,10 +59,10 @@ int main() {
         }
     }
 
-    robot.shutdown();
-
     api.stop();
     api_server_thread.join();
+
+    robot.shutdown();
 
     LOG_GREEN_INFO("Stopped");
     return 0;

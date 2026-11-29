@@ -1,9 +1,5 @@
 add_executable(programCDFR main.cpp)
 
-target_include_directories(programCDFR PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/include
-)
-
 target_link_libraries(programCDFR PRIVATE
     robot_core
 )
