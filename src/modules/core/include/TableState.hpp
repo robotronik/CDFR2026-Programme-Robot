@@ -7,16 +7,15 @@
 
 using json = nlohmann::json;
 
+class Robot;
+
 class TableState {
     public:
-        explicit TableState(const TeamColor& colorTeam);
+        explicit TableState(Robot& robot);
         ~TableState();
 
         void reset();
-        int getScore(const position_t& robotPos);
-
-        /* Team colour, owned by the Robot and read live through the reference. */
-        TeamColor teamColor() const;
+        int getScore(const position_t& robotPos) const;
 
         /* common data */
         position_t opponentPos;
@@ -24,9 +23,9 @@ class TableState {
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
 
-        bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h);
+        bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h) const;
         // Arrival area (throne room): where the main robot must finish the match.
-        bool isRobotInArrivalArea(position_t position);
+        bool isRobotInArrivalArea(position_t position) const;
 
         /* data the Legend of Camelot */
         // Game objects seen by the mat, cached by updateMapStatus().
@@ -39,15 +38,15 @@ class TableState {
         wallZone_t wallZone[WALL_ZONE_COUNT];
         towerZone_t towerZone[TOWER_ZONE_COUNT];
 
-        bool hasEmptyWall();
-        bool hasEmptyTower();
-        bool hasEmptyConstructionZone();
-        int countMissingTowers();
-        int countMissingWalls();
-        bool isGateNeeded();
+        bool hasEmptyWall() const;
+        bool hasEmptyTower() const;
+        bool hasEmptyConstructionZone() const;
+        int countMissingTowers() const;
+        int countMissingWalls() const;
+        bool isGateNeeded() const;
 
     private:
-        const TeamColor& colorTeam_;
+        Robot& robot_;
         void initQuarry();
         void initConstructionZones();
 };
