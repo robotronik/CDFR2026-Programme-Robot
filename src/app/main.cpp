@@ -25,7 +25,7 @@ int main() {
     LOG_DEBUG("LOG ID : ", log_main_get_id());
 
     Robot robot;
-    RestAPI api(&robot);
+    RestAPI api(robot);
 
     signal(SIGTERM, ctrlc);
     signal(SIGINT, ctrlc);

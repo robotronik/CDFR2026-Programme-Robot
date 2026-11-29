@@ -71,6 +71,7 @@ class Robot {
 
         TableState table;
         Navigation navigation;
+        ActionFSM actions;
 
         // Match state
         ColorTeam colorTeam = ColorTeam::None;
@@ -80,8 +81,6 @@ class Robot {
     private:
         Wall* wallTable[2];
 
-        ActionFSM actions;
-
         // Match state machine.
         RobotState currState = RobotState::Init;
         RobotState nextState = RobotState::Init;
@@ -89,11 +88,11 @@ class Robot {
         void runTests();
 
         // Pending requests from the API thread, drained on the main thread.
-        std::mutex requestMutex_;
-        bool hasColorRequest_ = false;
-        ColorTeam requestedColor_ = ColorTeam::None;
-        bool hasStateRequest_ = false;
-        RobotState requestedState_ = RobotState::Init;
+        std::mutex requestMutex;
+        bool hasColorRequest = false;
+        ColorTeam requestedColor = ColorTeam::None;
+        bool hasStateRequest = false;
+        RobotState requestedState = RobotState::Init;
 
         // Internal helpers.
         bool homeActuators();
@@ -123,15 +122,9 @@ class Robot {
         // Current match state (read by the REST API).
         RobotState state() const { return currState; }
 
-        // Strategy queries/requests (delegated to the owned action FSM).
-        std::string strategyName() const;
-        std::vector<std::string> strategyNames() const;
-        bool hasStrategy(const std::string& name) const;
-
         // Thread-safe request entry points (called from the API thread) and the
         // main-thread consumers that apply them.
         void requestColor(ColorTeam color);
-        void requestStrategy(const std::string& name);
         void requestState(RobotState state);
 };
 
