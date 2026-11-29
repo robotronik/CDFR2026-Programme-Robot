@@ -24,7 +24,6 @@ class TableState {
         position_t pos_opponent;
         unsigned long startTime;
 
-        bool mastStatus = false; // True while the mast is reachable and publishing
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
 
         bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h);

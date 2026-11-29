@@ -155,20 +155,12 @@ void RestAPI::start() {
         return crow::response(response.dump(4));
     });
 
-    // Define a route for a simple GET request that returns the table status
-    CROW_ROUTE(app, "/get_table")
-    ([this]() {
-        json response;
-        response["table"] = robot->table;
-        response["score"] = robot->table.getScore();
-        return crow::response(response.dump(4));
-    });
-
     // Define a route for a simple GET request that returns all of the information
     CROW_ROUTE(app, "/get_global")
     ([this]() {
         json response;
         response["status"] = static_cast<int>(robot->state());
+        response["robot"] = *robot;
         response["table"] = robot->table;
         response["score"] = robot->table.getScore();
 

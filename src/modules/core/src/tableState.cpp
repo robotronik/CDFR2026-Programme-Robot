@@ -141,9 +141,7 @@ bool TableState::hasAvailableQuarry() {
 void to_json(json& j, const TableState& ts) {
     j = json{
         {"pos_opponent", ts.pos_opponent},
-        {"startTime", ts.startTime},
-        {"colorTeam", static_cast<int>(ts.teamColor())},
-        {"mastStatus", ts.mastStatus}};
+        {"startTime", ts.startTime}};
 }
 
 void TableState::updateMapStatus(const MatTableData& data) {

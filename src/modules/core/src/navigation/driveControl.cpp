@@ -1,4 +1,5 @@
 #include "navigation/driveControl.h"
+#include "i2c/drive_interface_init.hpp"
 #include "utils/logger.hpp"
 #include "defs/structs.hpp"
 #include <math.h>
@@ -6,16 +7,22 @@
 #define MIN(a,b) (((a)<(b))?(a):(b))
 #define MAX(a,b) (((a)>(b))?(a):(b))
 
-DriveControl::DriveControl() {
+bool DriveControl::init() {
+    if (!drive_interface_init()) {
+        LOG_ERROR("Failed to open the drive interface");
+        return false;
+    }
+
     int version = drive_interface::get_version();
 
     if (version != DRIVE_I2C_VERSION) {
         LOG_ERROR("Protocol version mismatch, expected ", DRIVE_I2C_VERSION, " but got ", version);
-        return;
+        return false;
     } 
     LOG_GREEN_INFO("Protocol version ", version, " is compatible");
 
     reset();
+    return true;
 }
 DriveControl::~DriveControl() {}
 

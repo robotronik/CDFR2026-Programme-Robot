@@ -75,6 +75,7 @@ class Robot {
         // Match state
         ColorTeam colorTeam = ColorTeam::None;
         int calibrationAge = 0;
+        bool mastStatus = false;
 
     private:
         Wall* wallTable[2];
@@ -133,3 +134,6 @@ class Robot {
         void requestStrategy(const std::string& name);
         void requestState(RobotState state);
 };
+
+// Serialize the robot-owned match state (team colour, mast, state, ...).
+void to_json(json& j, const Robot& robot);
