@@ -3,6 +3,7 @@ add_library(mat OBJECT)
 target_sources(mat
     PRIVATE
         src/Mat.cpp
+        src/matTypes.cpp
 )
 
 target_include_directories(mat

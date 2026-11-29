@@ -1,0 +1,380 @@
+#include "Robot.hpp"
+
+#include <unistd.h>
+
+#include "actions/MainActionFSM.hpp"
+#include "SensorControl.hpp"
+#include "actions/calibration.h"
+#include "i2c/Arduino.hpp"
+#include "manual_mode.h"
+#include "navigation/navigation.h"
+#include "utils/debugSound.hpp"
+#include "utils/logger.hpp"
+#include <cmath>
+
+#include "TableState.hpp"
+#include "lidar/lidarAnalize.h"
+#include "navigation/pathfind.h"
+#include "utils/utils.h"
+
+#ifndef __CROSS_COMPILE_ARM__
+    // Desktop build: no real lidar / I2C hardware.
+#define DISABLE_LIDAR
+#define EMULATE_I2C
+#endif
+
+Robot::Robot()
+    : arduino(),
+      sensor(&arduino),
+      drive(),
+      actuators(&arduino, &drive),
+      wall1(idxWall1, position_t{-70, 120, 120}, &actuators),
+      wall2(idxWall2, position_t{0, 0, 0}, &actuators),
+      wall3(idxWall3, position_t{0, 0, 0}, &actuators),
+      wall4(idxWall4, position_t{0, 0, 0}, &actuators),
+      gate1(idxGate1, position_t{-70, 120, 120}, &actuators),
+      gate2(idxGate2, position_t{0, 0, 0}, &actuators),
+      table(this),
+      navigation(&drive, &table, &sensor.cam(), &calibrationAge),
+      actions(this, &table) {
+    wallTable[0] = &wall2;
+    wallTable[1] = &gate1;
+}
+
+Robot::~Robot() = default;
+
+bool Robot::homeActuators() {
+    actuators.homeActuators();
+    bool allHomed = true;
+    for (Wall* wall : wallTable) {
+        if (!wall->home()) {
+            allHomed = false;
+        }
+    }
+    return allHomed;
+}
+
+void Robot::startMatchHardware(position_t startPos) {
+    actuators.enableActuators();
+    drive.setCoordinates(startPos);
+    navigation.goTo(startPos);
+    homeActuators();
+    sensor.lidar().startSpin();
+    sensor.cam().start();
+}
+
+void Robot::stopMatchHardware() {
+    drive.disable();
+    actuators.disableActuators();
+    sensor.lidar().stopSpin();
+    sensor.cam().stop();
+}
+
+void Robot::switchTeamSide(ColorTeam color) {
+    if (color == ColorTeam::None) return;
+    if (currState == RobotState::Run) return;
+    if (color == colorTeam) return;
+
+    LOG_INFO("Color switch detected");
+    colorTeam = color;
+
+    switch (color) {
+    case ColorTeam::Blue:
+        LOG_INFO("Switching to BLUE");
+        arduino.RGB_Blinking(0, 0, 255);
+        break;
+    case ColorTeam::Yellow:
+        LOG_INFO("Switching to YELLOW");
+        arduino.RGB_Blinking(255, 56, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+std::string Robot::strategyName() const {
+    return actions.strategyName();
+}
+
+std::vector<std::string> Robot::strategyNames() const {
+    return actions.strategyNames();
+}
+
+bool Robot::hasStrategy(const std::string& name) const {
+    return actions.hasStrategy(name);
+}
+
+void Robot::requestColor(ColorTeam color) {
+    std::lock_guard<std::mutex> lock(requestMutex_);
+    requestedColor_ = color;
+    hasColorRequest_ = true;
+}
+
+void Robot::requestStrategy(const std::string& name) {
+    actions.requestStrategy(name);
+}
+
+void Robot::requestState(RobotState state) {
+    std::lock_guard<std::mutex> lock(requestMutex_);
+    requestedState_ = state;
+    hasStateRequest_ = true;
+}
+
+void Robot::updateTeamStrat() {
+    ColorTeam color = ColorTeam::None;
+    bool hasColor = false;
+    {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        hasColor = hasColorRequest_;
+        color = requestedColor_;
+        hasColorRequest_ = false;
+    }
+
+    if (hasColor)
+        switchTeamSide(color);
+}
+
+bool Robot::startup() {
+    arduino.RGB_Blinking(255, 0, 0); // Red blinking
+
+#ifndef DISABLE_LIDAR
+    if (!sensor.lidar().setup("/dev/ttyAMA0", 256000)) {
+        LOG_ERROR("Cannot find the lidar");
+        return false;
+    }
+#endif
+
+    // The mat thread retries in the background until the mat is reachable and is
+    // only stopped at exit.
+    if (!sensor.mat().start())
+        LOG_ERROR("MAT not connected at init, retrying in the background");
+
+    drive.reset();
+
+    manual_init();
+    pathfind_setup(table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
+
+    LOG_GREEN_INFO("Init sequence done");
+    debugSound::play("start.wav");
+    return true;
+}
+
+void Robot::shutdown() {
+    sensor.mat().stop();
+    sensor.lidar().Stop();
+    sensor.cam().stop();
+
+#ifndef EMULATE_I2C
+    drive.disable();
+    arduino.RGB_Solid(0, 0, 0); // OFF
+
+    for (int i = 0; i < 60; i++) {
+        if (actuators.homeActuators())
+            break;
+        delay(100);
+    }
+    actuators.disableActuators();
+#endif
+
+    debugSound::play("shutdown.wav");
+    sleep(1); // Let the sound start: the process is about to exit.
+}
+
+void Robot::update() {
+    drive.update();
+    // Feature localiser prior position
+    sensor.cam().setPrior(drive.position);
+
+    if (currState == RobotState::Init || currState == RobotState::Fin)
+        return;
+
+#ifndef DISABLE_LIDAR
+    pollLidar();
+#endif
+    pollMat();
+}
+
+bool Robot::step() {
+    update();
+
+    bool shouldExit = false;
+
+    switch (currState) {
+    case RobotState::Init: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("INIT");
+            stopMatchHardware();
+            table.reset();
+            arduino.RGB_Rainbow();
+        }
+
+        updateTeamStrat();
+        actions.updateStrategyRequests();
+
+        if (sensor.readButtonSensor() && !sensor.readLatchSensor() && colorTeam != ColorTeam::None &&
+            actions.currentStrategy() != nullptr)
+            nextState = RobotState::Calibration;
+        break;
+    }
+    case RobotState::Calibration: {
+        static bool has_calib = false;
+        if (isStateInit) {
+            LOG_GREEN_INFO("CALIBRATION");
+            startMatchHardware(actions.currentStrategy()->StratStartingPos());
+            table.pos_opponent = OPPONENT_POS_UNKNOWN;
+            calibrationAge = -1; // Force a fresh camera localisation
+        }
+
+        if (manual_ctrl) {
+            // Debug escape hatch: allow driving without ever seeing an aruco tag.
+            if (calibrationAge == -1 && colorTeam != ColorTeam::None) {
+                const position_t home = actions.currentStrategy()->StratStartingPos();
+                drive.setCoordinates(home);
+                navigation.goTo(home);
+                LOG_INFO("Manual mode before calibration: assuming home position");
+            }
+            nextState = RobotState::Manual;
+            break;
+        }
+
+        if (calibrationAge == -1) {
+            // Get a camera fix; the OTOS calibration compares its moves against it.
+            // Navigation only tries once per call and reports Done either way, so keep
+            // asking until the fix lands (which resets the calibration age).
+            navigation.go();
+        } else if (!has_calib) {
+            // Move to the calibration poses, then back to the strategy starting position
+            if (calibrate_otos(this, actions.currentStrategy()->StratStartingPos())) {
+                LOG_GREEN_INFO("Calibration successful");
+                has_calib = true;
+            }
+        } else {
+            nextState = RobotState::WaitStart;
+        }
+        break;
+    }
+    case RobotState::WaitStart: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("WAITSTART");
+        }
+
+        // Calibrated and at the starting position: wait for the latch to start the match
+        if (sensor.readLatchSensor())
+            nextState = RobotState::Run;
+        if (manual_ctrl)
+            nextState = RobotState::Manual;
+        break;
+    }
+    case RobotState::Run: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("RUN");
+            table.reset();
+            table.startTime = _millis();
+            actions.Reset();
+        }
+        bool finished = actions.RunFSM();
+
+        if (_millis() > table.startTime + MATCH_DURATION_MS || finished || sensor.readButtonSensor())
+            nextState = RobotState::Fin;
+        break;
+    }
+    case RobotState::Test: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("TEST");
+        }
+
+        runTests();
+        break;
+    }
+    case RobotState::Manual: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("MANUAL");
+            arduino.RGB_Blinking(255, 0, 255); // Purple blinking
+        }
+        navigation.go();
+
+        // Execute the function as long as it returns false
+        manual_loop();
+        if (!manual_ctrl) {
+            shouldExit = true;
+        }
+        break;
+    }
+    case RobotState::Fin: {
+        if (isStateInit) {
+            LOG_GREEN_INFO("FIN");
+            debugSound::play("end.wav");
+            arduino.RGB_Solid(0, 255, 0);
+            manual_clearFunc();
+            stopMatchHardware();
+        }
+
+        // Wait for the operator to release the latch, then quit
+        if (!sensor.readLatchSensor()) {
+            shouldExit = true;
+        }
+        break;
+    }
+    } // switch (currState)
+
+    // A state request from the REST API overrides the natural transition.
+    {
+        std::lock_guard<std::mutex> lock(requestMutex_);
+        if (hasStateRequest_) {
+            nextState = requestedState_;
+            hasStateRequest_ = false;
+        }
+    }
+
+    isStateInit = false;
+    if (currState != nextState) {
+        isStateInit = true;
+        currState = nextState;
+    }
+
+    return shouldExit;
+}
+
+void Robot::runTests() {
+    /*
+        * Call test functions here.
+        * They will be executed in loop until the program is stopped.
+    */
+}
+
+void Robot::pollLidar() {
+    static position_t pos_opponent = OPPONENT_POS_UNKNOWN;
+    const bool isDataValid = (fabs(drive.velocity.a) <= 45.0) ||
+                             (position_distance(drive.position, pos_opponent) < 1000);
+
+    if (!sensor.lidar().getData())
+        return;
+
+    convertAngularToAxial(sensor.lidar().data, sensor.lidar().count, drive.position, 150);
+    pathfind_fill_lidar(&sensor.lidar(), table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
+
+    // Only update the opponent position if the robot is not moving too fast, to
+    // avoid noise.
+    const bool running = currState == RobotState::Run || currState == RobotState::Manual;
+    if (isDataValid && position_opponentV2(sensor.lidar().data, sensor.lidar().count, drive.position, pos_opponent) &&
+        running &&
+        // No match clock yet (startTime == 0): nothing to wait for. Otherwise
+        // ignore the first second of the match to avoid false readings.
+        (table.startTime == 0 || _millis() - table.startTime > 1000)) {
+        table.pos_opponent.x = pos_opponent.x;
+        table.pos_opponent.y = pos_opponent.y;
+        opponentInAction(pos_opponent);
+    }
+}
+
+void Robot::pollMat() {
+    // The mat background thread refreshes the table: only read the latest data,
+    // without blocking the loop.
+    MatTableData matData;
+    const bool mastReachable = sensor.mat().latest(matData);
+    if (mastReachable)
+        table.updateMapStatus(matData);
+    table.mastStatus = mastReachable;
+}
+
+void Robot::opponentInAction(position_t /*position*/) {}

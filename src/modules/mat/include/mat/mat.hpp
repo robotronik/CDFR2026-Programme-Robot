@@ -1,5 +1,5 @@
 #pragma once
-#include "defs/matTypes.hpp"
+#include "mat/matTypes.hpp"
 
 #include <string>
 
