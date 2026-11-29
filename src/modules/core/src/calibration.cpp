@@ -6,8 +6,8 @@
 #include <numeric>
 #include <vector>
 
-bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
-    Cam& cam = robot->sensor.cam;
+bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
+    Cam& cam = robot.sensor.cam;
     // Function called continuously from the main loop to calibrate the otosensors
     // Returns true when calibration is done
 
@@ -37,12 +37,12 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
             pos1.a += 70.0;
         else
             pos1.a -= 70.0;
-        if (robot->colorTeam == TeamColor::Yellow)
+        if (robot.colorTeam == TeamColor::Yellow)
             position_robot_flip(pos1);
 
         // Raw OTOS pose, captured before goTo() applies the camera fix at the end of the move
-        const position_t otos_pos = robot->drive.position;
-        ret = robot->navigation.goTo(pos1, false, false, true);
+        const position_t otos_pos = robot.drive.position;
+        ret = robot.navigation.goTo(pos1, false, false, true);
 
         if (ret == NavReturn::Done) {
             position_t camera_pos;
@@ -102,9 +102,9 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
                 }
 
                 if (within_variance) {
-                    float current_scalar = robot->drive.getAngularScalar();
+                    float current_scalar = robot.drive.getAngularScalar();
                     float new_scalar = current_scalar * mean;
-                    robot->drive.setAngularScalar(new_scalar);
+                    robot.drive.setAngularScalar(new_scalar);
                     step = 2;
                     scalar_angle_samples.clear();
                     skip_first_scalar = true;
@@ -127,12 +127,12 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
         position_t pos1 = {0.0f, 1250.0f, -90.0f};
         pos1.x += state ? 400.0 : -400.0;
 
-        if (robot->colorTeam == TeamColor::Yellow)
+        if (robot.colorTeam == TeamColor::Yellow)
             position_robot_flip(pos1);
 
         // Raw OTOS pose, captured before goTo() applies the camera fix at the end of the move
-        const position_t otos_pos = robot->drive.position;
-        ret = robot->navigation.goTo(pos1, false, false, true);
+        const position_t otos_pos = robot.drive.position;
+        ret = robot.navigation.goTo(pos1, false, false, true);
 
         if (ret == NavReturn::Done) {
             position_t camera_pos;
@@ -197,9 +197,9 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
                 }
 
                 if (within_variance) {
-                    float current_scalar = robot->drive.getLinearScalar();
+                    float current_scalar = robot.drive.getLinearScalar();
                     float new_scalar = current_scalar * mean;
-                    robot->drive.setLinearScalar(new_scalar); // TODO Bugfix needed, this causes the OTOS to crash
+                    robot.drive.setLinearScalar(new_scalar); // TODO Bugfix needed, this causes the OTOS to crash
                     LOG_GREEN_INFO("OTOS calibration done with mean = ", new_scalar);
                     scalar_dist_samples.clear();
                     skip_first_scalar = true;
@@ -215,10 +215,10 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
     case 3: {
         // Calibrate using a code close to init pos
         position_t pos = {0, 1250, -45.0};
-        if (robot->colorTeam == TeamColor::Yellow)
+        if (robot.colorTeam == TeamColor::Yellow)
             position_robot_flip(pos);
 
-        ret = robot->navigation.goTo(pos, false, true, true);
+        ret = robot.navigation.goTo(pos, false, true, true);
         if (ret == NavReturn::Done) {
             step++;
             LOG_GREEN_INFO("OTOS calibration done, moving to home position");
@@ -227,7 +227,7 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
     case 4: {
         // goto home
         position_t pos = startPos;
-        ret = robot->navigation.goTo(pos, false, true, true);
+        ret = robot.navigation.goTo(pos, false, true, true);
         if (ret == NavReturn::Done) {
             LOG_GREEN_INFO("OTOS calibration done, returned to home position");
             step = 0; // Reset for next time: the entry step re-applies skip_calibration

@@ -119,25 +119,25 @@ bool Wall::home() {
     return deployBackGripper(false);
 }
 
-bool Wall::releaseStone() {
+bool ActuatorFace::releaseStone() {
     if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) return false;
     clearStones();
     return true;
 }
 
-bool Wall::grabStone() {
+bool ActuatorFace::grabStone() {
     return disableElectro() && actuator.setPumpState(true, idx.pumpIdx);
 }
 
-bool Wall::enableElectro() {
+bool ActuatorFace::enableElectro() {
     return actuator.setElectroState(true, idx.electroIdx[0]);
 }
 
-bool Wall::disableElectro() {
+bool ActuatorFace::disableElectro() {
     return actuator.setElectroState(false, idx.electroIdx[0]);
 }
 
-bool Wall::deployBackGripper(bool state) {
+bool ActuatorFace::deployBackGripper(bool state) {
     return actuator.moveServoAndWait(idx.servoIdx[0], state ? 0 : 120, 360);
 }
 // ------------------------------------------------------
@@ -150,7 +150,7 @@ bool Tower::home() {
     return rotate(0);
 }
 
-bool Tower::dropStone(int index) {
+bool ActuatorFace::dropStone(int index) {
     if (!actuator.setElectroState(true, idx.electroIdx[index])) return false;
     setStone(index, false);
     if (!hasAnyStone()) actuator.setPumpState(false, idx.pumpIdx);
@@ -160,7 +160,7 @@ bool Tower::dropStone(int index) {
     return ok;
 }
 
-bool Tower::rotate(int position) {
+bool ActuatorFace::rotate(int position) {
     constexpr int ANGLES[3] = {180, // Position 0 : Initial position
                                90,  // Position 1 : Tower Position
                                0};  // Position 2 : Gate Position

@@ -91,7 +91,7 @@ position_t TakeStoneAction::robotPosSuctionCupOffset(const position_t& stone) co
     return face;
 }
 
-Wall* TakeStoneAction::getBestPossibleFace() {
+ActuatorFace* TakeStoneAction::getBestPossibleFace() {
 
     return nullptr;
 }
