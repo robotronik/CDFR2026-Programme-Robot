@@ -9,14 +9,14 @@
 #include "navigation/pathfind.h"
 #include "utils/logger.hpp"
 
-TakeStoneAction::TakeStoneAction(TableState* tableState, Robot* robot)
-    : tableState(tableState), robot(robot) {
+TakeStoneAction::TakeStoneAction(Robot& robot)
+    : robot(robot) {
     nom = "TakeStone";
     reset();
 }
 
 float TakeStoneAction::getBestQuarry(const position_t& from) {
-    if (!tableState->hasAvailableQuarry()) {
+    if (!robot.table.hasAvailableQuarry()) {
         return -1;
     }
 
@@ -29,7 +29,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 
     position_t path[1024]; // Assuming a maximum path length
     for (int i = 0; i < QUARRY_ZONE_COUNT; i++) {
-        quarry_t* candidate = &tableState->quarry[i];
+        quarry_t* candidate = &robot.table.quarry[i];
         if (!candidate->nb) {
             continue;
         }
@@ -124,7 +124,7 @@ float TakeStoneAction::bestTake(const position_t& from) {
 ReturnFSM TakeStoneAction::run() {
     switch (state) {
     case TakeStoneState::MOVE1: {
-        NavReturn res1 = robot->navigation.goTo(target, true, false, false);
+        NavReturn res1 = robot.navigation.goTo(target, true, false, false);
         switch (res1) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
@@ -147,7 +147,7 @@ ReturnFSM TakeStoneAction::run() {
             return ReturnFSM::Done;
         }
         selected_face->grabStone(); // TODO: implement face selection
-        NavReturn res2 = robot->navigation.goTo(diffPos, false, true, true); // TODO: fast mode
+        NavReturn res2 = robot.navigation.goTo(diffPos, false, true, true); // TODO: fast mode
         switch (res2) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
@@ -167,7 +167,7 @@ ReturnFSM TakeStoneAction::run() {
 }
 
 bool TakeStoneAction::stop() {
-    robot->drive.stopMotion();
+    robot.drive.stopMotion();
     return true;
 }
 
@@ -187,7 +187,7 @@ bool TakeStoneAction::successManagement() {
 }
 
 void TakeStoneAction::reset() {
-    selected_face = &robot->gate1;
+    selected_face = &robot.gate1;
     value = 23; // TODO change to be max value of points the opponent can make with 3 stones
     state = TakeStoneState::MOVE1;
     approachStartTime = 0;
@@ -198,9 +198,9 @@ void TakeStoneAction::reset() {
 
 bool TakeStoneAction::available(float& reward) {
     if (selected_face->hasAnyStone()) return false;
-    if (!tableState->hasAvailableQuarry()) return false;
-    if (tableState->countMissingTowers() && tableState->countMissingWalls() == 0) return false; // TODO: take towers into account
-    float dist = bestTake(robot->drive.getPosition());
+    if (!robot.table.hasAvailableQuarry()) return false;
+    if (robot.table.countMissingTowers() && robot.table.countMissingWalls() == 0) return false; // TODO: take towers into account
+    float dist = bestTake(robot.drive.getPosition());
     if (dist != -1) {
         reward = value / dist;
         return true;

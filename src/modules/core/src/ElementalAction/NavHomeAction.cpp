@@ -4,16 +4,14 @@
 #include "navigation/navigation.h" //For NavReturn & position_t
 #include "navigation/pathfind.h"
 
-NavHomeAction::NavHomeAction(TableState* tableState, Robot* robot, position_t homePos)
-    : homePos(homePos) {
+NavHomeAction::NavHomeAction(Robot& robot, position_t homePos)
+    : robot(robot), homePos(homePos) {
     nom = "NavHome";
     duree = 2000.0f;
-    this->tableState = tableState;
-    this->robot = robot;
 }
 
 ReturnFSM NavHomeAction::run() {
-    NavReturn res = robot->navigation.goTo(homePos, true);
+    NavReturn res = robot.navigation.goTo(homePos, true);
     if (res == NavReturn::Error) {
         errorManagement();
     }
@@ -36,7 +34,7 @@ bool NavHomeAction::successManagement() {
 }
 
 bool NavHomeAction::stop() {
-    robot->drive.stopMotion();
+    robot.drive.stopMotion();
     return true;
 }
 
@@ -48,13 +46,13 @@ void NavHomeAction::reset() {
 bool NavHomeAction::available(float& reward) {
     // Return already done: not a candidate until it is re-armed.
     if (done) return false;
-    if (_millis() - tableState->startTime < 90000) return false;
+    if (_millis() - robot.table.startTime < 90000) return false;
     double path_length_mm;
     position_t path[1024];
     LOG_INFO("position du robot x=%lf, y=%lf, a=%lf, position homePos x=%lf y=%lf a=%lf",
-             robot->drive.getPosition().x, robot->drive.getPosition().y, robot->drive.getPosition().a,
+             robot.drive.getPosition().x, robot.drive.getPosition().y, robot.drive.getPosition().a,
              homePos.x, homePos.y, homePos.a);
-    if (!pathfind(robot->drive.getPosition(), homePos, path, path_length_mm)) {
+    if (!pathfind(robot.drive.getPosition(), homePos, path, path_length_mm)) {
         return false;
     }
     reward = (float)value / (float)path_length_mm;

@@ -1,6 +1,5 @@
 #pragma once
 #include "actions/VirtualAction.hpp"
-#include "TableState.hpp"
 #include "navigation/navigation.h" //For NavReturn & position_t
 
 class Robot;
@@ -13,7 +12,7 @@ class Robot;
 */
 class CalibrationAction : public VirtualAction {
     public:
-        CalibrationAction(Robot* robot, TableState* tableState);
+        CalibrationAction(Robot& robot);
         ~CalibrationAction() override = default;
 
         ReturnFSM run() override;
@@ -33,8 +32,7 @@ class CalibrationAction : public VirtualAction {
             CalibrationNav,
         };
 
-        Robot* robot;
-        TableState* tableState;
+        Robot& robot;
 
         StateCalibration calibrationState;
         position_t calibrationTarget_;

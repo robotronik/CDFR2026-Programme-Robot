@@ -13,7 +13,7 @@ using namespace sl;
 
 class Lidar {
 public:
-    Lidar(Arduino* arduinoPtr);
+    Lidar(Arduino& arduino);
     ~Lidar();
 
     lidarAnalize_t data[SIZEDATALIDAR];
@@ -31,7 +31,7 @@ public:
 private:
     bool isSpinning;
     ILidarDriver* drv;
-    Arduino* arduino;
+    Arduino& arduino;
 };
 
 static inline void delay(sl_word_size_t ms){

@@ -242,13 +242,13 @@
 
                 setText(el.runid, "#" + data["runid"]);
 
-                const robotStatus = data["status"];
+                const robotStatus = data["robot"]["state"];
                 setText(el.status, STATES[robotStatus] || "Undefined");
                 setState(robotStatus);
 
                 setText(el.time, (100 - (data["time"] / 1000)).toFixed(1));
 
-                toggleColor(data["team"]);
+                toggleColor(data["robot"]["colorTeam"]);
                 toggleStrat(data["strategy"]);
             } catch (error) {
                 setText(el.status, "No connection");

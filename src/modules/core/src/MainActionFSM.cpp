@@ -6,10 +6,10 @@
 #include "actions/VirtualStrategy.hpp"
 #include "utils/logger.hpp"
 
-ActionFSM::ActionFSM(Robot* robot, TableState* tableState)
-    : robotControl(robot), tableState(tableState) {
+ActionFSM::ActionFSM(Robot& robot)
+    : robotControl(robot) {
     // The FSM owns the strategies (and, through them, the actions).
-    strategies_.push_back(std::make_unique<ExempleStrat>(tableState, robot));
+    strategies_.push_back(std::make_unique<ExempleStrat>(robot));
     currentStrategy_ = strategies_.front().get();
     Reset();
 }
@@ -72,7 +72,7 @@ bool ActionFSM::RunFSM() {
 VirtualAction* ActionFSM::SetBestAction() {
     // ENDLESSMODE
     if (isEndlessMode) {
-        if (_millis() > tableState->startTime + 50000) tableState->startTime = _millis();
+        if (_millis() > robotControl.table.startTime + 50000) robotControl.table.startTime = _millis();
     }
 
     /************************** ASK THE CURRENT STRATEGY *************************/

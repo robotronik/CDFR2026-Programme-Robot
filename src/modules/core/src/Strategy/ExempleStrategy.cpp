@@ -23,10 +23,9 @@
     mesure qu'elles deviennent la plus prioritaire.
 */
 
-ExempleStrat::ExempleStrat(TableState* ts, Robot* rc) {
+ExempleStrat::ExempleStrat(Robot& robot)
+    : robot(robot) {
     nom = "ExempleStrat";
-    tableStatus = ts;
-    robot = rc;
     reset();
 }
 
@@ -34,7 +33,7 @@ position_t ExempleStrat::StratStartingPos() {
     // Returns the starting position of the robot
     position_t pos = START_POSITION;
 
-    if (robot->colorTeam == ColorTeam::Yellow)
+    if (robot.colorTeam == ColorTeam::Yellow)
         position_robot_flip(pos);
 
     return pos;
@@ -44,7 +43,7 @@ position_t ExempleStrat::StratFinishingPos() {
     // Returns the finishing position of the robot
     position_t pos = FINAL_POSITION;
 
-    if (robot->colorTeam == ColorTeam::Yellow)
+    if (robot.colorTeam == ColorTeam::Yellow)
         position_robot_flip(pos);
 
     return pos;
@@ -82,12 +81,12 @@ void ExempleStrat::buildPossibleActions() {
     };
 
     //addAction(0.0f, std::make_unique<WaitAction>(400));
-    //addAction(1.0f, std::make_unique<CalibrationAction>(robot, tableStatus));
-    addAction(0.5f, std::make_unique<NavHomeAction>(tableStatus, robot, StratFinishingPos()));
-    addAction(1.0f, std::make_unique<WallDropAction>(tableStatus, robot));
-    addAction(1.0f, std::make_unique<TowerDropAction>(tableStatus, robot));
-    addAction(1.0f, std::make_unique<TakeStoneAction>(tableStatus, robot));
-    addAction(1.0f, std::make_unique<GateDropAction>(tableStatus, robot, &robot->gate1));
+    //addAction(1.0f, std::make_unique<CalibrationAction>(robot));
+    addAction(0.5f, std::make_unique<NavHomeAction>(robot, StratFinishingPos()));
+    addAction(1.0f, std::make_unique<WallDropAction>(robot));
+    addAction(1.0f, std::make_unique<TowerDropAction>(robot));
+    addAction(1.0f, std::make_unique<TakeStoneAction>(robot));
+    addAction(1.0f, std::make_unique<GateDropAction>(robot, &robot.gate1));
 }
 
 VirtualAction* ExempleStrat::tempAction() {

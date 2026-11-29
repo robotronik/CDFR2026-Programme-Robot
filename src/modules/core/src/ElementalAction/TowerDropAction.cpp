@@ -3,8 +3,8 @@
 #include "utils/utils.h"
 #include <cmath>
 
-TowerDropAction::TowerDropAction(TableState* tableState, Robot* robot)
-    : tableState(tableState), robot(robot) {
+TowerDropAction::TowerDropAction(Robot& robot)
+    : robot(robot) {
     this->nom = "TowerDrop";
     reset();
 }
@@ -12,7 +12,7 @@ TowerDropAction::TowerDropAction(TableState* tableState, Robot* robot)
 ReturnFSM TowerDropAction::run() {
     switch (state) {
     case TowerDropState::Moving: {
-        NavReturn nav_result = robot->navigation.goTo(target, true);
+        NavReturn nav_result = robot.navigation.goTo(target, true);
         if (nav_result == NavReturn::Done) {
             stop();
             if (!selected_face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
@@ -47,7 +47,7 @@ bool TowerDropAction::successManagement() {
 }
 
 bool TowerDropAction::stop() {
-    robot->drive.stopMotion();
+    robot.drive.stopMotion();
     return true;
 }
 
@@ -56,7 +56,7 @@ void TowerDropAction::reset() {
     releaseStartTime = 0;
     target = {0, 0, 0};
     best_path_length = INFINITY;
-    selected_face = &robot->gate1; // TODO implement a way to chose face
+    selected_face = &robot.gate1; // TODO implement a way to chose face
     selected_zone = nullptr;
 }
 
@@ -81,17 +81,17 @@ bool TowerDropAction::movementBlock() {
 }
 
 bool TowerDropAction::findBestConstructionZone() {
-    if (!tableState->hasEmptyTower()) return false;
-    if (!tableState->countMissingTowers()) return false;
-    position_t robot_pos = robot->drive.getPosition();
+    if (!robot.table.hasEmptyTower()) return false;
+    if (!robot.table.countMissingTowers()) return false;
+    position_t robot_pos = robot.drive.getPosition();
     selected_zone = nullptr;
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot->colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
     for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
-        towerZone_t* zone = &tableState->towerZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot->colorTeam) continue;
+        towerZone_t* zone = &robot.table.towerZone[i];
+        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;

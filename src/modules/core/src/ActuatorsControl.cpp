@@ -4,7 +4,7 @@
 #include "navigation/driveControl.h"
 #include "utils/logger.hpp"
 
-ActuatorsControl::ActuatorsControl(Arduino* arduino, DriveControl* drive)
+ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
     : arduino(arduino), drive(drive) {
     // Constructor implementation
 }
@@ -25,12 +25,12 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     int s = -1;
 
     if (servo != prevServo || target != prevTarget) {
-        arduino->moveServoSpeed(servo, target, speed);
+        arduino.moveServoSpeed(servo, target, speed);
         prevServo = servo;
         prevTarget = target;
     }
 
-    if (!arduino->getServo(servo, s)) return false;
+    if (!arduino.getServo(servo, s)) return false;
 
     return s == target;
 }
@@ -41,12 +41,12 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 
 bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
     if (pumpIdx <= 0) return true; // pump indices are 1-based; <= 0 means "no pump"
-    return arduino->writeSensor(pumpIdx, state);
+    return arduino.writeSensor(pumpIdx, state);
 }
 
 bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
     if (electroIdx <= 0) return true; // electro indices are 1-based; <= 0 means "no electro"
-    return arduino->writeSensor(electroIdx, state);
+    return arduino.writeSensor(electroIdx, state);
 }
 // ------------------------------------------------------
 //                   STEPPER CONTROL
@@ -75,10 +75,10 @@ bool ActuatorsControl::moveColumnsElevator(int level) {
     }
     if (previousLevel != level) {
         previousLevel = level;
-        arduino->moveStepper(target, STEPPER_NUM_2);
+        arduino.moveStepper(target, STEPPER_NUM_2);
     }
     int32_t currentValue;
-    if (!arduino->getStepper(currentValue, STEPPER_NUM_2)) return false; // TODO Might need to change this (throw error)
+    if (!arduino.getStepper(currentValue, STEPPER_NUM_2)) return false; // TODO Might need to change this (throw error)
     return (currentValue == target);
 }
 
@@ -93,20 +93,20 @@ bool ActuatorsControl::homeActuators() {
 
 void ActuatorsControl::enableActuators() {
     for (int i = 0; i < 4; i++) {
-        arduino->enableStepper(i);
+        arduino.enableStepper(i);
     }
-    arduino->enableServos();
-    drive->enable();
+    arduino.enableServos();
+    drive.enable();
 }
 
 void ActuatorsControl::disableActuators() {
-    arduino->stopMotorDC();
+    arduino.stopMotorDC();
     for (int i = 0; i < 4; i++) {
-        arduino->disableStepper(i);
+        arduino.disableStepper(i);
     }
     setPumpState(false, PUMP_1_NUM);
-    arduino->disableServos();
-    drive->disable();
+    arduino.disableServos();
+    drive.disable();
 }
 
 // ------------------------------------------------------
@@ -115,30 +115,30 @@ void ActuatorsControl::disableActuators() {
 
 bool Wall::home() {
     disableElectro();
-    actuator->setPumpState(false, idx.pumpIdx);
+    actuator.setPumpState(false, idx.pumpIdx);
     return deployBackGripper(false);
 }
 
 bool Wall::releaseStone() {
-    if (!enableElectro() || !actuator->setPumpState(false, idx.pumpIdx)) return false;
+    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) return false;
     clearStones();
     return true;
 }
 
 bool Wall::grabStone() {
-    return disableElectro() && actuator->setPumpState(true, idx.pumpIdx);
+    return disableElectro() && actuator.setPumpState(true, idx.pumpIdx);
 }
 
 bool Wall::enableElectro() {
-    return actuator->setElectroState(true, idx.electroIdx[0]);
+    return actuator.setElectroState(true, idx.electroIdx[0]);
 }
 
 bool Wall::disableElectro() {
-    return actuator->setElectroState(false, idx.electroIdx[0]);
+    return actuator.setElectroState(false, idx.electroIdx[0]);
 }
 
 bool Wall::deployBackGripper(bool state) {
-    return actuator->moveServoAndWait(idx.servoIdx[0], state ? 0 : 120, 360);
+    return actuator.moveServoAndWait(idx.servoIdx[0], state ? 0 : 120, 360);
 }
 // ------------------------------------------------------
 //                   Towers CONTROL
@@ -146,17 +146,17 @@ bool Wall::deployBackGripper(bool state) {
 
 bool Tower::home() {
     disableElectro();
-    actuator->setPumpState(false, idx.pumpIdx);
+    actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
 bool Tower::dropStone(int index) {
-    if (!actuator->setElectroState(true, idx.electroIdx[index])) return false;
+    if (!actuator.setElectroState(true, idx.electroIdx[index])) return false;
     setStone(index, false);
-    if (!hasAnyStone()) actuator->setPumpState(false, idx.pumpIdx);
+    if (!hasAnyStone()) actuator.setPumpState(false, idx.pumpIdx);
     bool ok = true;
     for (int i = 0; i < 3; i++)
-        ok = actuator->setElectroState(false, idx.electroIdx[i]) && ok;
+        ok = actuator.setElectroState(false, idx.electroIdx[i]) && ok;
     return ok;
 }
 
@@ -170,7 +170,7 @@ bool Tower::rotate(int position) {
         return false;
     }
 
-    return actuator->moveServoAndWait(idx.servoIdx[0], ANGLES[position], 50);
+    return actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[position], 50);
 }
 
 // ------------------------------------------------------
@@ -179,7 +179,7 @@ bool Tower::rotate(int position) {
 
 bool Gate::home() {
     disableElectro();
-    actuator->setPumpState(false, idx.pumpIdx);
+    actuator.setPumpState(false, idx.pumpIdx);
     bool a = rotate(0);
     bool b = flipBlock(0);
     return a && b;
@@ -195,5 +195,5 @@ bool Gate::flipBlock(int position) {
         return false;
     }
 
-    return actuator->moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
+    return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
 }

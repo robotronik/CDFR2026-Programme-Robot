@@ -6,13 +6,12 @@
 
 #include "actions/VirtualAction.hpp"
 #include "actions/VirtualStrategy.hpp"
-#include "TableState.hpp"
 
 class Robot;
 
 class ActionFSM {
     public:
-        ActionFSM(Robot* robot, TableState* tableState);
+        ActionFSM(Robot& robot);
         ~ActionFSM();
         void Reset();
         bool RunFSM();
@@ -33,8 +32,7 @@ class ActionFSM {
         void updateStrategyRequests();
 
     private:
-        Robot* robotControl = nullptr;
-        TableState* tableState = nullptr;
+        Robot& robotControl;
 
         // Determine and return the highest-priority action to run.
         VirtualAction* SetBestAction();
