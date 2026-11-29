@@ -34,7 +34,7 @@ Robot::Robot()
       wall4(idxWall4, position_t{0, 0, 0}, actuators),
       gate1(idxGate1, position_t{-70, 120, 120}, actuators),
       gate2(idxGate2, position_t{0, 0, 0}, actuators),
-      table(colorTeam),
+      table(*this),
       navigation(drive, table, sensor.cam, calibrationAge),
       actions(*this) {
     wallTable[0] = &wall2;
