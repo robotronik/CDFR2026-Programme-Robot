@@ -9,12 +9,12 @@
 
 /*
     Action de pose : pose les pierres portees dans une zone de construction
-    libre (wall area) de l'equipe, puis rend la main.
+    libre (tower area) de l'equipe, puis rend la main.
 */
-class DropStoneAction : public VirtualAction {
+class TowerDropAction : public VirtualAction {
     public:
-        DropStoneAction(TableState* tableState, Robot* robot);
-        ~DropStoneAction() override = default;
+        TowerDropAction(TableState* tableState, Robot* robot);
+        ~TowerDropAction() override = default;
 
         ReturnFSM run() override;
         bool stop() override;
@@ -37,16 +37,16 @@ class DropStoneAction : public VirtualAction {
         bool moveTargetToConstructionPosition();
         bool successManagement();
 
-        enum class DropStoneState {
+        enum class TowerDropState {
             Moving,
             Releasing,
         };
 
         Wall* selected_face;
-        wallZone_t* selected_zone;
+        towerZone_t* selected_zone;
         position_t target;
         double best_path_length;
-        DropStoneState state = DropStoneState::Moving;
+        TowerDropState state = TowerDropState::Moving;
         unsigned long releaseStartTime = 0;
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
 };

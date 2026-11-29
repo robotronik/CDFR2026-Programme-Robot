@@ -7,8 +7,10 @@
 #include "actions/ElementalAction/WaitAction.hpp"
 //#include "actions/ElementalAction/CalibrationAction.hpp"
 #include "actions/ElementalAction/NavHomeAction.hpp"
-#include "actions/ElementalAction/DropStoneAction.hpp"
+#include "actions/ElementalAction/WallDropAction.hpp"
+#include "actions/ElementalAction/TowerDropAction.hpp"
 #include "actions/ElementalAction/TakeStoneAction.hpp"
+#include "actions/ElementalAction/GateDropAction.hpp"
 
 /*
     ============================================================
@@ -82,8 +84,10 @@ void ExempleStrat::buildPossibleActions() {
     //addAction(0.0f, std::make_unique<WaitAction>(400));
     //addAction(1.0f, std::make_unique<CalibrationAction>(robot, tableStatus));
     addAction(0.5f, std::make_unique<NavHomeAction>(tableStatus, robot, StratFinishingPos()));
-    addAction(1.0f, std::make_unique<DropStoneAction>(tableStatus, robot));
+    addAction(1.0f, std::make_unique<WallDropAction>(tableStatus, robot));
+    addAction(1.0f, std::make_unique<TowerDropAction>(tableStatus, robot));
     addAction(1.0f, std::make_unique<TakeStoneAction>(tableStatus, robot));
+    addAction(1.0f, std::make_unique<GateDropAction>(tableStatus, robot, &robot->gate1));
 }
 
 VirtualAction* ExempleStrat::tempAction() {

@@ -50,7 +50,7 @@ int main()
 
     // Built here (not at static init) so the hardware bring-up order is explicit.
     Robot robot;
-    TableState tableStatus(&robot.colorTeam);
+    TableState tableStatus(&robot.colorTeam, &robot.drive.position);
     ActionFSM action(&robot, &tableStatus);
     MainState currentState;
     MainState nextState;

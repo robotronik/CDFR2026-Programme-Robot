@@ -161,7 +161,7 @@ void RestAPI::start(){
     ([this](){
         json response;
         response["table"] = robot->tableState();
-        response["score"] = robot->tableState().getScore(robot->drive.position);
+        response["score"] = robot->tableState().getScore();
         return crow::response(response.dump(4));
     });
 
@@ -171,7 +171,7 @@ void RestAPI::start(){
         json response;
         response["status"] = static_cast<int>(*currentState);
         response["table"] = robot->tableState();
-        response["score"] = robot->tableState().getScore(robot->drive.position);
+        response["score"] = robot->tableState().getScore();
 
         json limitedAbsoluteLidarData = json::array();
 
@@ -213,7 +213,7 @@ void RestAPI::start(){
         json response;
         response["status"] = static_cast<int>(*currentState);
         response["team"] = static_cast<int>(robot->colorTeam);
-        response["score"] = robot->tableState().getScore(robot->drive.position);
+        response["score"] = robot->tableState().getScore();
         response["time"] = (robot->tableState().startTime == 0) ? 0 : (_millis() - robot->tableState().startTime);
         response["strategy"] = robot->strategyName();
         response["runid"] = log_main_get_id();

@@ -3,7 +3,6 @@
 
 class Arduino;
 class DriveControl;
-class Navigation;
 
 class ActuatorsControl {
     public:
@@ -15,7 +14,6 @@ class ActuatorsControl {
         bool homeActuators();
         void enableActuators();
         void disableActuators();
-        DriveControl* getDrive() { return drive; }
 
     private:
         Arduino* arduino;
@@ -55,14 +53,12 @@ class Wall {
         bool disableElectro();
         bool deployBackGripper(bool state);
         position_t getOffset() const { return offset; }
-        void setNavigation(Navigation* navigation) { navigation_ = navigation; }
         virtual bool home();
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl* actuator;
         position_t offset;
-        Navigation* navigation_ = nullptr; // for the gate's navigation sequence
 };
 
 class Tower : public Wall {
@@ -82,11 +78,5 @@ class Gate : public Tower {
         Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl* actuator)
             : Tower(idx, offset, actuator) {}
         bool home() override;
-        bool runDropSequence();
         bool flipBlock(int position);
-
-    private:
-        int dropStep = 0;
-        position_t retreatTarget;
-        position_t returnTarget;
 };
