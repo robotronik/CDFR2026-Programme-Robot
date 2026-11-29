@@ -39,14 +39,10 @@ public:
     */
     VirtualAction* tempAction() override;
 
-    /* Refill the pool of possible actions (e.g. call it on the FSM Reset(), or
-       when the strategy has used up all its actions and must be replayed from
-       the start).
-
-       WARNING: the previous actions are destroyed. Call ActionFSM::Reset()
-       right after, otherwise the FSM keeps a currentAction pointing to a freed
-       action. */
-    void reset();
+    /* Rebuild the pool of possible actions and resume the strategy. Called by
+       ActionFSM::Reset() (which drops its non-owning currentAction pointer
+       first, so the destroyed actions are not referenced anymore). */
+    void reset() override;
 
     // Function to handle the strategy
     position_t StratStartingPos() override;

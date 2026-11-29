@@ -17,14 +17,11 @@ ActionFSM::ActionFSM(Robot& robot)
 ActionFSM::~ActionFSM() {}
 
 void ActionFSM::Reset() {
-    if (currentStrategy_ != nullptr) {
-        // Resume the strategy if it had been stopped (stop()).
-        // NB: if the strategy needs to rebuild its action pool (cf.
-        // ExempleStrat::reset()), the caller must do it explicitly;
-        // VirtualStrategy does not require this method.
-        currentStrategy_->resume();
-    }
+    // Drop the non-owning pointer before the strategy rebuilds its pool:
+    // reset() may destroy the actions, including the one we point to.
     currentAction = nullptr;
+    if (currentStrategy_ != nullptr)
+        currentStrategy_->reset();
 }
 
 /*

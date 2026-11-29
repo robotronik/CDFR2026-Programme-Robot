@@ -23,7 +23,6 @@ protected:
     *        std::make_pair(1.0f, std::make_unique<WaitAction>())
     *    );
     */
-    std::vector<std::unique_ptr<VirtualAction>> running_actions;
 
 public:
     virtual ~VirtualStrategy() = default;
@@ -39,6 +38,12 @@ public:
 
     void stop(){ isActive = false; }
     void resume(){ isActive = true; }
+
+    /* Re-arm the strategy (rebuild any per-match pools) and resume it. Called by
+       ActionFSM::Reset() before a match; the default only resumes.
+       WARNING for implementers: this may destroy the actions; ActionFSM::Reset()
+       drops its non-owning currentAction pointer before calling it. */
+    virtual void reset(){ resume(); }
 
     /* Temporary ("wait") action to run when the strategy has nothing left to
        offer. The action stays owned by the strategy: the FSM only gets a
