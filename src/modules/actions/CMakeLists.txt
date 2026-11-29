@@ -5,8 +5,10 @@ target_sources(actions
         src/ElementalAction/CalibrationAction.cpp
         src/ElementalAction/NavHomeAction.cpp
         src/ElementalAction/WaitAction.cpp
-        src/ElementalAction/DropStoneAction.cpp
+        src/ElementalAction/WallDropAction.cpp
+        src/ElementalAction/TowerDropAction.cpp
         src/ElementalAction/TakeStoneAction.cpp
+        src/ElementalAction/GateDropAction.cpp
         src/Strategy/ExempleStrategy.cpp
         src/ActuatorsControl.cpp
         src/Robot.cpp

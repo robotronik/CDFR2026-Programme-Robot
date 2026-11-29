@@ -1,25 +1,25 @@
-#include "actions/ElementalAction/DropStoneAction.hpp"
+#include "actions/ElementalAction/WallDropAction.hpp"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 #include <cmath>
 
 //#include "utils/logger.hpp"
 
-DropStoneAction::DropStoneAction(TableState* tableState, Robot* robot)
+WallDropAction::WallDropAction(TableState* tableState, Robot* robot)
     : tableState(tableState), robot(robot) {
-    this->nom = "DropStone";
+    this->nom = "WallDrop";
     reset();
 }
 
-ReturnFSM DropStoneAction::run() {
+ReturnFSM WallDropAction::run() {
     switch (state) {
-    case DropStoneState::Moving: {
+    case WallDropState::Moving: {
         NavReturn nav_result = robot->navigation().goTo(target, true);
         if (nav_result == NavReturn::Done) {
             stop();
             if (!selected_face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
             releaseStartTime = _millis();
-            state = DropStoneState::Releasing;
+            state = WallDropState::Releasing;
         } else if (nav_result == NavReturn::Error) {
             LOG_ERROR("Drop Error");
             reset();
@@ -27,7 +27,7 @@ ReturnFSM DropStoneAction::run() {
         }
         break;
     }
-    case DropStoneState::Releasing:
+    case WallDropState::Releasing:
         // Wait for the release to complete
         if (_millis() - releaseStartTime >= RELEASE_WAIT_MS) {
             // we close the air circuit
@@ -42,19 +42,19 @@ ReturnFSM DropStoneAction::run() {
     return ReturnFSM::Working;
 }
 
-bool DropStoneAction::successManagement() {
+bool WallDropAction::successManagement() {
     selected_zone->nb = 3;
     reset();
     return true;
 }
 
-bool DropStoneAction::stop() {
+bool WallDropAction::stop() {
     robot->drive.stopMotion();
     return true;
 }
 
-void DropStoneAction::reset() {
-    state = DropStoneState::Moving;
+void WallDropAction::reset() {
+    state = WallDropState::Moving;
     releaseStartTime = 0;
     target = {0, 0, 0};
     best_path_length = INFINITY;
@@ -62,7 +62,7 @@ void DropStoneAction::reset() {
     selected_zone = nullptr;
 }
 
-bool DropStoneAction::available(float& reward) {
+bool WallDropAction::available(float& reward) {
     if (!selected_face->hasAnyStone()) return false;
     if (findBestConstructionZone()) {
         moveTargetToConstructionPosition();
@@ -74,17 +74,17 @@ bool DropStoneAction::available(float& reward) {
     }
 }
 
-bool DropStoneAction::fullBlock() {
+bool WallDropAction::fullBlock() {
     // Implementation for checking if the stone drop action is a full block
     return true;
 }
 
-bool DropStoneAction::movementBlock() {
+bool WallDropAction::movementBlock() {
     // Implementation for checking if the stone drop action is a movement block
     return true;
 }
 
-bool DropStoneAction::findBestConstructionZone() {
+bool WallDropAction::findBestConstructionZone() {
     // TODO check if the robot carries stones to drop
     if (!tableState->hasEmptyWall()) return false;
     if (!tableState->countMissingWalls()) return false;
@@ -113,7 +113,7 @@ bool DropStoneAction::findBestConstructionZone() {
     return selected_zone != nullptr;
 }
 
-bool DropStoneAction::moveTargetToConstructionPosition() {
+bool WallDropAction::moveTargetToConstructionPosition() {
     // TODO change for proper offset depending on actuator
     // TODO 2 placement in area should be more dependent on strategy and not fix
     target.a = target.a - selected_face->getOffset().a;

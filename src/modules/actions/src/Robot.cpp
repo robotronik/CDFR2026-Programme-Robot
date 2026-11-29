@@ -39,9 +39,6 @@ void Robot::setTableState(TableState* tableState) {
 
     // Navigation needs the table; build it now that the table exists.
     navigation_ = std::make_unique<Navigation>(&drive, tableState_, &sensor_.cam(), &calibrationAge);
-    // The gates run a navigation sequence directly, so give them the instance.
-    gate1.setNavigation(navigation_.get());
-    gate2.setNavigation(navigation_.get());
 
     initStrategies();
 }

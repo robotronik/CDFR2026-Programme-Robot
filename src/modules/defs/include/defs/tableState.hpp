@@ -9,11 +9,11 @@ using json = nlohmann::json;
 
 class TableState {
     public:
-        explicit TableState(const ColorTeam* teamColor);
+        explicit TableState(const ColorTeam* teamColor, const position_t* robotPos);
         ~TableState();
 
         void reset();
-        int getScore(const position_t& robotPos);
+        int getScore();
 
         /* Team colour, owned by the Robot and kept in sync through a pointer. */
         ColorTeam teamColor() const { return teamColor_ ? *teamColor_ : ColorTeam::None; }
@@ -49,6 +49,8 @@ class TableState {
 
     private:
         const ColorTeam* teamColor_;
+        // Robot pose, owned by the Robot's DriveControl and read live here.
+        const position_t* robotPos_;
         void initQuarry();
         void initConstructionZones();
 };
