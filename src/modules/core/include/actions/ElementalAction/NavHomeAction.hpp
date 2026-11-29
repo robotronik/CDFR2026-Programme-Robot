@@ -11,7 +11,7 @@ class Robot;
 */
 class NavHomeAction : public VirtualAction {
     public:
-        NavHomeAction(Robot& robot, position_t homePos);
+        NavHomeAction(Robot& robot);
         ~NavHomeAction() override = default;
 
         ReturnFSM run() override;
@@ -26,10 +26,11 @@ class NavHomeAction : public VirtualAction {
         bool successManagement();
 
     private:
+        position_t homePosition() const;
+
         Robot& robot;
         // the action's value in points
         int value = 10;
-        position_t homePos;
         // Set to true when the return is complete: the action is then no longer
         // a candidate (available() returns -1) until reset().
         bool done = false;

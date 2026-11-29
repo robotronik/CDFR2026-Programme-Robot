@@ -82,7 +82,7 @@ void ExempleStrat::buildPossibleActions() {
 
     //addAction(0.0f, std::make_unique<WaitAction>(400));
     //addAction(1.0f, std::make_unique<CalibrationAction>(robot));
-    addAction(0.5f, std::make_unique<NavHomeAction>(robot, StratFinishingPos()));
+    addAction(0.5f, std::make_unique<NavHomeAction>(robot));
     addAction(1.0f, std::make_unique<WallDropAction>(robot));
     addAction(1.0f, std::make_unique<TowerDropAction>(robot));
     addAction(1.0f, std::make_unique<TakeStoneAction>(robot));
