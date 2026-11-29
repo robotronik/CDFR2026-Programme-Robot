@@ -13,29 +13,29 @@ class Arduino;
 class RobotControl {
     private:
         Gate::actuatorsIdx_t idxWall1{
-            .pumpIdx = 0,
-            .electroIdx = {0, 0, 0},
-            .servoIdx = {0, 0, 0}};
+            .pumpIdx = -1,
+            .electroIdx = {-1, -1, -1},
+            .servoIdx = {-1, -1, -1}};
         Gate::actuatorsIdx_t idxWall2{
-            .pumpIdx = 0,
-            .electroIdx = {0, 0, 0},
-            .servoIdx = {SERVO_CLAW_CLOSE_1, 0, 0}};
+            .pumpIdx = -1,
+            .electroIdx = {-1, -1, -1},
+            .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
         Gate::actuatorsIdx_t idxWall3{
-            .pumpIdx = 0,
-            .electroIdx = {0, 0, 0},
-            .servoIdx = {0, 0, 0}};
+            .pumpIdx = -1,
+            .electroIdx = {-1, -1, -1},
+            .servoIdx = {-1, -1, -1}};
         Gate::actuatorsIdx_t idxWall4{
-            .pumpIdx = 0,
-            .electroIdx = {0, 0, 0},
-            .servoIdx = {0, 0, 0}};
+            .pumpIdx = -1,
+            .electroIdx = {-1, -1, -1},
+            .servoIdx = {-1, -1, -1}};
         Gate::actuatorsIdx_t idxGate1{
             .pumpIdx = PUMP_1_NUM,
-            .electroIdx = {PUMP_2_NUM, 0, 0},
-            .servoIdx = {2, 3, 0}};
+            .electroIdx = {EV_7_NUM, -1, -1},
+            .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
         Gate::actuatorsIdx_t idxGate2{
-            .pumpIdx = 0,
-            .electroIdx = {0, 0, 0},
-            .servoIdx = {4, 5, 0}};
+            .pumpIdx = -1,
+            .electroIdx = {-1, -1, -1},
+            .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
 
     public:
         explicit RobotControl(Arduino* arduino);

@@ -41,6 +41,18 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define PUMP_2_NUM           7
 #define PUMP_1_NUM           8
 
+// Define the nums of the arduino for the ELECTROVALVES (2027 board, 1..10)
+#define EV_1_NUM             1
+#define EV_2_NUM             2
+#define EV_3_NUM             3
+#define EV_4_NUM             4
+#define EV_5_NUM             5
+#define EV_6_NUM             6
+#define EV_7_NUM             7
+#define EV_8_NUM             8
+#define EV_9_NUM             9
+#define EV_10_NUM            10
+
 
 #define TABLE_X_MAX 1000
 #define TABLE_Y_MAX 1500

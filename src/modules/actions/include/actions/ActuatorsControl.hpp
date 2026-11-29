@@ -25,9 +25,9 @@ class ActuatorsControl {
 class Wall {
     public:
         typedef struct {
-                unsigned short int pumpIdx;
-                unsigned short int electroIdx[3];
-                unsigned short int servoIdx[3];
+                int pumpIdx;
+                int electroIdx[3];
+                int servoIdx[3];
         } actuatorsIdx_t;
 
         // TODO: fix the syntax
@@ -86,4 +86,5 @@ class Gate : public Tower {
     private:
         int dropStep = 0;
         position_t retreatTarget;
+        position_t returnTarget;
 };

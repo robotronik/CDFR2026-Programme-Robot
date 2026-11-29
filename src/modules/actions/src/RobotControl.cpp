@@ -7,7 +7,7 @@ RobotControl::RobotControl(Arduino* arduino)
       wall2(idxWall2, position_t{0, 0, 0}, &actuators),
       wall3(idxWall3, position_t{0, 0, 0}, &actuators),
       wall4(idxWall4, position_t{0, 0, 0}, &actuators),
-      gate1(idxGate1, position_t{0, 0, 0}, &actuators),
+      gate1(idxGate1, position_t{-70, 120, 120}, &actuators),
       gate2(idxGate2, position_t{0, 0, 0}, &actuators) {
 
     //wallTable[0] = &wall1;
