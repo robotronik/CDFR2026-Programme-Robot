@@ -29,15 +29,19 @@ class BuildAction : public VirtualAction {
         bool findBestConstructionZone();
         bool moveTargetToConstructionPosition();
         void completeZone();
-        ReturnFSM runDrop();
+
+        // Per-construction FSMs, run once the robot has reached the zone.
+        ReturnFSM runWall();
+        ReturnFSM runTower();
         ReturnFSM runGate();
 
         static constexpr int GATE_STEP_COUNT = 8;
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
 
+        // Outer FSM: drive to the zone, then hand over to the construction FSM.
         enum class State {
             Moving,
-            Dropping,
+            Building,
         };
 
         Robot& robot;
@@ -51,6 +55,7 @@ class BuildAction : public VirtualAction {
         double bestPathLength = 0;
 
         unsigned long releaseStartTime = 0;
+        bool releaseStarted = false;
         int step = 0;
         position_t retreatTarget{0, 0, 0};
         position_t returnTarget{0, 0, 0};
