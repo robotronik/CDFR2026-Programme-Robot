@@ -142,7 +142,7 @@ void to_json(json& j, const TableState& ts) {
     j = json{
         {"pos_opponent", ts.pos_opponent},
         {"startTime", ts.startTime},
-        {"colorTeam", 0}, // TODO color is owned by robot
+        {"colorTeam", static_cast<int>(ts.teamColor())},
         {"mastStatus", ts.mastStatus}};
 }
 
