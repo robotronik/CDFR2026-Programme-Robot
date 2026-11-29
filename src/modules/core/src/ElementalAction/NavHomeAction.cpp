@@ -4,13 +4,19 @@
 #include "navigation/navigation.h" //For NavReturn & position_t
 #include "navigation/pathfind.h"
 
-NavHomeAction::NavHomeAction(Robot& robot, position_t homePos)
-    : robot(robot), homePos(homePos) {
+NavHomeAction::NavHomeAction(Robot& robot)
+    : robot(robot) {
     nom = "NavHome";
     duree = 2000.0f;
 }
 
+position_t NavHomeAction::homePosition() const {
+    VirtualStrategy* strategy = robot.actions.currentStrategy();
+    return strategy ? strategy->StratFinishingPos() : position_t{0, 0, 0};
+}
+
 ReturnFSM NavHomeAction::run() {
+    const position_t homePos = homePosition();
     NavReturn res = robot.navigation.goTo(homePos, true);
     if (res == NavReturn::Error) {
         errorManagement();
@@ -40,13 +46,13 @@ bool NavHomeAction::stop() {
 
 void NavHomeAction::reset() {
     done = false;
-    homePos = position_t{0, 0, 0};
 }
 
 bool NavHomeAction::available(float& reward) {
     // Return already done: not a candidate until it is re-armed.
     if (done) return false;
     if (_millis() - robot.table.startTime < 90000) return false;
+    const position_t homePos = homePosition();
     double path_length_mm;
     position_t path[1024];
     LOG_INFO("position du robot x=%lf, y=%lf, a=%lf, position homePos x=%lf y=%lf a=%lf",
