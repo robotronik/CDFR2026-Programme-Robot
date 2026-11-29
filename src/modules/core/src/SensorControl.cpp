@@ -4,13 +4,13 @@
 
 SensorControl::SensorControl(Arduino* arduino)
     : arduino_(arduino),
-      lidar_(arduino),
+      lidar(arduino),
 #ifndef EMULATE_CAM
-      cam_(0, "data/OV9281_1280_800.yaml", "data/FieldBW.png"),
+      cam(0, "data/OV9281_1280_800.yaml", "data/FieldBW.png"),
 #else
-      cam_(-1, "", ""),
+      cam(-1, "", ""),
 #endif
-      mat_() {
+      mat() {
 }
 
 // ------------------------------------------------------

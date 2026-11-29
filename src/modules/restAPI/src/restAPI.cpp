@@ -174,9 +174,9 @@ void RestAPI::start() {
 
         json limitedAbsoluteLidarData = json::array();
 
-        // Add the first robot->sensor.lidar().count elements to the new array
-        for (int i = 0; i < robot->sensor.lidar().count; ++i) {
-            limitedAbsoluteLidarData.push_back({{"x", robot->sensor.lidar().data[i].x}, {"y", robot->sensor.lidar().data[i].y}});
+        // Add the first robot->sensor.lidar.count elements to the new array
+        for (int i = 0; i < robot->sensor.lidar.count; ++i) {
+            limitedAbsoluteLidarData.push_back({{"x", robot->sensor.lidar.data[i].x}, {"y", robot->sensor.lidar.data[i].y}});
         }
         response["lidar"] = limitedAbsoluteLidarData;
         json current_navigation_path;
@@ -199,8 +199,8 @@ void RestAPI::start() {
         json limitedLidarData = json::array();
 
         // Add the first lidar_count elements to the new array
-        for (int i = 0; i < robot->sensor.lidar().count; ++i) {
-            limitedLidarData.push_back(robot->sensor.lidar().data[i]);
+        for (int i = 0; i < robot->sensor.lidar.count; ++i) {
+            limitedLidarData.push_back(robot->sensor.lidar.data[i]);
         }
         response["data"] = limitedLidarData;
         return crow::response(response.dump());
@@ -292,10 +292,10 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/objects")
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
-        if (!robot->sensor.cam().getLocalisation(camera_pos)) {
+        if (!robot->sensor.cam.getLocalisation(camera_pos)) {
             camera_pos = robotToCamera(robot->drive.position);
         }
-        const std::vector<GameElement> elements = robot->sensor.cam().getGameElements(camera_pos);
+        const std::vector<GameElement> elements = robot->sensor.cam.getGameElements(camera_pos);
         json objects = json::array();
         for (const GameElement& element : elements) {
             objects.push_back(json{{"x", element.x}, {"y", element.y}, {"z", element.z}, {"roll", element.roll}, {"pitch", element.pitch}, {"yaw", element.yaw}});
@@ -312,7 +312,7 @@ void RestAPI::start() {
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
         json response;
-        if (robot->sensor.cam().getLocalisation(camera_pos)) {
+        if (robot->sensor.cam.getLocalisation(camera_pos)) {
             const position_t robot_pos = cameraToRobot(camera_pos);
             response["object"] = json{{"x", robot_pos.x}, {"y", robot_pos.y}, {"a", robot_pos.a}};
         } else {
@@ -326,7 +326,7 @@ void RestAPI::start() {
     // Starts/stops the camera capture thread.
     CROW_ROUTE(app, "/start")
     ([this]() {
-        robot->sensor.cam().start();
+        robot->sensor.cam.start();
         json response;
         response["message"] = "Camera started";
         return crow::response(response.dump());
@@ -334,7 +334,7 @@ void RestAPI::start() {
 
     CROW_ROUTE(app, "/stop")
     ([this]() {
-        robot->sensor.cam().stop();
+        robot->sensor.cam.stop();
         json response;
         response["message"] = "Camera stopped";
         return crow::response(response.dump());
@@ -344,7 +344,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/preview")
     ([this]() {
         std::vector<uchar> jpeg;
-        if (!robot->sensor.cam().getPreview(jpeg))
+        if (!robot->sensor.cam.getPreview(jpeg))
             return jsonError(503, "No preview available");
         crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
         res.set_header("Content-Type", "image/jpeg");
@@ -355,7 +355,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/preview_raw")
     ([this]() {
         std::vector<uchar> jpeg;
-        if (!robot->sensor.cam().getRawPreview(jpeg))
+        if (!robot->sensor.cam.getRawPreview(jpeg))
             return jsonError(503, "No preview available");
         crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
         res.set_header("Content-Type", "image/jpeg");
@@ -365,9 +365,9 @@ void RestAPI::start() {
     // Camera settings (exposure compensation, contrast, brightness)
     CROW_ROUTE(app, "/camera_settings").methods(crow::HTTPMethod::GET)([this]() {
         json response;
-        response["exposure_value"] = robot->sensor.cam().getExposureValue();
-        response["contrast"] = robot->sensor.cam().getContrast();
-        response["brightness"] = robot->sensor.cam().getBrightness();
+        response["exposure_value"] = robot->sensor.cam.getExposureValue();
+        response["contrast"] = robot->sensor.cam.getContrast();
+        response["brightness"] = robot->sensor.cam.getBrightness();
         return crow::response(200, response.dump());
     });
 
@@ -376,19 +376,19 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
         if (req_data.contains("exposure_value") && req_data["exposure_value"].is_number()) {
-            robot->sensor.cam().setExposureValue(req_data["exposure_value"].get<float>());
+            robot->sensor.cam.setExposureValue(req_data["exposure_value"].get<float>());
         }
         if (req_data.contains("contrast") && req_data["contrast"].is_number()) {
-            robot->sensor.cam().setContrast(req_data["contrast"].get<float>());
+            robot->sensor.cam.setContrast(req_data["contrast"].get<float>());
         }
         if (req_data.contains("brightness") && req_data["brightness"].is_number()) {
-            robot->sensor.cam().setBrightness(req_data["brightness"].get<float>());
+            robot->sensor.cam.setBrightness(req_data["brightness"].get<float>());
         }
         json response;
         response["message"] = "Camera settings updated";
-        response["exposure_value"] = robot->sensor.cam().getExposureValue();
-        response["contrast"] = robot->sensor.cam().getContrast();
-        response["brightness"] = robot->sensor.cam().getBrightness();
+        response["exposure_value"] = robot->sensor.cam.getExposureValue();
+        response["contrast"] = robot->sensor.cam.getContrast();
+        response["brightness"] = robot->sensor.cam.getBrightness();
         return crow::response(200, response.dump());
     });
 

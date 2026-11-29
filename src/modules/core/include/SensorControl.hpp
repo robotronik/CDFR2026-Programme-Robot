@@ -6,10 +6,10 @@
 
 class Arduino;
 
-// The robot's sensors. Owns the lidar, the camera and the mat; the Arduino (and
-// through it the low-level button/latch/limit inputs) is owned by the Robot and
-// only referenced here.
 class SensorControl {
+    private:
+        Arduino* arduino_;
+
     public:
         explicit SensorControl(Arduino* arduino);
 
@@ -18,13 +18,7 @@ class SensorControl {
         bool readLimitSwitchBottom();
         bool readLimitSwitchTop();
 
-        Lidar& lidar() { return lidar_; }
-        Cam& cam() { return cam_; }
-        Mat& mat() { return mat_; }
-
-    private:
-        Arduino* arduino_;
-        Lidar lidar_;
-        Cam cam_;
-        Mat mat_;
+        Lidar lidar;
+        Cam cam;
+        Mat mat;
 };
