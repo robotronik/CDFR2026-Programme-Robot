@@ -127,19 +127,19 @@ void ActionFSM::switchStrategy(const std::string& name) {
 }
 
 void ActionFSM::requestStrategy(const std::string& name) {
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    requestedStrategy_ = name;
-    hasStrategyRequest_ = true;
+    std::lock_guard<std::mutex> lock(requestMutex);
+    requestedStrategy = name;
+    hasStrategyRequest = true;
 }
 
 void ActionFSM::updateStrategyRequests() {
     std::string requested;
     bool hasRequest = false;
     {
-        std::lock_guard<std::mutex> lock(requestMutex_);
-        hasRequest = hasStrategyRequest_;
-        requested = requestedStrategy_;
-        hasStrategyRequest_ = false;
+        std::lock_guard<std::mutex> lock(requestMutex);
+        hasRequest = hasStrategyRequest;
+        requested = requestedStrategy;
+        hasStrategyRequest = false;
     }
     if (hasRequest)
         switchStrategy(requested);

@@ -92,42 +92,26 @@ void Robot::switchTeamSide(ColorTeam color) {
     }
 }
 
-std::string Robot::strategyName() const {
-    return actions.strategyName();
-}
-
-std::vector<std::string> Robot::strategyNames() const {
-    return actions.strategyNames();
-}
-
-bool Robot::hasStrategy(const std::string& name) const {
-    return actions.hasStrategy(name);
-}
-
 void Robot::requestColor(ColorTeam color) {
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    requestedColor_ = color;
-    hasColorRequest_ = true;
-}
-
-void Robot::requestStrategy(const std::string& name) {
-    actions.requestStrategy(name);
+    std::lock_guard<std::mutex> lock(requestMutex);
+    requestedColor = color;
+    hasColorRequest = true;
 }
 
 void Robot::requestState(RobotState state) {
-    std::lock_guard<std::mutex> lock(requestMutex_);
-    requestedState_ = state;
-    hasStateRequest_ = true;
+    std::lock_guard<std::mutex> lock(requestMutex);
+    requestedState = state;
+    hasStateRequest = true;
 }
 
 void Robot::updateTeamStrat() {
     ColorTeam color = ColorTeam::None;
     bool hasColor = false;
     {
-        std::lock_guard<std::mutex> lock(requestMutex_);
-        hasColor = hasColorRequest_;
-        color = requestedColor_;
-        hasColorRequest_ = false;
+        std::lock_guard<std::mutex> lock(requestMutex);
+        hasColor = hasColorRequest;
+        color = requestedColor;
+        hasColorRequest = false;
     }
 
     if (hasColor)
@@ -329,10 +313,10 @@ bool Robot::step() {
 
     // A state request from the REST API overrides the natural transition.
     {
-        std::lock_guard<std::mutex> lock(requestMutex_);
-        if (hasStateRequest_) {
-            nextState = requestedState_;
-            hasStateRequest_ = false;
+        std::lock_guard<std::mutex> lock(requestMutex);
+        if (hasStateRequest) {
+            nextState = requestedState;
+            hasStateRequest = false;
         }
     }
 

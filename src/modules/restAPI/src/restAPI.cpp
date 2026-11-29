@@ -23,7 +23,7 @@ using json = nlohmann::json;
 
 #define API_PORT 80
 
-RestAPI::RestAPI(Robot* robot)
+RestAPI::RestAPI(Robot& robot)
     : robot(robot) {}
 
 static crow::response serveFile(const std::string& path);
@@ -141,7 +141,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_status")
     ([this]() {
         json response;
-        response["status"] = static_cast<int>(robot->state());
+        response["status"] = static_cast<int>(robot.state());
 
         return crow::response(response.dump(4));
     });
@@ -150,7 +150,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_pos")
     ([this]() {
         json response;
-        response["pos"] = (position_t)robot->drive.position;
+        response["pos"] = (position_t)robot.drive.position;
 
         return crow::response(response.dump(4));
     });
@@ -159,24 +159,24 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_global")
     ([this]() {
         json response;
-        response["status"] = static_cast<int>(robot->state());
-        response["robot"] = *robot;
-        response["table"] = robot->table;
-        response["score"] = robot->table.getScore();
+        response["status"] = static_cast<int>(robot.state());
+        response["robot"] = robot;
+        response["table"] = robot.table;
+        response["score"] = robot.table.getScore();
 
         json limitedAbsoluteLidarData = json::array();
 
-        // Add the first robot->sensor.lidar.count elements to the new array
-        for (int i = 0; i < robot->sensor.lidar.count; ++i) {
-            limitedAbsoluteLidarData.push_back({{"x", robot->sensor.lidar.data[i].x}, {"y", robot->sensor.lidar.data[i].y}});
+        // Add the first robot.sensor.lidar.count elements to the new array
+        for (int i = 0; i < robot.sensor.lidar.count; ++i) {
+            limitedAbsoluteLidarData.push_back({{"x", robot.sensor.lidar.data[i].x}, {"y", robot.sensor.lidar.data[i].y}});
         }
         response["lidar"] = limitedAbsoluteLidarData;
         json current_navigation_path;
-        robot->navigation.pathJson(current_navigation_path);
+        robot.navigation.pathJson(current_navigation_path);
         response["navigation"] = current_navigation_path;
 
-        response["target_pos"] = (position_t)robot->drive.target;
-        response["pos"] = (position_t)robot->drive.position;
+        response["target_pos"] = (position_t)robot.drive.target;
+        response["pos"] = (position_t)robot.drive.position;
         // Costmap
         response["costmap"] = astar_get_costmap_json();
 
@@ -191,8 +191,8 @@ void RestAPI::start() {
         json limitedLidarData = json::array();
 
         // Add the first lidar_count elements to the new array
-        for (int i = 0; i < robot->sensor.lidar.count; ++i) {
-            limitedLidarData.push_back(robot->sensor.lidar.data[i]);
+        for (int i = 0; i < robot.sensor.lidar.count; ++i) {
+            limitedLidarData.push_back(robot.sensor.lidar.data[i]);
         }
         response["data"] = limitedLidarData;
         return crow::response(response.dump());
@@ -202,11 +202,11 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_robot")
     ([this]() {
         json response;
-        response["status"] = static_cast<int>(robot->state());
-        response["team"] = static_cast<int>(robot->colorTeam);
-        response["score"] = robot->table.getScore();
-        response["time"] = (robot->table.startTime == 0) ? 0 : (_millis() - robot->table.startTime);
-        response["strategy"] = robot->strategyName();
+        response["status"] = static_cast<int>(robot.state());
+        response["team"] = static_cast<int>(robot.colorTeam);
+        response["score"] = robot.table.getScore();
+        response["time"] = (robot.table.startTime == 0) ? 0 : (_millis() - robot.table.startTime);
+        response["strategy"] = robot.actions.strategyName();
         response["runid"] = log_main_get_id();
         return crow::response(response.dump(4));
     });
@@ -215,7 +215,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_strategies")
     ([this]() {
         json strategies_json = json::array();
-        for (const std::string& name : robot->strategyNames())
+        for (const std::string& name : robot.actions.strategyNames())
             strategies_json.push_back(name);
         json response;
         response["strategies"] = strategies_json;
@@ -254,13 +254,13 @@ void RestAPI::start() {
         json stepper_pos = json::array();
         for (int i = 1; i <= 4; i++) {
             int32_t val;
-            if (!robot->arduino.getStepper(val, i)) return crow::response(400, response.dump(4));
+            if (!robot.arduino.getStepper(val, i)) return crow::response(400, response.dump(4));
             stepper_pos.push_back({i, val});
         }
         json sensor_state = json::array();
         for (int i = 1; i <= 6; i++) {
             bool val;
-            if (!robot->arduino.readSensor(i, val)) return crow::response(400, response.dump(4));
+            if (!robot.arduino.readSensor(i, val)) return crow::response(400, response.dump(4));
             sensor_state.push_back({i, val});
         }
         response["steppers_pos"] = stepper_pos;
@@ -284,10 +284,10 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/objects")
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
-        if (!robot->sensor.cam.getLocalisation(camera_pos)) {
-            camera_pos = robotToCamera(robot->drive.position);
+        if (!robot.sensor.cam.getLocalisation(camera_pos)) {
+            camera_pos = robotToCamera(robot.drive.position);
         }
-        const std::vector<GameElement> elements = robot->sensor.cam.getGameElements(camera_pos);
+        const std::vector<GameElement> elements = robot.sensor.cam.getGameElements(camera_pos);
         json objects = json::array();
         for (const GameElement& element : elements) {
             objects.push_back(json{{"x", element.x}, {"y", element.y}, {"z", element.z}, {"roll", element.roll}, {"pitch", element.pitch}, {"yaw", element.yaw}});
@@ -304,7 +304,7 @@ void RestAPI::start() {
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
         json response;
-        if (robot->sensor.cam.getLocalisation(camera_pos)) {
+        if (robot.sensor.cam.getLocalisation(camera_pos)) {
             const position_t robot_pos = cameraToRobot(camera_pos);
             response["object"] = json{{"x", robot_pos.x}, {"y", robot_pos.y}, {"a", robot_pos.a}};
         } else {
@@ -318,7 +318,7 @@ void RestAPI::start() {
     // Starts/stops the camera capture thread.
     CROW_ROUTE(app, "/start")
     ([this]() {
-        robot->sensor.cam.start();
+        robot.sensor.cam.start();
         json response;
         response["message"] = "Camera started";
         return crow::response(response.dump());
@@ -326,7 +326,7 @@ void RestAPI::start() {
 
     CROW_ROUTE(app, "/stop")
     ([this]() {
-        robot->sensor.cam.stop();
+        robot.sensor.cam.stop();
         json response;
         response["message"] = "Camera stopped";
         return crow::response(response.dump());
@@ -336,7 +336,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/preview")
     ([this]() {
         std::vector<uchar> jpeg;
-        if (!robot->sensor.cam.getPreview(jpeg))
+        if (!robot.sensor.cam.getPreview(jpeg))
             return jsonError(503, "No preview available");
         crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
         res.set_header("Content-Type", "image/jpeg");
@@ -347,7 +347,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/preview_raw")
     ([this]() {
         std::vector<uchar> jpeg;
-        if (!robot->sensor.cam.getRawPreview(jpeg))
+        if (!robot.sensor.cam.getRawPreview(jpeg))
             return jsonError(503, "No preview available");
         crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
         res.set_header("Content-Type", "image/jpeg");
@@ -357,9 +357,9 @@ void RestAPI::start() {
     // Camera settings (exposure compensation, contrast, brightness)
     CROW_ROUTE(app, "/camera_settings").methods(crow::HTTPMethod::GET)([this]() {
         json response;
-        response["exposure_value"] = robot->sensor.cam.getExposureValue();
-        response["contrast"] = robot->sensor.cam.getContrast();
-        response["brightness"] = robot->sensor.cam.getBrightness();
+        response["exposure_value"] = robot.sensor.cam.getExposureValue();
+        response["contrast"] = robot.sensor.cam.getContrast();
+        response["brightness"] = robot.sensor.cam.getBrightness();
         return crow::response(200, response.dump());
     });
 
@@ -368,19 +368,19 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
         if (req_data.contains("exposure_value") && req_data["exposure_value"].is_number()) {
-            robot->sensor.cam.setExposureValue(req_data["exposure_value"].get<float>());
+            robot.sensor.cam.setExposureValue(req_data["exposure_value"].get<float>());
         }
         if (req_data.contains("contrast") && req_data["contrast"].is_number()) {
-            robot->sensor.cam.setContrast(req_data["contrast"].get<float>());
+            robot.sensor.cam.setContrast(req_data["contrast"].get<float>());
         }
         if (req_data.contains("brightness") && req_data["brightness"].is_number()) {
-            robot->sensor.cam.setBrightness(req_data["brightness"].get<float>());
+            robot.sensor.cam.setBrightness(req_data["brightness"].get<float>());
         }
         json response;
         response["message"] = "Camera settings updated";
-        response["exposure_value"] = robot->sensor.cam.getExposureValue();
-        response["contrast"] = robot->sensor.cam.getContrast();
-        response["brightness"] = robot->sensor.cam.getBrightness();
+        response["exposure_value"] = robot.sensor.cam.getExposureValue();
+        response["contrast"] = robot.sensor.cam.getContrast();
+        response["brightness"] = robot.sensor.cam.getBrightness();
         return crow::response(200, response.dump());
     });
 
@@ -398,10 +398,10 @@ void RestAPI::start() {
             req_color_value > static_cast<int>(ColorTeam::Yellow))
             return jsonError(400, "Invalid Request Color");
         const ColorTeam req_color = static_cast<ColorTeam>(req_color_value);
-        if (robot->state() == RobotState::Run)
+        if (robot.state() == RobotState::Run)
             return jsonError(400, "Cannot change the color in the current state");
 
-        robot->requestColor(req_color);
+        robot.requestColor(req_color);
 
         return jsonMessage("Successful");
     });
@@ -414,12 +414,12 @@ void RestAPI::start() {
 
         std::string req_strat = req_data["strat"];
 
-        if (!robot->hasStrategy(req_strat))
+        if (!robot.actions.hasStrategy(req_strat))
             return jsonError(400, "Invalid Strategy Request");
-        if (robot->state() == RobotState::Run)
+        if (robot.state() == RobotState::Run)
             return jsonError(400, "Cannot change the strategy in the current state");
 
-        robot->requestStrategy(req_strat);
+        robot.actions.requestStrategy(req_strat);
 
         return jsonMessage("Successful");
     });
@@ -431,9 +431,9 @@ void RestAPI::start() {
             return jsonError(400, "Invalid JSON");
 
         bool req_value = req_data["value"];
-        if (req_value && robot->state() != RobotState::WaitStart && robot->state() != RobotState::Calibration)
+        if (req_value && robot.state() != RobotState::WaitStart && robot.state() != RobotState::Calibration)
             return jsonError(400, "Cannot enter manual mode when not in WAITSTART or CALIBRATION");
-        if (!req_value && robot->state() != RobotState::Manual)
+        if (!req_value && robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot exit manual mode when not in MANUAL");
 
         manual_ctrl = req_value;
@@ -446,12 +446,12 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot change the coordinates when not in MANUAL mode");
 
-        const position_t pos = readRequestedPosition(req_data, robot->drive.position);
-        robot->drive.setCoordinates(pos);
-        robot->navigation.goTo(pos, false);
+        const position_t pos = readRequestedPosition(req_data, robot.drive.position);
+        robot.drive.setCoordinates(pos);
+        robot.navigation.goTo(pos, false);
 
         return jsonMessage("Successful");
     });
@@ -462,12 +462,12 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot change the coordinates when not in MANUAL mode");
 
-        const position_t pos = readRequestedPosition(req_data, robot->drive.position);
+        const position_t pos = readRequestedPosition(req_data, robot.drive.position);
         LOG_INFO("Manual ctrl : Requested set_target_coordinates, x=", pos.x, " y=", pos.y, " a=", pos.a);
-        robot->navigation.goTo(pos, false);
+        robot.navigation.goTo(pos, false);
 
         return jsonMessage("Successful");
     });
@@ -478,12 +478,12 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot change the coordinates when not in MANUAL mode");
 
-        const position_t pos = readRequestedPosition(req_data, robot->drive.position);
+        const position_t pos = readRequestedPosition(req_data, robot.drive.position);
         LOG_INFO("Manual ctrl : Requested set_target_coordinates_Astart, x=", pos.x, " y=", pos.y, " a=", pos.a);
-        robot->navigation.goTo(pos, true);
+        robot.navigation.goTo(pos, true);
 
         return jsonMessage("Successful");
     });
@@ -494,18 +494,18 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot move when not in MANUAL mode");
 
         double req_value = req_data["value"];
 
-        double newXvalue = robot->drive.position.x + cos(robot->drive.position.a * DEG_TO_RAD) * req_value;
-        double newYvalue = robot->drive.position.y + sin(robot->drive.position.a * DEG_TO_RAD) * req_value;
+        double newXvalue = robot.drive.position.x + cos(robot.drive.position.a * DEG_TO_RAD) * req_value;
+        double newYvalue = robot.drive.position.y + sin(robot.drive.position.a * DEG_TO_RAD) * req_value;
 
         LOG_INFO("Manual ctrl : Requested set_move, value=", req_value);
 
-        position_t pos = {newXvalue, newYvalue, robot->drive.position.a};
-        robot->navigation.goTo(pos);
+        position_t pos = {newXvalue, newYvalue, robot.drive.position.a};
+        robot.navigation.goTo(pos);
 
         return jsonMessage("Successful");
     });
@@ -516,14 +516,14 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot rotate when not in MANUAL mode");
 
         int req_value = req_data["value"];
 
         // TODO
-        position_t pos = {robot->drive.position.x, robot->drive.position.y, robot->drive.position.a + req_value};
-        robot->navigation.goTo(pos);
+        position_t pos = {robot.drive.position.x, robot.drive.position.y, robot.drive.position.a + req_value};
+        robot.navigation.goTo(pos);
 
         LOG_INFO("Manual ctrl : Requested set_rotate, value=", req_value);
 
@@ -536,7 +536,7 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot rotate servo when not in MANUAL mode");
 
         int req_value = req_data["value"];
@@ -544,9 +544,9 @@ void RestAPI::start() {
         int req_speed = req_data["speed"];
 
         if (req_speed != 0)
-            robot->arduino.moveServoSpeed(req_id, req_value, req_speed);
+            robot.arduino.moveServoSpeed(req_id, req_value, req_speed);
         else
-            robot->arduino.moveServo(req_id, req_value);
+            robot.arduino.moveServo(req_id, req_value);
 
         return jsonMessage("Successful");
     });
@@ -557,13 +557,13 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot rotate stepper when not in MANUAL mode");
 
         int req_value = req_data["value"];
         int req_id = req_data["id"];
 
-        robot->arduino.moveStepper(req_value, req_id);
+        robot.arduino.moveStepper(req_value, req_id);
 
         return jsonMessage("Successful");
     });
@@ -574,7 +574,7 @@ void RestAPI::start() {
         if (!parseBody(req, req_data))
             return jsonError(400, "Invalid JSON");
 
-        if (robot->state() != RobotState::Manual)
+        if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot test actions when not in MANUAL mode");
         if (manual_currentFunc != nullptr)
             return jsonError(400, "Another action is currently running, cannot execute the requested action");
@@ -582,29 +582,29 @@ void RestAPI::start() {
         std::string req_value = req_data["value"];
 
         if (req_value == "PumpOn")
-            manual_currentFunc = [this] { return robot->gate1.grabStone(); };
+            manual_currentFunc = [this] { return robot.gate1.grabStone(); };
         else if (req_value == "PumpOff")
-            manual_currentFunc = [this] { return robot->gate1.releaseStone(); };
+            manual_currentFunc = [this] { return robot.gate1.releaseStone(); };
         else if (req_value == "ElectroOn")
-            manual_currentFunc = [this] { return robot->gate1.enableElectro(); };
+            manual_currentFunc = [this] { return robot.gate1.enableElectro(); };
         else if (req_value == "ElectroOff")
-            manual_currentFunc = [this] { return robot->gate1.disableElectro(); };
+            manual_currentFunc = [this] { return robot.gate1.disableElectro(); };
         else if (req_value == "TowerInitial")
-            manual_currentFunc = [this] { return robot->gate1.rotate(0); };
+            manual_currentFunc = [this] { return robot.gate1.rotate(0); };
         else if (req_value == "TowerPosition")
-            manual_currentFunc = [this] { return robot->gate1.rotate(1); };
+            manual_currentFunc = [this] { return robot.gate1.rotate(1); };
         else if (req_value == "TowerGate")
-            manual_currentFunc = [this] { return robot->gate1.rotate(2); };
+            manual_currentFunc = [this] { return robot.gate1.rotate(2); };
         else if (req_value == "BlockInitial")
-            manual_currentFunc = [this] { return robot->gate1.flipBlock(0); };
+            manual_currentFunc = [this] { return robot.gate1.flipBlock(0); };
         else if (req_value == "BlockGate")
-            manual_currentFunc = [this] { return robot->gate1.flipBlock(1); };
+            manual_currentFunc = [this] { return robot.gate1.flipBlock(1); };
         else if (req_value == "BlockGraal")
-            manual_currentFunc = [this] { return robot->gate1.flipBlock(2); };
+            manual_currentFunc = [this] { return robot.gate1.flipBlock(2); };
         else if (req_value == "DeployBackGripper")
-            manual_currentFunc = [this] { return robot->wall2.deployBackGripper(true); };
+            manual_currentFunc = [this] { return robot.wall2.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
-            manual_currentFunc = [this] { return robot->wall2.deployBackGripper(false); };
+            manual_currentFunc = [this] { return robot.wall2.deployBackGripper(false); };
         else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 
@@ -615,7 +615,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/stop").methods(crow::HTTPMethod::POST)([this](const crow::request&) {
         // Apply the value
         //exit_requested = true;
-        robot->requestState(RobotState::Fin);
+        robot.requestState(RobotState::Fin);
 
         return jsonMessage("Successful");
     });

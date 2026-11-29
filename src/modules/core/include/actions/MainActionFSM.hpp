@@ -53,7 +53,7 @@ class ActionFSM {
 
         // Pending strategy request from the API thread (drained on the main
         // thread by updateStrategyRequests()).
-        std::mutex requestMutex_;
-        bool hasStrategyRequest_ = false;
-        std::string requestedStrategy_;
+        std::mutex requestMutex;
+        bool hasStrategyRequest = false;
+        std::string requestedStrategy;
 };
