@@ -31,15 +31,32 @@ BuildAction::BuildAction(Robot& robot, ConstructionType type, ActuatorFace* face
 }
 
 ReturnFSM BuildAction::run() {
-    switch (type) {
-    case ConstructionType::Wall:
-    case ConstructionType::Tower:
-        return runDrop();
-    case ConstructionType::Gate:
-        return runGate();
-    default:
-        return ReturnFSM::Error;
+    switch (state) {
+    case State::Moving: {
+        NavReturn nav = robot.navigation.goTo(target, true);
+        if (nav == NavReturn::Error) {
+            LOG_ERROR("Build: navigation to the construction zone failed");
+            reset();
+            return ReturnFSM::Error;
+        }
+        if (nav != NavReturn::Done) return ReturnFSM::Working;
+        stop();
+        state = State::Building;
+        return ReturnFSM::Working;
     }
+    case State::Building:
+        switch (type) {
+        case ConstructionType::Wall:
+            return runWall();
+        case ConstructionType::Tower:
+            return runTower();
+        case ConstructionType::Gate:
+            return runGate();
+        default:
+            return ReturnFSM::Error;
+        }
+    }
+    return ReturnFSM::Error;
 }
 
 bool BuildAction::stop() {
@@ -53,6 +70,7 @@ void BuildAction::reset() {
     target = {0, 0, 0};
     bestPathLength = 0;
     releaseStartTime = 0;
+    releaseStarted = false;
     step = 0;
     retreatTarget = {0, 0, 0};
     returnTarget = {0, 0, 0};
@@ -151,51 +169,45 @@ bool BuildAction::moveTargetToConstructionPosition() {
     return true;
 }
 
-ReturnFSM BuildAction::runDrop() {
-    switch (state) {
-    case State::Moving: {
-        NavReturn nav_result = robot.navigation.goTo(target, true);
-        if (nav_result == NavReturn::Done) {
-            stop();
-            if (!face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
-            releaseStartTime = _millis();
-            state = State::Dropping;
-        } else if (nav_result == NavReturn::Error) {
-            LOG_ERROR("Build: drop navigation error");
-            reset();
-            return ReturnFSM::Error;
-        }
-        break;
+// Wall FSM: release the carried stones, let the air circuit settle, done.
+ReturnFSM BuildAction::runWall() {
+    if (!releaseStarted) {
+        if (!face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
+        releaseStartTime = _millis();
+        releaseStarted = true;
+        return ReturnFSM::Working;
     }
-    case State::Dropping:
-        // Wait for the release to complete
-        if (_millis() - releaseStartTime >= RELEASE_WAIT_MS) {
-            // we close the air circuit
-            // In practice can't fail
-            if (!face->disableElectro()) return ReturnFSM::Error;
-            completeZone();
-            LOG_GREEN_INFO("Build: drop success");
-            reset();
-            return ReturnFSM::Done;
-        }
-        break;
-    }
-    return ReturnFSM::Working;
+    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
+    // we close the air circuit (in practice can't fail)
+    if (!face->disableElectro()) return ReturnFSM::Error;
+    completeZone();
+    LOG_GREEN_INFO("Build: wall dropped");
+    reset();
+    return ReturnFSM::Done;
 }
 
-ReturnFSM BuildAction::runGate() {
-    if (state == State::Moving) {
-        NavReturn res = robot.navigation.goTo(target, true);
-        if (res == NavReturn::Error) {
-            LOG_ERROR("Build gate: navigation to the construction zone failed");
-            reset();
-            return ReturnFSM::Error;
-        }
-        if (res != NavReturn::Done) return ReturnFSM::Working;
-        stop();
-        state = State::Dropping;
+// Tower FSM.
+// TODO: the tower has its own placement sequence (different from a plain wall
+// drop); implement it here. For now it reuses the wall drop behaviour.
+ReturnFSM BuildAction::runTower() {
+    if (!releaseStarted) {
+        if (!face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
+        releaseStartTime = _millis();
+        releaseStarted = true;
+        return ReturnFSM::Working;
     }
+    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
+    // we close the air circuit (in practice can't fail)
+    if (!face->disableElectro()) return ReturnFSM::Error;
+    completeZone();
+    LOG_GREEN_INFO("Build: tower dropped");
+    reset();
+    return ReturnFSM::Done;
+}
 
+// Gate FSM: rotate the arm, drop two stones, back off, flip the block, come
+// back, drop the third stone and reset the rotation.
+ReturnFSM BuildAction::runGate() {
     switch (step) {
     case 0:
         if (!gate->rotate(1)) return ReturnFSM::Working;
