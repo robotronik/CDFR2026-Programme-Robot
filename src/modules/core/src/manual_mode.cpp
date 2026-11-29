@@ -1,4 +1,4 @@
-#include "manual_mode.h"
+#include "manual_mode.hpp"
 
 bool manual_ctrl = false;
 std::function<bool()> manual_currentFunc = nullptr;

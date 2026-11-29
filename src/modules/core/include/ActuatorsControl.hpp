@@ -52,13 +52,15 @@ class Wall {
         bool enableElectro();
         bool disableElectro();
         bool deployBackGripper(bool state);
-        position_t getOffset() const { return offset; }
         virtual bool home();
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
-        position_t offset;
+
+public:
+    // Position of this face relative to the robot centre.
+    position_t offset;
 };
 
 class Tower : public Wall {

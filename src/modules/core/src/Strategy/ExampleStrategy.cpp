@@ -1,7 +1,7 @@
-#include "actions/Strategy/ExempleStrat.hpp"
+#include "actions/Strategy/ExampleStrategy.hpp"
 #include "actions/VirtualAction.hpp"
 #include "utils/logger.hpp"
-#include "navigation/pathfind.h"
+#include "navigation/pathfind.hpp"
 #include "defs/constante.h"
 
 #include "actions/ElementalAction/WaitAction.hpp"
@@ -18,38 +18,38 @@
     ============================================================
     Plutôt qu'une seule action "à états" qui enchaîne les étapes en dur, chaque étape de la stratégie
     devient ici sa propre VirtualAction, réutilisable et indépendamment
-    pondérable dans possible_actions. C'est ExempleStrat::bestAction()
+    pondérable dans possible_actions. C'est ExampleStrategy::bestAction()
     qui décide de l'ordre en les proposant une par une au fur et à
     mesure qu'elles deviennent la plus prioritaire.
 */
 
-ExempleStrat::ExempleStrat(Robot& robot)
+ExampleStrategy::ExampleStrategy(Robot& robot)
     : robot(robot) {
-    nom = "ExempleStrat";
+    name = "ExampleStrategy";
     reset();
 }
 
-position_t ExempleStrat::StratStartingPos() {
+position_t ExampleStrategy::startingPosition() {
     // Returns the starting position of the robot
     position_t pos = START_POSITION;
 
-    if (robot.colorTeam == ColorTeam::Yellow)
+    if (robot.colorTeam == TeamColor::Yellow)
         position_robot_flip(pos);
 
     return pos;
 }
 
-position_t ExempleStrat::StratFinishingPos() {
+position_t ExampleStrategy::finishingPosition() {
     // Returns the finishing position of the robot
     position_t pos = FINAL_POSITION;
 
-    if (robot.colorTeam == ColorTeam::Yellow)
+    if (robot.colorTeam == TeamColor::Yellow)
         position_robot_flip(pos);
 
     return pos;
 }
 
-void ExempleStrat::reset() {
+void ExampleStrategy::reset() {
     possible_actions.clear();
     buildPossibleActions();
     // Wait is not a candidate action: keep it out of the pool so bestAction()
@@ -66,16 +66,16 @@ void ExempleStrat::reset() {
     by bestAction() when it is available (cf. the score computation below).
 
 */
-void ExempleStrat::buildPossibleActions() {
+void ExampleStrategy::buildPossibleActions() {
 
     auto addAction = [this](float weight, std::unique_ptr<VirtualAction> action) {
-        std::string key = action->getNom();
+        std::string key = action->name;
         auto result = possible_actions.emplace(key, std::make_pair(weight, std::move(action)));
         if (!result.second) {
             // emplace() does not replace when the key already exists: two
             // actions with the same name would otherwise silently overwrite
             // each other.
-            LOG_WARNING("ExempleStrat: action '", key.c_str(), "' already in the pool, ignored");
+            LOG_WARNING("ExampleStrategy: action '", key.c_str(), "' already in the pool, ignored");
         }
     };
 
@@ -88,17 +88,17 @@ void ExempleStrat::buildPossibleActions() {
     addAction(1.0f, std::make_unique<GateDropAction>(robot, &robot.gate1));
 }
 
-VirtualAction* ExempleStrat::tempAction() {
+VirtualAction* ExampleStrategy::tempAction() {
     return waitAction.get();
 }
 
-VirtualAction* ExempleStrat::bestAction() {
+VirtualAction* ExampleStrategy::bestAction() {
     if (!isActive) {
         return nullptr;
     }
 
     if (possible_actions.empty()) {
-        LOG_WARNING("ExempleStrat: no more actions available in the pool");
+        LOG_WARNING("ExampleStrategy: no more actions available in the pool");
         return nullptr;
     }
 
@@ -109,7 +109,7 @@ VirtualAction* ExempleStrat::bestAction() {
         float reward;
         bool available = weightedAction.second->available(reward);
         if (!available) {
-            //LOG_WARNING("ExempleStrat: cannot select action ", key.c_str());
+            //LOG_WARNING("ExampleStrategy: cannot select action ", key.c_str());
             continue; // action not available
         }
         float score = weightedAction.first * reward;
@@ -123,7 +123,7 @@ VirtualAction* ExempleStrat::bestAction() {
         return nullptr;
     }
 
-    LOG_GREEN_INFO("ExempleStrat: selecting action ", bestKey.c_str());
+    LOG_GREEN_INFO("ExampleStrategy: selecting action ", bestKey.c_str());
 
     // The action is not removed from the pool: the strategy keeps ownership,
     // the FSM only gets a pointer and can replay it while it stays available.

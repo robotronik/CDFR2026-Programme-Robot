@@ -10,8 +10,7 @@ enum class ReturnFSM
 
 class VirtualAction {
 protected:
-    std::string nom;
-    float duree;
+    float duration;
 
     /******* ERROR AND SUCCESS MANAGEMENT ******
      * These functions should be implemented to ensure errors are correctly manage 
@@ -26,6 +25,9 @@ protected:
     //virtual bool successManagement() = 0;
 
 public:
+    // Action name, used to key the strategy pool and for logging.
+    std::string name;
+
     virtual ~VirtualAction() = default;
 
     virtual ReturnFSM run() = 0;
@@ -42,11 +44,7 @@ public:
     virtual bool movementBlock() = 0;
 
 
-    const std::string& getNom() const {
-        return nom;
-    }
-
     float getDuration() const {
-        return duree;
+        return duration;
     }
 };

@@ -9,17 +9,17 @@ using json = nlohmann::json;
 
 class TableState {
     public:
-        explicit TableState(const ColorTeam& colorTeam);
+        explicit TableState(const TeamColor& colorTeam);
         ~TableState();
 
         void reset();
         int getScore(const position_t& robotPos);
 
         /* Team colour, owned by the Robot and read live through the reference. */
-        ColorTeam teamColor() const;
+        TeamColor teamColor() const;
 
         /* common data */
-        position_t pos_opponent;
+        position_t opponentPos;
         unsigned long startTime;
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
@@ -47,7 +47,7 @@ class TableState {
         bool isGateNeeded();
 
     private:
-        const ColorTeam& colorTeam_;
+        const TeamColor& colorTeam_;
         void initQuarry();
         void initConstructionZones();
 };

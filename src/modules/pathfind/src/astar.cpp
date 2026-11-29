@@ -1,4 +1,4 @@
-#include "navigation/astar.h"
+#include "navigation/astar.hpp"
 #include <math.h>
 #include <stdlib.h>
 #include <stdio.h>

@@ -1,8 +1,8 @@
-#include "navigation/navigation.h"
+#include "navigation/navigation.hpp"
 #include "utils/logger.hpp"
-#include "lidar/lidarAnalize.h"
-#include "navigation/pathfind.h"
-#include "navigation/driveControl.h"
+#include "lidar/lidarAnalize.hpp"
+#include "navigation/pathfind.hpp"
+#include "navigation/driveControl.hpp"
 #include "TableState.hpp"
 #include "vision/Cam.hpp"
 
@@ -94,7 +94,7 @@ void Navigation::pathJson(json& j) {
 void Navigation::opponentDetection() {
     bool isCloseToOpponent = false;
     // Check if the opponent is in the way
-    isCloseToOpponent = opponent_is_close(tableStatus.pos_opponent, drive.position, 800); // If opponent is closer than 800mm, we consider it close and activate slow mode
+    isCloseToOpponent = opponent_is_close(tableStatus.opponentPos, drive.position, 800); // If opponent is closer than 800mm, we consider it close and activate slow mode
 
     if (isCloseToOpponent && !forced_slow_mode) {
         LOG_WARNING("Opponent is close to us, activating slow mode");

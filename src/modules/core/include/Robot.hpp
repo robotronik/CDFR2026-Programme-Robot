@@ -8,8 +8,8 @@
 #include "defs/constante.h"
 #include "defs/structs.hpp"
 #include "i2c/Arduino.hpp"
-#include "navigation/driveControl.h"
-#include "navigation/navigation.h"
+#include "navigation/driveControl.hpp"
+#include "navigation/navigation.hpp"
 
 enum class RobotState {
     Init = 0,
@@ -68,7 +68,7 @@ class Robot {
         Gate gate2;
 
         // Match state
-        ColorTeam colorTeam = ColorTeam::None;
+        TeamColor colorTeam = TeamColor::None;
         int calibrationAge = 0;
         bool mastStatus = false;
 
@@ -80,7 +80,7 @@ class Robot {
         Wall* wallTable[2];
 
         // Match state machine.
-        RobotState currState = RobotState::Init;
+        RobotState currentState = RobotState::Init;
         RobotState nextState = RobotState::Init;
         bool isStateInit = true;
         void runTests();
@@ -88,7 +88,7 @@ class Robot {
         // Pending requests from the API thread, drained on the main thread.
         std::mutex requestMutex;
         bool hasColorRequest = false;
-        ColorTeam requestedColor = ColorTeam::None;
+        TeamColor requestedColor = TeamColor::None;
         bool hasStateRequest = false;
         RobotState requestedState = RobotState::Init;
 
@@ -97,7 +97,7 @@ class Robot {
         void update();
         void startMatchHardware(position_t startPos);
         void stopMatchHardware();
-        void switchTeamSide(ColorTeam color);
+        void switchTeamSide(TeamColor color);
         void updateTeamStrat();
 
         // Per-loop sensor polling
@@ -118,11 +118,11 @@ class Robot {
         bool step();
 
         // Current match state (read by the REST API).
-        RobotState state() const { return currState; }
+        RobotState state() const { return currentState; }
 
         // Thread-safe request entry points (called from the API thread) and the
         // main-thread consumers that apply them.
-        void requestColor(ColorTeam color);
+        void requestColor(TeamColor color);
         void requestState(RobotState state);
 };
 

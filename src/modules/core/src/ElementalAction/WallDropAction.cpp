@@ -7,7 +7,7 @@
 
 WallDropAction::WallDropAction(Robot& robot)
     : robot(robot) {
-    this->nom = "WallDrop";
+    this->name = "WallDrop";
     reset();
 }
 
@@ -43,7 +43,7 @@ ReturnFSM WallDropAction::run() {
 }
 
 bool WallDropAction::successManagement() {
-    selected_zone->nb = 3;
+    selected_zone->stone_count = 3;
     reset();
     return true;
 }
@@ -93,10 +93,10 @@ bool WallDropAction::findBestConstructionZone() {
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == TeamColor::Blue ? 1 : -1;
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
         wallZone_t* zone = &robot.table.wallZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;
@@ -116,8 +116,8 @@ bool WallDropAction::findBestConstructionZone() {
 bool WallDropAction::moveTargetToConstructionPosition() {
     // TODO change for proper offset depending on actuator
     // TODO 2 placement in area should be more dependent on strategy and not fix
-    target.a = target.a - selected_face->getOffset().a;
-    target.x = target.x - selected_face->getOffset().x * cos(target.a * DEG_TO_RAD) + selected_face->getOffset().y * sin(target.a * DEG_TO_RAD);
-    target.y = target.y - selected_face->getOffset().x * sin(target.a * DEG_TO_RAD) - selected_face->getOffset().y * cos(target.a * DEG_TO_RAD);
+    target.a = target.a - selected_face->offset.a;
+    target.x = target.x - selected_face->offset.x * cos(target.a * DEG_TO_RAD) + selected_face->offset.y * sin(target.a * DEG_TO_RAD);
+    target.y = target.y - selected_face->offset.x * sin(target.a * DEG_TO_RAD) - selected_face->offset.y * cos(target.a * DEG_TO_RAD);
     return true;
 }

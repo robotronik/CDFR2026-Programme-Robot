@@ -1,17 +1,17 @@
 #include "TableState.hpp"
 #include "defs/constante.h"
 
-TableState::TableState(const ColorTeam& colorTeam)
+TableState::TableState(const TeamColor& colorTeam)
     : colorTeam_(colorTeam) {
-    pos_opponent.x = 3000;
-    pos_opponent.y = 0; //si on detect pas l'adversaire, on se mettrait en slow mode proche de 0,0
+    opponentPos.x = 3000;
+    opponentPos.y = 0; //si on detect pas l'adversaire, on se mettrait en slow mode proche de 0,0
     startTime = 0;
     reset();
 }
 
 TableState::~TableState() {}
 
-ColorTeam TableState::teamColor() const {
+TeamColor TableState::teamColor() const {
     return colorTeam_;
 }
 
@@ -35,7 +35,7 @@ bool TableState::isRobotInArrivalArea(position_t position) {
     int w = 450;
     int h = 600;
     int c_x = -550 - w / 2;
-    int c_y = teamColor() == ColorTeam::Blue ? (900 + h / 2) : (-900 - h / 2);
+    int c_y = teamColor() == TeamColor::Blue ? (900 + h / 2) : (-900 - h / 2);
     return isPointInsideRectangle(position.x, position.y, c_x, c_y, w + 2 * robotSmallRadius, h + 2 * robotSmallRadius);
 }
 
@@ -50,17 +50,17 @@ int TableState::getScore(const position_t& robotPos) {
 void TableState::initConstructionZones() {
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
         wallZone[i].pos = WALL_POSITION[i];
-        wallZone[i].nb = 0;
+        wallZone[i].stone_count = 0;
         wallZone[i].bestConstruction = ConstructionType::Unconstructed;
         wallZone[i].idx = i;
-        wallZone[i].colorTeam = i < WALL_ZONE_COUNT / 2 ? ColorTeam::Blue : ColorTeam::Yellow;
+        wallZone[i].colorTeam = i < WALL_ZONE_COUNT / 2 ? TeamColor::Blue : TeamColor::Yellow;
     }
     for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
         towerZone[i].pos = TOWER_POSITION[i];
-        towerZone[i].nb = 0;
+        towerZone[i].stone_count = 0;
         towerZone[i].bestConstruction = ConstructionType::Unconstructed;
         towerZone[i].idx = i;
-        towerZone[i].colorTeam = i < TOWER_ZONE_COUNT / 2 ? ColorTeam::Blue : ColorTeam::Yellow;
+        towerZone[i].colorTeam = i < TOWER_ZONE_COUNT / 2 ? TeamColor::Blue : TeamColor::Yellow;
     }
 }
 
@@ -70,7 +70,7 @@ bool TableState::hasEmptyConstructionZone() {
 
 bool TableState::hasEmptyTower() {
     for (towerZone_t tower : towerZone) {
-        if (tower.nb == 0 && tower.colorTeam == teamColor()) {
+        if (tower.stone_count == 0 && tower.colorTeam == teamColor()) {
             return true;
         }
     }
@@ -79,7 +79,7 @@ bool TableState::hasEmptyTower() {
 
 bool TableState::hasEmptyWall() {
     for (wallZone_t wall : wallZone) {
-        if (wall.nb == 0 && wall.colorTeam == teamColor()) {
+        if (wall.stone_count == 0 && wall.colorTeam == teamColor()) {
             return true;
         }
     }
@@ -118,14 +118,14 @@ bool TableState::isGateNeeded() {
 void TableState::initQuarry() {
     for (int i = 0; i < QUARRY_ZONE_COUNT; i++) {
         quarry[i].pos = QUARRY_POSITION[i];
-        quarry[i].nb = 3;
+        quarry[i].stone_count = 3;
         quarry[i].idx = i;
         quarry[i].trustFactor = 1.0f;
     }
 }
 
 bool TableState::hasQuarryAvailable(int idx) {
-    return quarry[idx].nb > 0;
+    return quarry[idx].stone_count > 0;
 }
 
 bool TableState::hasAvailableQuarry() {
@@ -139,7 +139,7 @@ bool TableState::hasAvailableQuarry() {
 // Serialize tableState
 void to_json(json& j, const TableState& ts) {
     j = json{
-        {"pos_opponent", ts.pos_opponent},
+        {"opponentPos", ts.opponentPos},
         {"startTime", ts.startTime}};
 }
 
@@ -149,7 +149,7 @@ void TableState::updateMapStatus(const MatTableData& data) {
     if (!data.opponentVisible) {
         return;
     }
-    pos_opponent.x = data.opponentX;
-    pos_opponent.y = data.opponentY;
-    pos_opponent.a = data.opponentA;
+    opponentPos.x = data.opponentX;
+    opponentPos.y = data.opponentY;
+    opponentPos.a = data.opponentA;
 }

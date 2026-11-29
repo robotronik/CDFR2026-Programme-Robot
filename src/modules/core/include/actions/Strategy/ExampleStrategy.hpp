@@ -2,10 +2,10 @@
 #include "actions/VirtualStrategy.hpp"
 #include "actions/VirtualAction.hpp"
 
-#include "navigation/driveControl.h"
+#include "navigation/driveControl.hpp"
 #include "Robot.hpp"
 /*
-    ExempleStrat
+    ExampleStrategy
     ------------
     Example "strategy" in the VirtualStrategy sense: unlike a single
     stateful action, a VirtualStrategy exposes a set of possible actions,
@@ -17,10 +17,10 @@
     - the weighting (fixed at construction) ranks actions that would all be
       available at the same time.
 */
-class ExempleStrat : public VirtualStrategy {
+class ExampleStrategy : public VirtualStrategy {
 public:
-    ExempleStrat(Robot& robot);
-    ~ExempleStrat() override = default;
+    ExampleStrategy(Robot& robot);
+    ~ExampleStrategy() override = default;
 
     /*
         Select, among possible_actions, the action whose score (weighting *
@@ -45,8 +45,8 @@ public:
     void reset() override;
 
     // Function to handle the strategy
-    position_t StratStartingPos() override;
-    position_t StratFinishingPos() override;
+    position_t startingPosition() override;
+    position_t finishingPosition() override;
 
 private:
     // (Re)build the possible_actions pool for the current strategy

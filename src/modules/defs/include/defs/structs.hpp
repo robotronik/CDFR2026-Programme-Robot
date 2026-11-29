@@ -25,7 +25,7 @@ double position_length(position_t pos);
 double normalize_angle(double angle);
 position_t position_vector(position_t from, position_t to);
 
-enum class ColorTeam {
+enum class TeamColor {
     None,
     Blue,
     Yellow
@@ -52,9 +52,9 @@ typedef struct
 {
     int idx; //index of wallZone
     position_t pos; // position of wallZone
-    int nb; // nb of stones in wallZone
+    int stone_count; // number of stones in the wall zone
     ConstructionType bestConstruction; //Best construction in zone
-    ColorTeam colorTeam; // Color of the team that owns the zone
+    TeamColor colorTeam; // Color of the team that owns the zone
 
 } wallZone_t;
 
@@ -62,9 +62,9 @@ typedef struct
 {
     int idx; //index of towerZone
     position_t pos; // position of towerZone
-    int nb; // nb of stones in towerZone
+    int stone_count; // number of stones in the tower zone
     ConstructionType bestConstruction; //Best construction in zone
-    ColorTeam colorTeam; // Color of the team that owns the zone
+    TeamColor colorTeam; // Color of the team that owns the zone
 
 } towerZone_t;
 
@@ -72,7 +72,7 @@ typedef struct
 {
     int idx; //index of quarry
     position_t pos; // position of quarry
-    int nb; // nb of stones in quarry
+    int stone_count; // number of stones in the quarry
     float trustFactor;
 
 } quarry_t;

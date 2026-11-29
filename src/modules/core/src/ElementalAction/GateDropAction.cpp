@@ -3,14 +3,14 @@
 #include "Robot.hpp"
 #include "defs/constante.h"
 #include "TableState.hpp"
-#include "navigation/navigation.h"
-#include "navigation/pathfind.h"
+#include "navigation/navigation.hpp"
+#include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 #include <cmath>
 
 GateDropAction::GateDropAction(Robot& robot, Gate* gate)
     : robot(robot), gate(gate) {
-    nom = "GateDrop";
+    name = "GateDrop";
     reset();
 }
 
@@ -80,7 +80,7 @@ ReturnFSM GateDropAction::run() {
     }
 
     if (++step < STEP_COUNT) return ReturnFSM::Working;
-    selected_zone->nb = 3;
+    selected_zone->stone_count = 3;
     LOG_GREEN_INFO("GateDrop: gate built");
     reset();
     return ReturnFSM::Done;
@@ -129,10 +129,10 @@ bool GateDropAction::findBestConstructionZone() {
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == TeamColor::Blue ? 1 : -1;
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
         wallZone_t* zone = &robot.table.wallZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;
@@ -150,8 +150,8 @@ bool GateDropAction::findBestConstructionZone() {
 }
 
 bool GateDropAction::moveTargetToConstructionPosition() {
-    target.a = target.a - gate->getOffset().a;
-    target.x = target.x - gate->getOffset().x * cos(target.a * DEG_TO_RAD) + gate->getOffset().y * sin(target.a * DEG_TO_RAD);
-    target.y = target.y - gate->getOffset().x * sin(target.a * DEG_TO_RAD) - gate->getOffset().y * cos(target.a * DEG_TO_RAD);
+    target.a = target.a - gate->offset.a;
+    target.x = target.x - gate->offset.x * cos(target.a * DEG_TO_RAD) + gate->offset.y * sin(target.a * DEG_TO_RAD);
+    target.y = target.y - gate->offset.x * sin(target.a * DEG_TO_RAD) - gate->offset.y * cos(target.a * DEG_TO_RAD);
     return true;
 }

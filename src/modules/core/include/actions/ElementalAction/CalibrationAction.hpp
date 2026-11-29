@@ -1,6 +1,6 @@
 #pragma once
 #include "actions/VirtualAction.hpp"
-#include "navigation/navigation.h" //For NavReturn & position_t
+#include "navigation/navigation.hpp" //For NavReturn & position_t
 
 class Robot;
 

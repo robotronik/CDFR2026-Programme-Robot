@@ -16,7 +16,7 @@ target_sources(core
         src/ElementalAction/TowerDropAction.cpp
         src/ElementalAction/TakeStoneAction.cpp
         src/ElementalAction/GateDropAction.cpp
-        src/Strategy/ExempleStrategy.cpp
+        src/Strategy/ExampleStrategy.cpp
         src/navigation/driveControl.cpp
         src/navigation/navigation.cpp
 )

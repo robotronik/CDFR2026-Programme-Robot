@@ -1,4 +1,4 @@
-#include "lidar/lidarAnalize.h"
+#include "lidar/lidarAnalize.hpp"
 #include "defs/constante.h" // DEG_TO_RAD
 #include "utils/logger.hpp"
 #include <math.h>

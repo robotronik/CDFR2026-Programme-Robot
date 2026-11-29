@@ -1,7 +1,7 @@
 #include <string>
 #include "actions/MainActionFSM.hpp"
 #include "Robot.hpp"
-#include "actions/Strategy/ExempleStrat.hpp"
+#include "actions/Strategy/ExampleStrategy.hpp"
 #include "actions/VirtualAction.hpp"
 #include "actions/VirtualStrategy.hpp"
 #include "utils/logger.hpp"
@@ -9,7 +9,7 @@
 ActionFSM::ActionFSM(Robot& robot)
     : robotControl(robot) {
     // The FSM owns the strategies (and, through them, the actions).
-    strategies_.push_back(std::make_unique<ExempleStrat>(robot));
+    strategies_.push_back(std::make_unique<ExampleStrategy>(robot));
     currentStrategy_ = strategies_.front().get();
     Reset();
 }
@@ -51,7 +51,7 @@ bool ActionFSM::RunFSM() {
 
     if (ret == ReturnFSM::Done) {
         // Action completed: record how long it actually took.
-        // durationDB.record(currentAction->getNom(), _millis() - actionStartTime);
+        // durationDB.record(currentAction->name, _millis() - actionStartTime);
         currentAction = SetBestAction();
         actionStartTime = _millis();
     } else if (ret == ReturnFSM::Error) {
@@ -79,7 +79,7 @@ VirtualAction* ActionFSM::SetBestAction() {
         VirtualAction* best = currentStrategy_->bestAction();
         if (best != nullptr) {
             LOG_GREEN_INFO("ActionFSM: running strategy action '",
-                           best->getNom().c_str(), "'");
+                           best->name.c_str(), "'");
             return best;
         }
         // bestAction() returned nullptr: strategy stopped (stop()) or no action
@@ -92,28 +92,28 @@ VirtualAction* ActionFSM::SetBestAction() {
 }
 
 std::string ActionFSM::strategyName() const {
-    return currentStrategy_ ? currentStrategy_->getNom() : std::string();
+    return currentStrategy_ ? currentStrategy_->name : std::string();
 }
 
 std::vector<std::string> ActionFSM::strategyNames() const {
     std::vector<std::string> names;
     for (const auto& strategy : strategies_)
         if (strategy)
-            names.push_back(strategy->getNom());
+            names.push_back(strategy->name);
     return names;
 }
 
 bool ActionFSM::hasStrategy(const std::string& name) const {
     for (const auto& strategy : strategies_)
-        if (strategy && strategy->getNom() == name)
+        if (strategy && strategy->name == name)
             return true;
     return false;
 }
 
 void ActionFSM::switchStrategy(const std::string& name) {
-    if (currentStrategy_ && name == currentStrategy_->getNom()) return;
+    if (currentStrategy_ && name == currentStrategy_->name) return;
     for (const auto& strategy : strategies_) {
-        if (strategy && strategy->getNom() == name) {
+        if (strategy && strategy->name == name) {
             LOG_INFO("Strategy switch detected");
             currentStrategy_ = strategy.get();
             // Drop the running action: it belongs to the previous strategy.
