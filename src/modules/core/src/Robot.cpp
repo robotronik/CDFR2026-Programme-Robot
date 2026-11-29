@@ -35,7 +35,7 @@ Robot::Robot()
       gate1(idxGate1, position_t{-70, 120, 120}, &actuators),
       gate2(idxGate2, position_t{0, 0, 0}, &actuators),
       table(this),
-      navigation(&drive, &table, &sensor.cam(), &calibrationAge),
+      navigation(&drive, &table, &sensor.cam, &calibrationAge),
       actions(this, &table) {
     wallTable[0] = &wall2;
     wallTable[1] = &gate1;
@@ -59,15 +59,15 @@ void Robot::startMatchHardware(position_t startPos) {
     drive.setCoordinates(startPos);
     navigation.goTo(startPos);
     homeActuators();
-    sensor.lidar().startSpin();
-    sensor.cam().start();
+    sensor.lidar.startSpin();
+    sensor.cam.start();
 }
 
 void Robot::stopMatchHardware() {
     drive.disable();
     actuators.disableActuators();
-    sensor.lidar().stopSpin();
-    sensor.cam().stop();
+    sensor.lidar.stopSpin();
+    sensor.cam.stop();
 }
 
 void Robot::switchTeamSide(ColorTeam color) {
@@ -138,7 +138,7 @@ bool Robot::startup() {
     arduino.RGB_Blinking(255, 0, 0); // Red blinking
 
 #ifndef DISABLE_LIDAR
-    if (!sensor.lidar().setup("/dev/ttyAMA0", 256000)) {
+    if (!sensor.lidar.setup("/dev/ttyAMA0", 256000)) {
         LOG_ERROR("Cannot find the lidar");
         return false;
     }
@@ -146,7 +146,7 @@ bool Robot::startup() {
 
     // The mat thread retries in the background until the mat is reachable and is
     // only stopped at exit.
-    if (!sensor.mat().start())
+    if (!sensor.mat.start())
         LOG_ERROR("MAT not connected at init, retrying in the background");
 
     drive.reset();
@@ -160,9 +160,9 @@ bool Robot::startup() {
 }
 
 void Robot::shutdown() {
-    sensor.mat().stop();
-    sensor.lidar().Stop();
-    sensor.cam().stop();
+    sensor.mat.stop();
+    sensor.lidar.Stop();
+    sensor.cam.stop();
 
 #ifndef EMULATE_I2C
     drive.disable();
@@ -183,7 +183,7 @@ void Robot::shutdown() {
 void Robot::update() {
     drive.update();
     // Feature localiser prior position
-    sensor.cam().setPrior(drive.position);
+    sensor.cam.setPrior(drive.position);
 
     if (currState == RobotState::Init || currState == RobotState::Fin)
         return;
@@ -347,16 +347,16 @@ void Robot::pollLidar() {
     const bool isDataValid = (fabs(drive.velocity.a) <= 45.0) ||
                              (position_distance(drive.position, pos_opponent) < 1000);
 
-    if (!sensor.lidar().getData())
+    if (!sensor.lidar.getData())
         return;
 
-    convertAngularToAxial(sensor.lidar().data, sensor.lidar().count, drive.position, 150);
-    pathfind_fill_lidar(&sensor.lidar(), table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
+    convertAngularToAxial(sensor.lidar.data, sensor.lidar.count, drive.position, 150);
+    pathfind_fill_lidar(&sensor.lidar, table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     // Only update the opponent position if the robot is not moving too fast, to
     // avoid noise.
     const bool running = currState == RobotState::Run || currState == RobotState::Manual;
-    if (isDataValid && position_opponentV2(sensor.lidar().data, sensor.lidar().count, drive.position, pos_opponent) &&
+    if (isDataValid && position_opponentV2(sensor.lidar.data, sensor.lidar.count, drive.position, pos_opponent) &&
         running &&
         // No match clock yet (startTime == 0): nothing to wait for. Otherwise
         // ignore the first second of the match to avoid false readings.
@@ -371,7 +371,7 @@ void Robot::pollMat() {
     // The mat background thread refreshes the table: only read the latest data,
     // without blocking the loop.
     MatTableData matData;
-    const bool mastReachable = sensor.mat().latest(matData);
+    const bool mastReachable = sensor.mat.latest(matData);
     if (mastReachable)
         table.updateMapStatus(matData);
     table.mastStatus = mastReachable;

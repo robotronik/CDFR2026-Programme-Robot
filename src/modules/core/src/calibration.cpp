@@ -7,7 +7,7 @@
 #include <vector>
 
 bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
-    Cam& cam = robot->sensor.cam();
+    Cam& cam = robot->sensor.cam;
     // Function called continuously from the main loop to calibrate the otosensors
     // Returns true when calibration is done
 
