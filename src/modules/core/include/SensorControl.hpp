@@ -8,10 +8,13 @@ class Arduino;
 
 class SensorControl {
     private:
-        Arduino* arduino_;
+        Arduino& arduino_;
 
     public:
-        explicit SensorControl(Arduino* arduino);
+        explicit SensorControl(Arduino& arduino);
+
+        // Selects and configures the camera (see Cam::init).
+        void init();
 
         bool readButtonSensor();
         bool readLatchSensor();

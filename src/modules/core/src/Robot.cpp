@@ -25,7 +25,7 @@
 
 Robot::Robot()
     : arduino(),
-      sensor(&arduino),
+      sensor(arduino),
       drive(),
       actuators(&arduino, &drive),
       wall1(idxWall1, position_t{-70, 120, 120}, &actuators),
@@ -135,7 +135,18 @@ void Robot::updateTeamStrat() {
 }
 
 bool Robot::startup() {
+    if (!arduino.init()) {
+        LOG_ERROR("Arduino init failed");
+        return false;
+    }
     arduino.RGB_Blinking(255, 0, 0); // Red blinking
+
+    if (!drive.init()) {
+        LOG_ERROR("Drive init failed");
+        return false;
+    }
+
+    sensor.init();
 
 #ifndef DISABLE_LIDAR
     if (!sensor.lidar.setup("/dev/ttyAMA0", 256000)) {
@@ -258,7 +269,6 @@ bool Robot::step() {
             LOG_GREEN_INFO("WAITSTART");
         }
 
-        // Calibrated and at the starting position: wait for the latch to start the match
         if (sensor.readLatchSensor())
             nextState = RobotState::Run;
         if (manual_ctrl)
@@ -371,10 +381,17 @@ void Robot::pollMat() {
     // The mat background thread refreshes the table: only read the latest data,
     // without blocking the loop.
     MatTableData matData;
-    const bool mastReachable = sensor.mat.latest(matData);
-    if (mastReachable)
+    mastStatus = sensor.mat.latest(matData);
+    if (mastStatus)
         table.updateMapStatus(matData);
-    table.mastStatus = mastReachable;
 }
 
 void Robot::opponentInAction(position_t /*position*/) {}
+
+void to_json(json& j, const Robot& robot) {
+    j = json{
+        {"state", static_cast<int>(robot.state())},
+        {"colorTeam", static_cast<int>(robot.colorTeam)},
+        {"mastStatus", robot.mastStatus},
+        {"calibrationAge", robot.calibrationAge}};
+}

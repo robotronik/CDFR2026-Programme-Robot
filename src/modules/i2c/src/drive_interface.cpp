@@ -1,19 +1,31 @@
 #include "drive_interface.h"
+#include "i2c/drive_interface_init.hpp"
 #include "i2c/i2c.hpp"
+#include "utils/logger.hpp"
 #include <unistd.h>				//Needed for I2C port
 
 int i2cFile = -1;
 
-drive_interface::drive_interface(){
-#ifndef __CROSS_COMPILE_ARM__
-    i2cFile = -1;
-#else
-    i2cFile = I2COpenSlave(DRIVE_I2C_ADRESS);
-#endif
-}
+drive_interface::drive_interface() = default;
 
 drive_interface::~drive_interface(){
-    close(i2cFile);
+    if (i2cFile != -1)
+        close(i2cFile);
+}
+
+bool drive_interface_init() {
+#ifndef __CROSS_COMPILE_ARM__
+    return true; // Emulated drive
+#else
+    if (i2cFile != -1)
+        return true;
+    i2cFile = I2COpenSlave(DRIVE_I2C_ADRESS);
+    if (i2cFile == -1) {
+        LOG_ERROR("Failed to open the drive I2C device");
+        return false;
+    }
+    return true;
+#endif
 }
 
 uint8_t drive_interface::get_version()

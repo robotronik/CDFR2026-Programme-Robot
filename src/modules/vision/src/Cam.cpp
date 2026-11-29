@@ -99,7 +99,7 @@ position_t robotToCamera(const position_t& robotPose) {
     return cameraPose;
 }
 
-Cam::Cam(int camNumber, const char* calibrationFilePath, const char* mapFilePath) {
+void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFilePath) {
     id_ = camNumber;
     if (id_ < 0) {
         LOG_INFO("Emulating Cam");

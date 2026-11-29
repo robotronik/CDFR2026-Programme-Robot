@@ -52,6 +52,8 @@ int main() {
             break;
 
         // State machine runs at a constant rate.
+        if (_millis() > loopStartTime + LOOP_TIME_MS)
+            LOG_WARNING("Main loop took to long to exectute", (_millis() - loopStartTime - LOOP_TIME_MS), "ms");
         while (_millis() < loopStartTime + LOOP_TIME_MS) {
             usleep(100);
         }

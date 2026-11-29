@@ -4,16 +4,20 @@
 
 class DriveControl : private drive_interface {
     public:
-        DriveControl();
+        DriveControl() = default;
         ~DriveControl();
 
+        // Checks the drive protocol version and resets the state. Returns false
+        // on failure.
+        bool init();
+
         // Read only
-        position_t target;
-        position_t position;
-        position_t velocity;
-        position_t acceleration;
-        bool is_enabled;
-        bool is_slow_mode;
+        position_t target{};
+        position_t position{};
+        position_t velocity{};
+        position_t acceleration{};
+        bool is_enabled = false;
+        bool is_slow_mode = false;
 
         // Sets the target position, true when done
         bool drive(position_t pos[], int n, bool is_slow_mode = false, bool complete_stop = true);
