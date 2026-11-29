@@ -42,10 +42,12 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 // ------------------------------------------------------
 
 bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
+    if (pumpIdx <= 0) return true; // pump indices are 1-based; <= 0 means "no pump"
     return arduino->writeSensor(pumpIdx, state);
 }
 
 bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
+    if (electroIdx <= 0) return true; // electro indices are 1-based; <= 0 means "no electro"
     return arduino->writeSensor(electroIdx, state);
 }
 // ------------------------------------------------------
@@ -151,10 +153,13 @@ bool Tower::home() {
 }
 
 bool Tower::dropStone(int index) {
-    actuator->setElectroState(true, idx.electroIdx[index]);
+    if (!actuator->setElectroState(true, idx.electroIdx[index])) return false;
     setStone(index, false);
     if (!hasAnyStone()) actuator->setPumpState(false, idx.pumpIdx);
-    return true;
+    bool ok = true;
+    for (int i = 0; i < 3; i++)
+        ok = actuator->setElectroState(false, idx.electroIdx[i]) && ok;
+    return ok;
 }
 
 bool Tower::rotate(int position) {
@@ -203,7 +208,8 @@ bool Gate::runDropSequence() {
 
     case 1:
         if (!dropStone(0) || !dropStone(1)) return false;
-        retreatTarget = actuator->getDrive()->position;
+        returnTarget = actuator->getDrive()->position;
+        retreatTarget = returnTarget;
         retreatTarget.x -= 150 * std::cos(retreatTarget.a * DEG_TO_RAD);
         retreatTarget.y -= 150 * std::sin(retreatTarget.a * DEG_TO_RAD);
         break;
@@ -221,7 +227,7 @@ bool Gate::runDropSequence() {
         break;
 
     case 5:
-        if (navigation.goTo(retreatTarget, false, true) != NavReturn::Done) return false;
+        if (navigation.goTo(returnTarget, false, true) != NavReturn::Done) return false;
         break;
 
     case 6:
@@ -233,7 +239,7 @@ bool Gate::runDropSequence() {
         break;
     }
 
-    if (++dropStep < 7) return false;
+    if (++dropStep < 8) return false;
     dropStep = 0;
     return true;
 }
