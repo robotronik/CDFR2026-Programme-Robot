@@ -23,27 +23,27 @@ enum class RobotState {
 
 class Robot {
     private:
-        Gate::actuatorsIdx_t idxWall1{
+        ActuatorFace::actuatorsIdx_t idxWall1{
             .pumpIdx = -1,
             .electroIdx = {-1, -1, -1},
             .servoIdx = {-1, -1, -1}};
-        Gate::actuatorsIdx_t idxWall2{
+        ActuatorFace::actuatorsIdx_t idxWall2{
             .pumpIdx = -1,
             .electroIdx = {-1, -1, -1},
             .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
-        Gate::actuatorsIdx_t idxWall3{
+        ActuatorFace::actuatorsIdx_t idxWall3{
             .pumpIdx = -1,
             .electroIdx = {-1, -1, -1},
             .servoIdx = {-1, -1, -1}};
-        Gate::actuatorsIdx_t idxWall4{
+        ActuatorFace::actuatorsIdx_t idxWall4{
             .pumpIdx = -1,
             .electroIdx = {-1, -1, -1},
             .servoIdx = {-1, -1, -1}};
-        Gate::actuatorsIdx_t idxGate1{
+        ActuatorFace::actuatorsIdx_t idxGate1{
             .pumpIdx = PUMP_1_NUM,
             .electroIdx = {EV_7_NUM, -1, -1},
             .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
-        Gate::actuatorsIdx_t idxGate2{
+        ActuatorFace::actuatorsIdx_t idxGate2{
             .pumpIdx = -1,
             .electroIdx = {-1, -1, -1},
             .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
@@ -77,7 +77,7 @@ class Robot {
         ActionFSM actions;
 
     private:
-        Wall* wallTable[2];
+        ActuatorFace* wallTable[2];
 
         // Match state machine.
         RobotState currentState = RobotState::Init;

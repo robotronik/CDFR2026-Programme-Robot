@@ -12,10 +12,8 @@ target_sources(core
         src/ElementalAction/CalibrationAction.cpp
         src/ElementalAction/NavHomeAction.cpp
         src/ElementalAction/WaitAction.cpp
-        src/ElementalAction/WallDropAction.cpp
-        src/ElementalAction/TowerDropAction.cpp
         src/ElementalAction/TakeStoneAction.cpp
-        src/ElementalAction/GateDropAction.cpp
+        src/ElementalAction/BuildAction.cpp
         src/Strategy/ExampleStrategy.cpp
         src/navigation/driveControl.cpp
         src/navigation/navigation.cpp

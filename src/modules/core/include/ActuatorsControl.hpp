@@ -20,7 +20,9 @@ class ActuatorsControl {
         DriveControl& drive;
 };
 
-class Wall {
+// A controllable actuator face. Walls, towers and gates share the same
+// stone/pump/electro/servo plumbing; each subclass only adds its homing.
+class ActuatorFace {
     public:
         typedef struct {
                 int pumpIdx;
@@ -28,57 +30,63 @@ class Wall {
                 int servoIdx[3];
         } actuatorsIdx_t;
 
-        // TODO: fix the syntax
-        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
+        ActuatorFace(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : idx(idx), actuator(actuator), offset(offset) {}
+        virtual ~ActuatorFace() = default;
+
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
-        void setStone(int index, bool value) { stones[index] = value; };
+        void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {
             for (int i = 0; i < 3; i++)
                 stones[i] = false;
-        };
+        }
         void fillStones() {
             for (int i = 0; i < 3; i++)
                 stones[i] = true;
-        };
-        bool hasAnyStone() {
+        }
+        bool hasAnyStone() const {
             for (int i = 0; i < 3; i++)
                 if (stones[i]) return true;
             return false;
-        };
+        }
 
         bool releaseStone();
         bool grabStone();
         bool enableElectro();
         bool disableElectro();
         bool deployBackGripper(bool state);
-        virtual bool home();
+        bool dropStone(int index);
+        bool rotate(int position);
+
+        virtual bool home() = 0;
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
 
-public:
-    // Position of this face relative to the robot centre.
-    position_t offset;
+    public:
+        // Position of this face relative to the robot centre.
+        position_t offset;
 };
 
-class Tower : public Wall {
+class Wall : public ActuatorFace {
+    public:
+        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
+            : ActuatorFace(idx, offset, actuator) {}
+        bool home() override;
+};
+
+class Tower : public ActuatorFace {
     public:
         Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : Wall(idx, offset, actuator) {}
-        bool dropStone(int idx);
-        bool rotate(int position);
+            : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
-
-    protected:
-        // Nothing to store for now
 };
 
-class Gate : public Tower {
+class Gate : public ActuatorFace {
     public:
         Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : Tower(idx, offset, actuator) {}
+            : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
         bool flipBlock(int position);
 };

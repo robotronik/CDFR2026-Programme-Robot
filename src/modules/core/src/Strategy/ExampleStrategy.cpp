@@ -7,10 +7,8 @@
 #include "actions/ElementalAction/WaitAction.hpp"
 //#include "actions/ElementalAction/CalibrationAction.hpp"
 #include "actions/ElementalAction/NavHomeAction.hpp"
-#include "actions/ElementalAction/WallDropAction.hpp"
-#include "actions/ElementalAction/TowerDropAction.hpp"
 #include "actions/ElementalAction/TakeStoneAction.hpp"
-#include "actions/ElementalAction/GateDropAction.hpp"
+#include "actions/ElementalAction/BuildAction.hpp"
 
 /*
     ============================================================
@@ -82,10 +80,10 @@ void ExampleStrategy::buildPossibleActions() {
     //addAction(0.0f, std::make_unique<WaitAction>(400));
     //addAction(1.0f, std::make_unique<CalibrationAction>(robot));
     addAction(0.5f, std::make_unique<NavHomeAction>(robot));
-    addAction(1.0f, std::make_unique<WallDropAction>(robot));
-    addAction(1.0f, std::make_unique<TowerDropAction>(robot));
     addAction(1.0f, std::make_unique<TakeStoneAction>(robot));
-    addAction(1.0f, std::make_unique<GateDropAction>(robot, &robot.gate1));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Wall, &robot.gate1));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Tower, &robot.gate1));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Gate, &robot.gate1));
 }
 
 VirtualAction* ExampleStrategy::tempAction() {

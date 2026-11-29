@@ -46,8 +46,8 @@ Robot::~Robot() = default;
 bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
-    for (Wall* wall : wallTable) {
-        if (!wall->home()) {
+    for (ActuatorFace* face : wallTable) {
+        if (!face->home()) {
             allHomed = false;
         }
     }
@@ -239,7 +239,7 @@ bool Robot::step() {
             navigation.go();
         } else if (!has_calib) {
             // Move to the calibration poses, then back to the strategy starting position
-            if (calibrate_otos(this, actions.currentStrategy()->startingPosition())) {
+            if (calibrateOtos(*this, actions.currentStrategy()->startingPosition())) {
                 LOG_GREEN_INFO("Calibration successful");
                 has_calib = true;
             }

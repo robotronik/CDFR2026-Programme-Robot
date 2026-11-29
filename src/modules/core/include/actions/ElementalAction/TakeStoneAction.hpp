@@ -21,7 +21,7 @@ class TakeStoneAction : public VirtualAction {
         unsigned long approachStartTime = 0;
 
         quarry_t* quarry;
-        Wall* selected_face;
+        ActuatorFace* selected_face;
         position_t target;
         position_t diffPos;
 
@@ -30,7 +30,7 @@ class TakeStoneAction : public VirtualAction {
         position_t robotPosSuctionCupOffset(const position_t& stone) const;
         int bestPositionToTake(const position_t& stone, position_t targets[2]) const; // offset to line the correct face up with the stone
         position_t robotTakeOffset(position_t stone, const position_t& from) const; // offset from the stone centre to its face
-        Wall* getBestPossibleFace();
+        ActuatorFace* getBestPossibleFace();
 
     public:
         TakeStoneAction(Robot& robot);
