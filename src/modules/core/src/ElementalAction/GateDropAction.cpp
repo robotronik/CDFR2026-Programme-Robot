@@ -8,15 +8,15 @@
 #include "utils/logger.hpp"
 #include <cmath>
 
-GateDropAction::GateDropAction(TableState* tableState, Robot* robot, Gate* gate)
-    : tableState(tableState), robot(robot), gate(gate) {
+GateDropAction::GateDropAction(Robot& robot, Gate* gate)
+    : robot(robot), gate(gate) {
     nom = "GateDrop";
     reset();
 }
 
 ReturnFSM GateDropAction::run() {
     if (state == GateDropState::Moving) {
-        NavReturn res = robot->navigation.goTo(target, true);
+        NavReturn res = robot.navigation.goTo(target, true);
         if (res == NavReturn::Error) {
             LOG_ERROR("GateDrop: navigation to the construction zone failed");
             reset();
@@ -34,14 +34,14 @@ ReturnFSM GateDropAction::run() {
 
     case 1:
         if (!gate->dropStone(0) || !gate->dropStone(1)) return ReturnFSM::Working;
-        returnTarget = robot->drive.position;
+        returnTarget = robot.drive.position;
         retreatTarget = returnTarget;
         retreatTarget.x -= 150 * std::cos(retreatTarget.a * DEG_TO_RAD);
         retreatTarget.y -= 150 * std::sin(retreatTarget.a * DEG_TO_RAD);
         break;
 
     case 2: {
-        NavReturn res = robot->navigation.goTo(retreatTarget, false, true);
+        NavReturn res = robot.navigation.goTo(retreatTarget, false, true);
         if (res == NavReturn::Error) {
             LOG_ERROR("GateDrop: navigation to retreat target failed");
             reset();
@@ -60,7 +60,7 @@ ReturnFSM GateDropAction::run() {
         break;
 
     case 5: {
-        NavReturn res = robot->navigation.goTo(returnTarget, false, true);
+        NavReturn res = robot.navigation.goTo(returnTarget, false, true);
         if (res == NavReturn::Error) {
             LOG_ERROR("GateDrop: navigation back to the gate failed");
             reset();
@@ -87,7 +87,7 @@ ReturnFSM GateDropAction::run() {
 }
 
 bool GateDropAction::stop() {
-    robot->drive.stopMotion();
+    robot.drive.stopMotion();
     return true;
 }
 
@@ -103,7 +103,7 @@ void GateDropAction::reset() {
 
 bool GateDropAction::available(float& reward) {
     if (!gate->hasAnyStone()) return false;
-    if (!tableState->isGateNeeded()) return false;
+    if (!robot.table.isGateNeeded()) return false;
     if (findBestConstructionZone()) {
         moveTargetToConstructionPosition();
         reward = static_cast<float>(static_cast<int>(ConstructionType::Gate)) / static_cast<float>(best_path_length);
@@ -122,17 +122,17 @@ bool GateDropAction::movementBlock() {
 }
 
 bool GateDropAction::findBestConstructionZone() {
-    if (!tableState->hasEmptyWall()) return false;
-    if (!tableState->countMissingWalls()) return false;
-    position_t robot_pos = robot->drive.getPosition();
+    if (!robot.table.hasEmptyWall()) return false;
+    if (!robot.table.countMissingWalls()) return false;
+    position_t robot_pos = robot.drive.getPosition();
     selected_zone = nullptr;
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot->colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
-        wallZone_t* zone = &tableState->wallZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot->colorTeam) continue;
+        wallZone_t* zone = &robot.table.wallZone[i];
+        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;

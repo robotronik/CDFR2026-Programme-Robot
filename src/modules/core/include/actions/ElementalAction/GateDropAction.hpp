@@ -4,7 +4,6 @@
 
 class Robot;
 class Gate;
-class TableState;
 
 /*
     Action de pose de la porte : rejoint la zone de construction, puis construit
@@ -17,7 +16,7 @@ class TableState;
 */
 class GateDropAction : public VirtualAction {
     public:
-        GateDropAction(TableState* tableState, Robot* robot, Gate* gate);
+        GateDropAction(Robot& robot, Gate* gate);
         ~GateDropAction() override = default;
 
         ReturnFSM run() override;
@@ -38,8 +37,7 @@ class GateDropAction : public VirtualAction {
             Dropping,
         };
 
-        TableState* tableState;
-        Robot* robot;
+        Robot& robot;
         Gate* gate;
 
         GateDropState state = GateDropState::Moving;

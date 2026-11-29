@@ -5,8 +5,8 @@
 
 //#include "utils/logger.hpp"
 
-WallDropAction::WallDropAction(TableState* tableState, Robot* robot)
-    : tableState(tableState), robot(robot) {
+WallDropAction::WallDropAction(Robot& robot)
+    : robot(robot) {
     this->nom = "WallDrop";
     reset();
 }
@@ -14,7 +14,7 @@ WallDropAction::WallDropAction(TableState* tableState, Robot* robot)
 ReturnFSM WallDropAction::run() {
     switch (state) {
     case WallDropState::Moving: {
-        NavReturn nav_result = robot->navigation.goTo(target, true);
+        NavReturn nav_result = robot.navigation.goTo(target, true);
         if (nav_result == NavReturn::Done) {
             stop();
             if (!selected_face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
@@ -49,7 +49,7 @@ bool WallDropAction::successManagement() {
 }
 
 bool WallDropAction::stop() {
-    robot->drive.stopMotion();
+    robot.drive.stopMotion();
     return true;
 }
 
@@ -58,7 +58,7 @@ void WallDropAction::reset() {
     releaseStartTime = 0;
     target = {0, 0, 0};
     best_path_length = INFINITY;
-    selected_face = &robot->gate1; // TODO implement a way to chose face
+    selected_face = &robot.gate1; // TODO implement a way to chose face
     selected_zone = nullptr;
 }
 
@@ -86,17 +86,17 @@ bool WallDropAction::movementBlock() {
 
 bool WallDropAction::findBestConstructionZone() {
     // TODO check if the robot carries stones to drop
-    if (!tableState->hasEmptyWall()) return false;
-    if (!tableState->countMissingWalls()) return false;
-    position_t robot_pos = robot->drive.getPosition();
+    if (!robot.table.hasEmptyWall()) return false;
+    if (!robot.table.countMissingWalls()) return false;
+    position_t robot_pos = robot.drive.getPosition();
     selected_zone = nullptr;
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot->colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
-        wallZone_t* zone = &tableState->wallZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot->colorTeam) continue;
+        wallZone_t* zone = &robot.table.wallZone[i];
+        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;

@@ -4,10 +4,10 @@
 
 static bool checkSLAMTECLIDARHealth(ILidarDriver * drv);
 
-Lidar::Lidar(Arduino* arduinoPtr){
+Lidar::Lidar(Arduino& arduinoRef)
+    : arduino(arduinoRef) {
     drv = NULL;
     isSpinning = false;
-    arduino = arduinoPtr;
 }
 
 Lidar::~Lidar(){
@@ -115,12 +115,12 @@ void Lidar::Delete(){
 
 
 void Lidar::startSpin(){
-    arduino->SetLidarPWM(150);
+    arduino.SetLidarPWM(150);
     isSpinning = true;
 }
 
 void Lidar::stopSpin(){
-    arduino->SetLidarPWM(0);
+    arduino.SetLidarPWM(0);
     isSpinning = false;
 }
 

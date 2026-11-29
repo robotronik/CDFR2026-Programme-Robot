@@ -7,17 +7,15 @@
 
 using json = nlohmann::json;
 
-class Robot;
-
 class TableState {
     public:
-        explicit TableState(Robot* robot);
+        explicit TableState(const ColorTeam& colorTeam);
         ~TableState();
 
         void reset();
-        int getScore();
+        int getScore(const position_t& robotPos);
 
-        /* Team colour, owned by the Robot and read live through the pointer. */
+        /* Team colour, owned by the Robot and read live through the reference. */
         ColorTeam teamColor() const;
 
         /* common data */
@@ -49,7 +47,7 @@ class TableState {
         bool isGateNeeded();
 
     private:
-        Robot* robot_;
+        const ColorTeam& colorTeam_;
         void initQuarry();
         void initConstructionZones();
 };

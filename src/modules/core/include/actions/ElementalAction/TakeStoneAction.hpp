@@ -2,15 +2,13 @@
 #include "ActuatorsControl.hpp"
 #include "actions/VirtualAction.hpp"
 #include "defs/structs.hpp"
-#include "TableState.hpp"
 #include "drive_interface.h"
 
 class Robot;
 
 class TakeStoneAction : public VirtualAction {
     private:
-        TableState* tableState;
-        Robot* robot;
+        Robot& robot;
 
         enum class TakeStoneState {
             MOVE1,
@@ -35,7 +33,7 @@ class TakeStoneAction : public VirtualAction {
         Wall* getBestPossibleFace();
 
     public:
-        TakeStoneAction(TableState* tableState, Robot* robot);
+        TakeStoneAction(Robot& robot);
         ~TakeStoneAction() override = default;
 
         ReturnFSM run() override;

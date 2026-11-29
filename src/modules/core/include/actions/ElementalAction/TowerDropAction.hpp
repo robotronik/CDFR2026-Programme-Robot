@@ -3,7 +3,6 @@
 #include "defs/structs.hpp"
 #include "drive_interface.h"
 #include "navigation/navigation.h" // for NavReturn & position_t
-#include "TableState.hpp"
 #include "navigation/pathfind.h"
 #include "Robot.hpp"
 
@@ -13,7 +12,7 @@
 */
 class TowerDropAction : public VirtualAction {
     public:
-        TowerDropAction(TableState* tableState, Robot* robot);
+        TowerDropAction(Robot& robot);
         ~TowerDropAction() override = default;
 
         ReturnFSM run() override;
@@ -30,8 +29,7 @@ class TowerDropAction : public VirtualAction {
         */
 
     private:
-        TableState* tableState;
-        Robot* robot;
+        Robot& robot;
 
         bool findBestConstructionZone();
         bool moveTargetToConstructionPosition();

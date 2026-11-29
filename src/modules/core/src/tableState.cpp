@@ -1,9 +1,8 @@
 #include "TableState.hpp"
-#include "Robot.hpp"
 #include "defs/constante.h"
 
-TableState::TableState(Robot* robot)
-    : robot_(robot) {
+TableState::TableState(const ColorTeam& colorTeam)
+    : colorTeam_(colorTeam) {
     pos_opponent.x = 3000;
     pos_opponent.y = 0; //si on detect pas l'adversaire, on se mettrait en slow mode proche de 0,0
     startTime = 0;
@@ -13,7 +12,7 @@ TableState::TableState(Robot* robot)
 TableState::~TableState() {}
 
 ColorTeam TableState::teamColor() const {
-    return robot_ ? robot_->colorTeam : ColorTeam::None;
+    return colorTeam_;
 }
 
 void TableState::reset() {
@@ -40,10 +39,10 @@ bool TableState::isRobotInArrivalArea(position_t position) {
     return isPointInsideRectangle(position.x, position.y, c_x, c_y, w + 2 * robotSmallRadius, h + 2 * robotSmallRadius);
 }
 
-int TableState::getScore() {
+int TableState::getScore(const position_t& robotPos) {
     int totalScore = 0;
     // TODO, should be "completely inside" and not just "in"
-    if (robot_ && isRobotInArrivalArea(robot_->drive.position))
+    if (isRobotInArrivalArea(robotPos))
         totalScore += 5;
     return totalScore;
 }

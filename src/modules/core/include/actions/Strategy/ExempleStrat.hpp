@@ -3,7 +3,6 @@
 #include "actions/VirtualAction.hpp"
 
 #include "navigation/driveControl.h"
-#include "TableState.hpp"
 #include "Robot.hpp"
 /*
     ExempleStrat
@@ -20,7 +19,7 @@
 */
 class ExempleStrat : public VirtualStrategy {
 public:
-    ExempleStrat(TableState* ts, Robot* rc);
+    ExempleStrat(Robot& robot);
     ~ExempleStrat() override = default;
 
     /*
@@ -60,6 +59,5 @@ private:
     // reset()) and never leaves it; the FSM only gets a pointer via
     // tempAction().
     std::unique_ptr<VirtualAction> waitAction;
-    TableState* tableStatus;
-    Robot* robot;
+    Robot& robot;
 };

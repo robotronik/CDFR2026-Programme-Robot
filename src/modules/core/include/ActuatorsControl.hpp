@@ -6,7 +6,7 @@ class DriveControl;
 
 class ActuatorsControl {
     public:
-        ActuatorsControl(Arduino* arduino, DriveControl* drive);
+        ActuatorsControl(Arduino& arduino, DriveControl& drive);
         bool setPumpState(bool state, int pumpIdx);
         bool setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
@@ -16,8 +16,8 @@ class ActuatorsControl {
         void disableActuators();
 
     private:
-        Arduino* arduino;
-        DriveControl* drive;
+        Arduino& arduino;
+        DriveControl& drive;
 };
 
 class Wall {
@@ -29,7 +29,7 @@ class Wall {
         } actuatorsIdx_t;
 
         // TODO: fix the syntax
-        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl* actuator)
+        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : idx(idx), actuator(actuator), offset(offset) {}
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
         void setStone(int index, bool value) { stones[index] = value; };
@@ -57,13 +57,13 @@ class Wall {
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
-        ActuatorsControl* actuator;
+        ActuatorsControl& actuator;
         position_t offset;
 };
 
 class Tower : public Wall {
     public:
-        Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl* actuator)
+        Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : Wall(idx, offset, actuator) {}
         bool dropStone(int idx);
         bool rotate(int position);
@@ -75,7 +75,7 @@ class Tower : public Wall {
 
 class Gate : public Tower {
     public:
-        Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl* actuator)
+        Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : Tower(idx, offset, actuator) {}
         bool home() override;
         bool flipBlock(int position);

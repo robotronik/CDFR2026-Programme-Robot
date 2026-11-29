@@ -1,7 +1,5 @@
 #pragma once
 #include <mutex>
-#include <string>
-#include <vector>
 
 #include "ActuatorsControl.hpp"
 #include "SensorControl.hpp"
@@ -69,14 +67,14 @@ class Robot {
         Gate gate1;
         Gate gate2;
 
-        TableState table;
-        Navigation navigation;
-        ActionFSM actions;
-
         // Match state
         ColorTeam colorTeam = ColorTeam::None;
         int calibrationAge = 0;
         bool mastStatus = false;
+
+        TableState table;
+        Navigation navigation;
+        ActionFSM actions;
 
     private:
         Wall* wallTable[2];

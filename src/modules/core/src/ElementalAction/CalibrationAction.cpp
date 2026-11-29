@@ -6,12 +6,11 @@
 #include "defs/constante.h"
 #include "vision/Cam.hpp" // for OFFSET_CAM_A
 
-CalibrationAction::CalibrationAction(Robot* robot, TableState* tableState) {
+CalibrationAction::CalibrationAction(Robot& robot)
+    : robot(robot) {
     nom = "Calibration";
     duree = 1000;
     calibrationState = StateCalibration::CalcCalculation;
-    this->robot = robot;
-    this->tableState = tableState;
 }
 
 bool CalibrationAction::stop() {
@@ -25,15 +24,15 @@ void CalibrationAction::reset() {
 ReturnFSM CalibrationAction::run() {
     switch (calibrationState) {
     case StateCalibration::CalcCalculation:
-        calibrationTarget_ = calculateClosestArucoPosition(robot->drive.getPosition());
+        calibrationTarget_ = calculateClosestArucoPosition(robot.drive.getPosition());
         calibrationState = StateCalibration::CalibrationNav;
         break;
     case StateCalibration::CalibrationNav: {
         // Look towards the closest aruco marker to recalibrate the position
-        nav_ret = robot->navigation.goTo(calibrationTarget_, true);
+        nav_ret = robot.navigation.goTo(calibrationTarget_, true);
         if (nav_ret == NavReturn::Done) {
             LOG_EXTENDED_DEBUG("FSM_CALIBRATION_NAV: Nav done");
-            if (robot->calibrationAge) {
+            if (robot.calibrationAge) {
                 // If calibrationAge != 0 the calibration failed
                 errorManagement(NavReturn::Done);
                 return ReturnFSM::Error;
@@ -50,7 +49,7 @@ ReturnFSM CalibrationAction::run() {
 }
 
 bool CalibrationAction::errorManagement(NavReturn error_code) {
-    robot->calibrationAge -= 1;
+    robot.calibrationAge -= 1;
     if (error_code == NavReturn::Done) {
         LOG_WARNING("ACTION_CALIBRATION: Failed nav to calibration action");
     } else if (error_code == NavReturn::Error) {

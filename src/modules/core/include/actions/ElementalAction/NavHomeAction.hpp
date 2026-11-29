@@ -11,7 +11,7 @@ class Robot;
 */
 class NavHomeAction : public VirtualAction {
     public:
-        NavHomeAction(TableState* tableState, Robot* robot, position_t homePos);
+        NavHomeAction(Robot& robot, position_t homePos);
         ~NavHomeAction() override = default;
 
         ReturnFSM run() override;
@@ -26,8 +26,7 @@ class NavHomeAction : public VirtualAction {
         bool successManagement();
 
     private:
-        TableState* tableState;
-        Robot* robot;
+        Robot& robot;
         // the action's value in points
         int value = 10;
         position_t homePos;
