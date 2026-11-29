@@ -1,4 +1,4 @@
-#include "mat/mat.hpp"
+#include "mat/Mat.hpp"
 
 // Vérifie la lecture d'une réponse GET /objects du mat : position de
 // l'adversaire et objets de jeu, y compris les champs manquants ou nuls.

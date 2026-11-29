@@ -4,17 +4,17 @@
 
 #include "actions/MainActionFSM.hpp"
 #include "SensorControl.hpp"
-#include "actions/calibration.h"
+#include "actions/calibration.hpp"
 #include "i2c/Arduino.hpp"
-#include "manual_mode.h"
-#include "navigation/navigation.h"
+#include "manual_mode.hpp"
+#include "navigation/navigation.hpp"
 #include "utils/debugSound.hpp"
 #include "utils/logger.hpp"
 #include <cmath>
 
 #include "TableState.hpp"
-#include "lidar/lidarAnalize.h"
-#include "navigation/pathfind.h"
+#include "lidar/lidarAnalize.hpp"
+#include "navigation/pathfind.hpp"
 #include "utils/utils.h"
 
 #ifndef __CROSS_COMPILE_ARM__
@@ -70,20 +70,20 @@ void Robot::stopMatchHardware() {
     sensor.cam.stop();
 }
 
-void Robot::switchTeamSide(ColorTeam color) {
-    if (color == ColorTeam::None) return;
-    if (currState == RobotState::Run) return;
+void Robot::switchTeamSide(TeamColor color) {
+    if (color == TeamColor::None) return;
+    if (currentState == RobotState::Run) return;
     if (color == colorTeam) return;
 
     LOG_INFO("Color switch detected");
     colorTeam = color;
 
     switch (color) {
-    case ColorTeam::Blue:
+    case TeamColor::Blue:
         LOG_INFO("Switching to BLUE");
         arduino.RGB_Blinking(0, 0, 255);
         break;
-    case ColorTeam::Yellow:
+    case TeamColor::Yellow:
         LOG_INFO("Switching to YELLOW");
         arduino.RGB_Blinking(255, 56, 0);
         break;
@@ -92,7 +92,7 @@ void Robot::switchTeamSide(ColorTeam color) {
     }
 }
 
-void Robot::requestColor(ColorTeam color) {
+void Robot::requestColor(TeamColor color) {
     std::lock_guard<std::mutex> lock(requestMutex);
     requestedColor = color;
     hasColorRequest = true;
@@ -105,7 +105,7 @@ void Robot::requestState(RobotState state) {
 }
 
 void Robot::updateTeamStrat() {
-    ColorTeam color = ColorTeam::None;
+    TeamColor color = TeamColor::None;
     bool hasColor = false;
     {
         std::lock_guard<std::mutex> lock(requestMutex);
@@ -180,7 +180,7 @@ void Robot::update() {
     // Feature localiser prior position
     sensor.cam.setPrior(drive.position);
 
-    if (currState == RobotState::Init || currState == RobotState::Fin)
+    if (currentState == RobotState::Init || currentState == RobotState::Fin)
         return;
 
 #ifndef DISABLE_LIDAR
@@ -194,7 +194,7 @@ bool Robot::step() {
 
     bool shouldExit = false;
 
-    switch (currState) {
+    switch (currentState) {
     case RobotState::Init: {
         if (isStateInit) {
             LOG_GREEN_INFO("INIT");
@@ -206,7 +206,7 @@ bool Robot::step() {
         updateTeamStrat();
         actions.updateStrategyRequests();
 
-        if (sensor.readButtonSensor() && !sensor.readLatchSensor() && colorTeam != ColorTeam::None &&
+        if (sensor.readButtonSensor() && !sensor.readLatchSensor() && colorTeam != TeamColor::None &&
             actions.currentStrategy() != nullptr)
             nextState = RobotState::Calibration;
         break;
@@ -215,15 +215,15 @@ bool Robot::step() {
         static bool has_calib = false;
         if (isStateInit) {
             LOG_GREEN_INFO("CALIBRATION");
-            startMatchHardware(actions.currentStrategy()->StratStartingPos());
-            table.pos_opponent = OPPONENT_POS_UNKNOWN;
+            startMatchHardware(actions.currentStrategy()->startingPosition());
+            table.opponentPos = OPPONENT_POS_UNKNOWN;
             calibrationAge = -1; // Force a fresh camera localisation
         }
 
         if (manual_ctrl) {
             // Debug escape hatch: allow driving without ever seeing an aruco tag.
-            if (calibrationAge == -1 && colorTeam != ColorTeam::None) {
-                const position_t home = actions.currentStrategy()->StratStartingPos();
+            if (calibrationAge == -1 && colorTeam != TeamColor::None) {
+                const position_t home = actions.currentStrategy()->startingPosition();
                 drive.setCoordinates(home);
                 navigation.goTo(home);
                 LOG_INFO("Manual mode before calibration: assuming home position");
@@ -239,7 +239,7 @@ bool Robot::step() {
             navigation.go();
         } else if (!has_calib) {
             // Move to the calibration poses, then back to the strategy starting position
-            if (calibrate_otos(this, actions.currentStrategy()->StratStartingPos())) {
+            if (calibrate_otos(this, actions.currentStrategy()->startingPosition())) {
                 LOG_GREEN_INFO("Calibration successful");
                 has_calib = true;
             }
@@ -309,7 +309,7 @@ bool Robot::step() {
         }
         break;
     }
-    } // switch (currState)
+    } // switch (currentState)
 
     // A state request from the REST API overrides the natural transition.
     {
@@ -321,9 +321,9 @@ bool Robot::step() {
     }
 
     isStateInit = false;
-    if (currState != nextState) {
+    if (currentState != nextState) {
         isStateInit = true;
-        currState = nextState;
+        currentState = nextState;
     }
 
     return shouldExit;
@@ -337,9 +337,9 @@ void Robot::runTests() {
 }
 
 void Robot::pollLidar() {
-    static position_t pos_opponent = OPPONENT_POS_UNKNOWN;
+    static position_t opponentPos = OPPONENT_POS_UNKNOWN;
     const bool isDataValid = (fabs(drive.velocity.a) <= 45.0) ||
-                             (position_distance(drive.position, pos_opponent) < 1000);
+                             (position_distance(drive.position, opponentPos) < 1000);
 
     if (!sensor.lidar.getData())
         return;
@@ -349,15 +349,15 @@ void Robot::pollLidar() {
 
     // Only update the opponent position if the robot is not moving too fast, to
     // avoid noise.
-    const bool running = currState == RobotState::Run || currState == RobotState::Manual;
-    if (isDataValid && position_opponentV2(sensor.lidar.data, sensor.lidar.count, drive.position, pos_opponent) &&
+    const bool running = currentState == RobotState::Run || currentState == RobotState::Manual;
+    if (isDataValid && position_opponentV2(sensor.lidar.data, sensor.lidar.count, drive.position, opponentPos) &&
         running &&
         // No match clock yet (startTime == 0): nothing to wait for. Otherwise
         // ignore the first second of the match to avoid false readings.
         (table.startTime == 0 || _millis() - table.startTime > 1000)) {
-        table.pos_opponent.x = pos_opponent.x;
-        table.pos_opponent.y = pos_opponent.y;
-        opponentInAction(pos_opponent);
+        table.opponentPos.x = opponentPos.x;
+        table.opponentPos.y = opponentPos.y;
+        opponentInAction(opponentPos);
     }
 }
 

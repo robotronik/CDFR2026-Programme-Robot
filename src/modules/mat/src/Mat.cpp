@@ -1,4 +1,4 @@
-#include "mat/mat.hpp"
+#include "mat/Mat.hpp"
 
 #include <chrono>
 #include <condition_variable>

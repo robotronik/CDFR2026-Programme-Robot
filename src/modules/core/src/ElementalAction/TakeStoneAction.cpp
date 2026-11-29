@@ -4,14 +4,14 @@
 #include "TableState.hpp"
 #include "Robot.hpp"
 #include "drive_interface.h"
-#include "navigation/driveControl.h" // for position_t
-#include "navigation/navigation.h" // for nav_return_t & position_t
-#include "navigation/pathfind.h"
+#include "navigation/driveControl.hpp" // for position_t
+#include "navigation/navigation.hpp" // for nav_return_t & position_t
+#include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 
 TakeStoneAction::TakeStoneAction(Robot& robot)
     : robot(robot) {
-    nom = "TakeStone";
+    name = "TakeStone";
     reset();
 }
 
@@ -30,7 +30,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
     position_t path[1024]; // Assuming a maximum path length
     for (int i = 0; i < QUARRY_ZONE_COUNT; i++) {
         quarry_t* candidate = &robot.table.quarry[i];
-        if (!candidate->nb) {
+        if (!candidate->stone_count) {
             continue;
         }
 
@@ -43,13 +43,13 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
             }
             position_t stone = candidate->pos;
             if (j == 1) stone.a -= 180;
-            if (distance < minCost && candidate->nb >= bestStones) {
+            if (distance < minCost && candidate->stone_count >= bestStones) {
                 minCost = distance;
                 minDistance = distance;
                 best = candidate;
                 bestTarget = targets[j];
                 bestApproach = j;
-                bestStones = candidate->nb;
+                bestStones = candidate->stone_count;
             }
         }
     }
@@ -82,7 +82,7 @@ position_t TakeStoneAction::robotTakeOffset(const position_t stone, const positi
     return stonePos;
 }
 position_t TakeStoneAction::robotPosSuctionCupOffset(const position_t& stone) const {
-    const position_t offsetface = selected_face->getOffset();
+    const position_t offsetface = selected_face->offset;
     position_t face;
     face.a = stone.a - offsetface.a;
     const double angle = face.a * DEG_TO_RAD;
@@ -172,15 +172,15 @@ bool TakeStoneAction::stop() {
 }
 
 bool TakeStoneAction::errorManagement() {
-    LOG_ERROR("TakeStone: erreur de navigation vers ", nom.c_str());
+    LOG_ERROR("TakeStone: erreur de navigation vers ", name.c_str());
     stop();
     reset();
     return true;
 }
 
 bool TakeStoneAction::successManagement() {
-    LOG_GREEN_INFO("TakeStone: arrivé à ", nom.c_str());
-    quarry->nb = 0;
+    LOG_GREEN_INFO("TakeStone: arrivé à ", name.c_str());
+    quarry->stone_count = 0;
     selected_face->fillStones();
     reset();
     return true;

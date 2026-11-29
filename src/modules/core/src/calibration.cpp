@@ -1,6 +1,6 @@
-#include "actions/calibration.h"
+#include "actions/calibration.hpp"
 #include "Robot.hpp"
-#include "navigation/navigation.h"
+#include "navigation/navigation.hpp"
 #include "vision/Cam.hpp"
 #include "utils/logger.hpp"
 #include <numeric>
@@ -37,7 +37,7 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
             pos1.a += 70.0;
         else
             pos1.a -= 70.0;
-        if (robot->colorTeam == ColorTeam::Yellow)
+        if (robot->colorTeam == TeamColor::Yellow)
             position_robot_flip(pos1);
 
         // Raw OTOS pose, captured before goTo() applies the camera fix at the end of the move
@@ -127,7 +127,7 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
         position_t pos1 = {0.0f, 1250.0f, -90.0f};
         pos1.x += state ? 400.0 : -400.0;
 
-        if (robot->colorTeam == ColorTeam::Yellow)
+        if (robot->colorTeam == TeamColor::Yellow)
             position_robot_flip(pos1);
 
         // Raw OTOS pose, captured before goTo() applies the camera fix at the end of the move
@@ -215,7 +215,7 @@ bool calibrate_otos(Robot* robot, position_t startPos, bool skip_calibration) {
     case 3: {
         // Calibrate using a code close to init pos
         position_t pos = {0, 1250, -45.0};
-        if (robot->colorTeam == ColorTeam::Yellow)
+        if (robot->colorTeam == TeamColor::Yellow)
             position_robot_flip(pos);
 
         ret = robot->navigation.goTo(pos, false, true, true);

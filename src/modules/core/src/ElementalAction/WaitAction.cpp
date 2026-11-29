@@ -3,8 +3,8 @@
 //#include "utils/logger.hpp"
 
 WaitAction::WaitAction(unsigned long tps){
-    nom = "Wait";
-    duree = (float)tps;
+    name = "Wait";
+    duration = (float)tps;
     wait = tps;
     startTime = 0;
 }
@@ -37,7 +37,7 @@ void WaitAction::reset(){
 
 bool WaitAction::available(float &reward){
     // Waiting is always available, but its cost is high since it is not worthwhile
-    reward = -duree;
+    reward = -duration;
     return true;
 }
 

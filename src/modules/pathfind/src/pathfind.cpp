@@ -1,5 +1,5 @@
-#include "navigation/pathfind.h"
-#include "navigation/astar.h"
+#include "navigation/pathfind.hpp"
+#include "navigation/astar.hpp"
 #include "defs/constante.h" // ROBOT_WIDTH
 #include "utils/logger.hpp"
 #include "math.h" // round()
@@ -62,7 +62,7 @@ void pathfind_setup(const quarry_t* quarry, int quarryCount, const wallZone_t* w
     // Stones : 110 mm sur X et 320 mm sur Y, inverses pour les stones du milieu.
     for (int i = 0; i < quarryCount; i++) {
         const quarry_t& stone = quarry[i];
-        if (stone.nb <= 0) continue;
+        if (stone.stone_count <= 0) continue;
         const bool horizontal = stone.pos.a == 270;
         const int sizeX = horizontal ? 320 : 110;
         const int sizeY = horizontal ? 110 : 320;
@@ -71,7 +71,7 @@ void pathfind_setup(const quarry_t* quarry, int quarryCount, const wallZone_t* w
     // Le helper ne tourne pas les rectangles : les depots diagonaux sont encadres par un carre.
     for (int i = 0; i < wallZoneCount; i++) {
         const wallZone_t& zone = wallZone[i];
-        if (zone.nb <= 0) continue;
+        if (zone.stone_count <= 0) continue;
         const bool horizontal = fabs(zone.pos.a) == 90;
         const bool diagonal = fabs(zone.pos.a) == 45 || fabs(zone.pos.a) == 135;
         const int sizeX = horizontal || diagonal ? 320 : 110;

@@ -9,22 +9,24 @@
 
 class VirtualStrategy {
 protected:
-    std::string nom;
     bool isActive = false;
 
-    // Key = action name (VirtualAction::getNom()), so an action can be
+    // Key = action name (VirtualAction::name), so an action can be
     // found/removed from the pool directly by name, O(1) on average, rather
     // than a linear search through a vector.
     std::unordered_map<std::string, std::pair<float, std::unique_ptr<VirtualAction>>> possible_actions;
     /* To add an action to the pool, in the constructor (or buildPossibleActions): */
     /*
     *    possible_actions.emplace(
-    *        "ActionName",                            // must match action->getNom()
+    *        "ActionName",                            // must match action->name
     *        std::make_pair(1.0f, std::make_unique<WaitAction>())
     *    );
     */
 
 public:
+    // Strategy name, used by the REST API to select it.
+    std::string name;
+
     virtual ~VirtualStrategy() = default;
 
     /* Select the best action in the pool and return a NON-OWNING pointer to
@@ -33,8 +35,8 @@ public:
        as long as available() >= 0. Returns nullptr if no action is available. */
     virtual VirtualAction* bestAction() = 0;
 
-    virtual position_t StratStartingPos() = 0;
-    virtual position_t StratFinishingPos() = 0;
+    virtual position_t startingPosition() = 0;
+    virtual position_t finishingPosition() = 0;
 
     void stop(){ isActive = false; }
     void resume(){ isActive = true; }
@@ -76,5 +78,4 @@ public:
         return possible_actions;
     }
 
-    const std::string& getNom() const { return nom; }
 };

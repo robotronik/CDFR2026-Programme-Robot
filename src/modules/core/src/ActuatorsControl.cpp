@@ -1,7 +1,7 @@
 #include "defs/constante.h"
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
-#include "navigation/driveControl.h"
+#include "navigation/driveControl.hpp"
 #include "utils/logger.hpp"
 
 ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)

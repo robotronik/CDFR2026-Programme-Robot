@@ -12,10 +12,10 @@
 #include "TableState.hpp"
 #include "i2c/Arduino.hpp"
 #include "lidar/Lidar.hpp"
-#include "navigation/navigation.h"
-#include "navigation/astar.h" // for astar_get_costmap_json
+#include "navigation/navigation.hpp"
+#include "navigation/astar.hpp" // for astar_get_costmap_json
 #include "vision/Cam.hpp" // for vision functions
-#include "manual_mode.h" // for manual mode functions
+#include "manual_mode.hpp" // for manual mode functions
 
 #include <crow.h>
 #include "utils/json.hpp" // For handling JSON
@@ -393,10 +393,10 @@ void RestAPI::start() {
 
         const int req_color_value = req_data["color"].get<int>();
 
-        if (req_color_value < static_cast<int>(ColorTeam::None) ||
-            req_color_value > static_cast<int>(ColorTeam::Yellow))
+        if (req_color_value < static_cast<int>(TeamColor::None) ||
+            req_color_value > static_cast<int>(TeamColor::Yellow))
             return jsonError(400, "Invalid Request Color");
-        const ColorTeam req_color = static_cast<ColorTeam>(req_color_value);
+        const TeamColor req_color = static_cast<TeamColor>(req_color_value);
         if (robot.state() == RobotState::Run)
             return jsonError(400, "Cannot change the color in the current state");
 

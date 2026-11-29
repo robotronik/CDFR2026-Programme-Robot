@@ -2,8 +2,8 @@
 #include "actions/VirtualAction.hpp"
 #include "defs/structs.hpp"
 #include "drive_interface.h"
-#include "navigation/navigation.h" // for NavReturn & position_t
-#include "navigation/pathfind.h"
+#include "navigation/navigation.hpp" // for NavReturn & position_t
+#include "navigation/pathfind.hpp"
 #include "Robot.hpp"
 
 /*

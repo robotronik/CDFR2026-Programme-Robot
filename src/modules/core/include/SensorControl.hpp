@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lidar/Lidar.hpp"
-#include "mat/mat.hpp"
+#include "mat/Mat.hpp"
 #include "vision/Cam.hpp"
 
 class Arduino;

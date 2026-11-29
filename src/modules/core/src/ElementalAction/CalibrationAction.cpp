@@ -2,14 +2,14 @@
 #include "actions/ElementalAction/CalibrationAction.hpp"
 #include "Robot.hpp"
 #include "utils/logger.hpp"
-#include "navigation/pathfind.h"
+#include "navigation/pathfind.hpp"
 #include "defs/constante.h"
 #include "vision/Cam.hpp" // for OFFSET_CAM_A
 
 CalibrationAction::CalibrationAction(Robot& robot)
     : robot(robot) {
-    nom = "Calibration";
-    duree = 1000;
+    name = "Calibration";
+    duration = 1000;
     calibrationState = StateCalibration::CalcCalculation;
 }
 
@@ -64,7 +64,7 @@ bool CalibrationAction::successManagement() {
 }
 
 bool CalibrationAction::available(float& reward) {
-    reward = duree;
+    reward = duration;
     return true;
 }
 

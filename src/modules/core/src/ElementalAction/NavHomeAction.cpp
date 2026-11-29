@@ -1,18 +1,18 @@
 #include "actions/ElementalAction/NavHomeAction.hpp"
 #include "Robot.hpp"
 #include "utils/logger.hpp"
-#include "navigation/navigation.h" //For NavReturn & position_t
-#include "navigation/pathfind.h"
+#include "navigation/navigation.hpp" //For NavReturn & position_t
+#include "navigation/pathfind.hpp"
 
 NavHomeAction::NavHomeAction(Robot& robot)
     : robot(robot) {
-    nom = "NavHome";
-    duree = 2000.0f;
+    name = "NavHome";
+    duration = 2000.0f;
 }
 
 position_t NavHomeAction::homePosition() const {
     VirtualStrategy* strategy = robot.actions.currentStrategy();
-    return strategy ? strategy->StratFinishingPos() : position_t{0, 0, 0};
+    return strategy ? strategy->finishingPosition() : position_t{0, 0, 0};
 }
 
 ReturnFSM NavHomeAction::run() {

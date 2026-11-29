@@ -1,7 +1,7 @@
 #include <iostream>
 #include <fstream>
 #include <utils/json.hpp>
-#include "lidar/lidarAnalize.h"
+#include "lidar/lidarAnalize.hpp"
 #include "lidar/Lidar.hpp"
 #include "defs/structs.hpp"
 #include "defs/constante.h"
@@ -70,7 +70,7 @@ bool test_lidar_opponent() {
 
 bool run_lidar_opponent_test(std::string testName, std::string data_file_name, position_t robot_pos, position_t expected_opponent_pos, bool has_opponent) {
     lidarAnalize_t lidarData[SIZEDATALIDAR];
-    position_t pos_opponent;
+    position_t opponentPos;
     bool test_passed = false;
     int tolerance = 50; //50mm of tolerance on each axis
     
@@ -81,11 +81,11 @@ bool run_lidar_opponent_test(std::string testName, std::string data_file_name, p
 
     convertAngularToAxial(lidarData, lidar_count, robot_pos, 50);
 
-    if (position_opponentV2(lidarData, lidar_count, robot_pos, pos_opponent)){
-        LOG_INFO(testName, " Found opponent_pos\t= {\tx=", pos_opponent.x, ",\ty=", pos_opponent.y, " }");
+    if (position_opponentV2(lidarData, lidar_count, robot_pos, opponentPos)){
+        LOG_INFO(testName, " Found opponent_pos\t= {\tx=", opponentPos.x, ",\ty=", opponentPos.y, " }");
         LOG_INFO(testName, " Expects opponent_pos\t= {\tx=", expected_opponent_pos.x, ",\ty=", expected_opponent_pos.y, " }");
-        test_passed = std::abs(pos_opponent.x - expected_opponent_pos.x) < tolerance &&
-                    std::abs(pos_opponent.y - expected_opponent_pos.y) < tolerance;
+        test_passed = std::abs(opponentPos.x - expected_opponent_pos.x) < tolerance &&
+                    std::abs(opponentPos.y - expected_opponent_pos.y) < tolerance;
     }
     else{        
         LOG_INFO(testName, " Did not find any opponent");

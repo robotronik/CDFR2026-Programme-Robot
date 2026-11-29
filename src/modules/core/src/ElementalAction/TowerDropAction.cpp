@@ -5,7 +5,7 @@
 
 TowerDropAction::TowerDropAction(Robot& robot)
     : robot(robot) {
-    this->nom = "TowerDrop";
+    this->name = "TowerDrop";
     reset();
 }
 
@@ -41,7 +41,7 @@ ReturnFSM TowerDropAction::run() {
 }
 
 bool TowerDropAction::successManagement() {
-    selected_zone->nb = 3;
+    selected_zone->stone_count = 3;
     reset();
     return true;
 }
@@ -88,10 +88,10 @@ bool TowerDropAction::findBestConstructionZone() {
 
     best_path_length = INFINITY;
     position_t path[1024];
-    const int side = robot.colorTeam == ColorTeam::Blue ? 1 : -1;
+    const int side = robot.colorTeam == TeamColor::Blue ? 1 : -1;
     for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
         towerZone_t* zone = &robot.table.towerZone[i];
-        if (zone->nb != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
         double zone_path_length;
         if (!pathfind(robot_pos, zone->pos, path, zone_path_length)) continue;
@@ -111,8 +111,8 @@ bool TowerDropAction::findBestConstructionZone() {
 bool TowerDropAction::moveTargetToConstructionPosition() {
     // TODO change for proper offset depending on actuator
     // TODO 2 placement in area should be more dependent on strategy and not fix
-    target.a = target.a - selected_face->getOffset().a;
-    target.x = target.x - selected_face->getOffset().x * cos(target.a * DEG_TO_RAD) + selected_face->getOffset().y * sin(target.a * DEG_TO_RAD);
-    target.y = target.y - selected_face->getOffset().x * sin(target.a * DEG_TO_RAD) - selected_face->getOffset().y * cos(target.a * DEG_TO_RAD);
+    target.a = target.a - selected_face->offset.a;
+    target.x = target.x - selected_face->offset.x * cos(target.a * DEG_TO_RAD) + selected_face->offset.y * sin(target.a * DEG_TO_RAD);
+    target.y = target.y - selected_face->offset.x * sin(target.a * DEG_TO_RAD) - selected_face->offset.y * cos(target.a * DEG_TO_RAD);
     return true;
 }
