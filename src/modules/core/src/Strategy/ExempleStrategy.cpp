@@ -51,7 +51,6 @@ position_t ExempleStrat::StratFinishingPos() {
 
 void ExempleStrat::reset() {
     possible_actions.clear();
-    running_actions.clear();
     buildPossibleActions();
     // Wait is not a candidate action: keep it out of the pool so bestAction()
     // cannot consume it. extractAction() moves it from the pool to the
