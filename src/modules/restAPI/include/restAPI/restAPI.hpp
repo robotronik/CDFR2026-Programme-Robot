@@ -4,7 +4,7 @@ class Robot;
 
 class RestAPI {
     public:
-        explicit RestAPI(Robot& robot);
+        RestAPI(Robot& robot);
         ~RestAPI() = default;
 
         void start();

@@ -11,7 +11,7 @@ class SensorControl {
         Arduino& arduino_;
 
     public:
-        explicit SensorControl(Arduino& arduino);
+        SensorControl(Arduino& arduino);
 
         // Selects and configures the camera (see Cam::init).
         void init();

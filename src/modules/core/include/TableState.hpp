@@ -11,11 +11,11 @@ class Robot;
 
 class TableState {
     public:
-        explicit TableState(Robot& robot);
+        TableState(Robot& robot);
         ~TableState();
 
         void reset();
-        int getScore(const position_t& robotPos) const;
+        int getScore(const position_t& robotPos);
 
         /* common data */
         position_t opponentPos;
@@ -23,9 +23,9 @@ class TableState {
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
 
-        bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h) const;
+        bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h);
         // Arrival area (throne room): where the main robot must finish the match.
-        bool isRobotInArrivalArea(position_t position) const;
+        bool isRobotInArrivalArea(position_t position);
 
         /* data the Legend of Camelot */
         // Game objects seen by the mat, cached by updateMapStatus().
@@ -38,12 +38,12 @@ class TableState {
         wallZone_t wallZone[WALL_ZONE_COUNT];
         towerZone_t towerZone[TOWER_ZONE_COUNT];
 
-        bool hasEmptyWall() const;
-        bool hasEmptyTower() const;
-        bool hasEmptyConstructionZone() const;
-        int countMissingTowers() const;
-        int countMissingWalls() const;
-        bool isGateNeeded() const;
+        bool hasEmptyWall();
+        bool hasEmptyTower();
+        bool hasEmptyConstructionZone();
+        int countMissingTowers();
+        int countMissingWalls();
+        bool isGateNeeded();
 
     private:
         Robot& robot_;

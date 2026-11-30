@@ -37,7 +37,7 @@ Robot::Robot()
     : arduino(),
       sensor(arduino),
       drive(),
-      actuators(arduino, drive),
+      actuators(arduino),
       wall1(IDX_WALL1, position_t{-70, 120, 120}, actuators),
       wall2(IDX_WALL2, position_t{0, 0, 0}, actuators),
       wall3(IDX_WALL3, position_t{0, 0, 0}, actuators),
@@ -66,6 +66,7 @@ bool Robot::homeActuators() {
 
 void Robot::startMatchHardware(position_t startPos) {
     actuators.enableActuators();
+    drive.enable();
     drive.setCoordinates(startPos);
     navigation.goTo(startPos);
     homeActuators();

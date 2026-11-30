@@ -43,8 +43,6 @@ int main() {
     robot.requestState(RobotState::Test);
 #endif
 
-    // Main loop: the Robot runs its own state machine; the app only paces the
-    // loop (sensor refresh + match state are handled inside Robot::step()).
     while (!exit_requested) {
         const unsigned long loopStartTime = _millis();
 
