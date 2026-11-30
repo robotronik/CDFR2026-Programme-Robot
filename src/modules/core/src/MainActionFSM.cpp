@@ -26,7 +26,6 @@ void ActionFSM::Reset() {
 
 /*
     Main loop: pick the best action to run (if none is running) then run it.
-    TODO: one action at a time for now; parallelism could be considered.
 */
 bool ActionFSM::RunFSM() {
     // Select a new action: at startup, or while running the temporary action

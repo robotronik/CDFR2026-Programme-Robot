@@ -19,31 +19,6 @@ void TableState::reset() {
     initConstructionZones();
 }
 
-// Function to check if a point (px, py) lies inside the rectangle
-bool TableState::isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h) {
-    float left = cx - w / 2, right = cx + w / 2;
-    float bottom = cy - h / 2, top = cy + h / 2;
-    return (px >= left && px <= right && py >= bottom && py <= top);
-}
-
-bool TableState::isRobotInArrivalArea(position_t position) {
-    // Returns true if the robot is in the arrival zone
-    int robotSmallRadius = 100;
-    int w = 450;
-    int h = 600;
-    int c_x = -550 - w / 2;
-    int c_y = robot_.colorTeam == TeamColor::Blue ? (900 + h / 2) : (-900 - h / 2);
-    return isPointInsideRectangle(position.x, position.y, c_x, c_y, w + 2 * robotSmallRadius, h + 2 * robotSmallRadius);
-}
-
-int TableState::getScore(const position_t& robotPos) {
-    int totalScore = 0;
-    // TODO, should be "completely inside" and not just "in"
-    if (isRobotInArrivalArea(robotPos))
-        totalScore += 5;
-    return totalScore;
-}
-
 void TableState::initConstructionZones() {
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
         wallZone[i].pos = WALL_POSITION[i];

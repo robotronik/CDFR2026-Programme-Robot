@@ -37,7 +37,6 @@
 
 
     <h3 class="m-2" id="stateLabel">Robot State : </h3>
-    <h3 class="m-2" id="scoreLabel">Score : </h3>
     <h3 class="m-2" id="colorLabel">Color : </h3>
     <h3 class="m-2" id="timeLabel">Time : </h3>
 
@@ -47,7 +46,6 @@
         const statusDot = document.getElementById('statusDot');
 
         const stateLabel = document.getElementById('stateLabel');
-        const scoreLabel = document.getElementById('scoreLabel');
         const colorLabel = document.getElementById('colorLabel');
         const timeLabel = document.getElementById('timeLabel');
 
@@ -101,8 +99,6 @@
                 else
                     stateLabel.innerHTML = "Robot State : Undefined";
                 
-                scoreLabel.innerHTML = "Score : " + data["score"];
-
                 let robotColor = data["robot"]["colorTeam"];
                 if (robotColor == 1)
                     colorLabel.innerHTML = "Color : Blue";
