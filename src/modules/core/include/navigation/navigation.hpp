@@ -4,9 +4,7 @@
 #include <utils/json.hpp>
 using json = nlohmann::json;
 
-class DriveControl;
-class TableState;
-class Cam;
+class Robot;
 
 // Navigation return type
 enum class NavReturn {
@@ -18,7 +16,7 @@ enum class NavReturn {
 
 class Navigation {
     public:
-        Navigation(DriveControl& drive, TableState& tableStatus, Cam& cam, int& calibrationAge);
+        Navigation(Robot& robot);
         ~Navigation() = default;
 
         // Go to a position, returns the navigation state
@@ -32,10 +30,7 @@ class Navigation {
         NavReturn driveStep();
         void opponentDetection();
 
-        DriveControl& drive;
-        TableState& tableStatus;
-        Cam& cam;
-        int& calibrationAge; // owned by the Robot; reset on a camera fix
+        Robot& robot;
 
         bool forced_slow_mode = false;
 

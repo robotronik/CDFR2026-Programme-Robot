@@ -57,7 +57,7 @@ Robot::Robot()
       gate1(IDX_GATE1, position_t{-70, 120, 120}, actuators),
       gate2(IDX_GATE2, position_t{0, 0, 0}, actuators),
       table(*this),
-      navigation(drive, table, sensor.cam, calibrationAge),
+      navigation(*this),
       actions(*this) {
     actuatorFaces[0] = &wall2;
     actuatorFaces[1] = &gate1;
