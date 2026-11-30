@@ -17,12 +17,6 @@
 #include "navigation/pathfind.hpp"
 #include "utils/utils.h"
 
-#ifndef __CROSS_COMPILE_ARM__
-    // Desktop build: no real lidar / I2C hardware.
-#define DISABLE_LIDAR
-#define EMULATE_I2C
-#endif
-
 namespace {
 // Actuator pin assignments, only needed to build the faces.
 const ActuatorFace::actuatorsIdx_t IDX_WALL1{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
@@ -142,12 +136,10 @@ bool Robot::startup() {
 
     sensor.init();
 
-#ifndef DISABLE_LIDAR
-    if (!sensor.lidar.setup("/dev/ttyAMA0", 256000)) {
+    if (isLidarEnabled && !sensor.lidar.setup("/dev/ttyAMA0", 256000)) {
         LOG_ERROR("Cannot find the lidar");
         return false;
     }
-#endif
 
     // The mat thread retries in the background until the mat is reachable and is
     // only stopped at exit.
@@ -169,17 +161,17 @@ void Robot::shutdown() {
     sensor.lidar.Stop();
     sensor.cam.stop();
 
-#ifndef EMULATE_I2C
-    drive.disable();
-    arduino.RGB_Solid(0, 0, 0); // OFF
+    if (!isEmulatingI2C) {
+        drive.disable();
+        arduino.RGB_Solid(0, 0, 0); // OFF
 
-    for (int i = 0; i < 60; i++) {
-        if (actuators.homeActuators())
-            break;
-        delay(100);
+        for (int i = 0; i < 60; i++) {
+            if (actuators.homeActuators())
+                break;
+            delay(100);
+        }
+        actuators.disableActuators();
     }
-    actuators.disableActuators();
-#endif
 
     debugSound::play("shutdown.wav");
     sleep(1); // Let the sound start: the process is about to exit.
@@ -193,9 +185,8 @@ void Robot::update() {
     if (currentState == RobotState::Init || currentState == RobotState::Fin)
         return;
 
-#ifndef DISABLE_LIDAR
-    pollLidar();
-#endif
+    if (isLidarEnabled)
+        pollLidar();
     pollMat();
 }
 
