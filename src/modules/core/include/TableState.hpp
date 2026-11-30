@@ -15,17 +15,12 @@ class TableState {
         ~TableState();
 
         void reset();
-        int getScore(const position_t& robotPos);
 
         /* common data */
         position_t opponentPos;
         unsigned long startTime;
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
-
-        bool isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h);
-        // Arrival area (throne room): where the main robot must finish the match.
-        bool isRobotInArrivalArea(position_t position);
 
         /* data the Legend of Camelot */
         // Game objects seen by the mat, cached by updateMapStatus().

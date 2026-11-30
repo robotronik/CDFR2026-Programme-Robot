@@ -199,7 +199,7 @@ bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
                 if (within_variance) {
                     float current_scalar = robot.drive.getLinearScalar();
                     float new_scalar = current_scalar * mean;
-                    robot.drive.setLinearScalar(new_scalar); // TODO Bugfix needed, this causes the OTOS to crash
+                    robot.drive.setLinearScalar(new_scalar);
                     LOG_GREEN_INFO("OTOS calibration done with mean = ", new_scalar);
                     scalar_dist_samples.clear();
                     skip_first_scalar = true;
