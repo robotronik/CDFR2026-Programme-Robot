@@ -23,17 +23,27 @@
 #define EMULATE_I2C
 #endif
 
+namespace {
+// Actuator pin assignments, only needed to build the faces.
+const ActuatorFace::actuatorsIdx_t IDX_WALL1{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL2{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL3{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL4{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_GATE1{.pumpIdx = PUMP_1_NUM, .electroIdx = {EV_7_NUM, -1, -1}, .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_GATE2{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
+} // namespace
+
 Robot::Robot()
     : arduino(),
       sensor(arduino),
       drive(),
       actuators(arduino, drive),
-      wall1(idxWall1, position_t{-70, 120, 120}, actuators),
-      wall2(idxWall2, position_t{0, 0, 0}, actuators),
-      wall3(idxWall3, position_t{0, 0, 0}, actuators),
-      wall4(idxWall4, position_t{0, 0, 0}, actuators),
-      gate1(idxGate1, position_t{-70, 120, 120}, actuators),
-      gate2(idxGate2, position_t{0, 0, 0}, actuators),
+      wall1(IDX_WALL1, position_t{-70, 120, 120}, actuators),
+      wall2(IDX_WALL2, position_t{0, 0, 0}, actuators),
+      wall3(IDX_WALL3, position_t{0, 0, 0}, actuators),
+      wall4(IDX_WALL4, position_t{0, 0, 0}, actuators),
+      gate1(IDX_GATE1, position_t{-70, 120, 120}, actuators),
+      gate2(IDX_GATE2, position_t{0, 0, 0}, actuators),
       table(*this),
       navigation(drive, table, sensor.cam, calibrationAge),
       actions(*this) {

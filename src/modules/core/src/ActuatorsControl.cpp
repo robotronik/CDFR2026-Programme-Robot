@@ -20,8 +20,6 @@ ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
 
 // Example of servo control
 bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
-    static int prevServo = -1;
-    static int prevTarget = -1;
     int s = -1;
 
     if (servo != prevServo || target != prevTarget) {

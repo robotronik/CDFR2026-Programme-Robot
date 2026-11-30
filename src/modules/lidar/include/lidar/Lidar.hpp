@@ -9,6 +9,8 @@
 #define SIZEDATALIDAR 15000
 
 
+// TODO: don't pull the whole `sl` namespace into this public header; qualify
+// the rplidar types or move the using-directive into Lidar.cpp.
 using namespace sl;
 
 class Lidar {
