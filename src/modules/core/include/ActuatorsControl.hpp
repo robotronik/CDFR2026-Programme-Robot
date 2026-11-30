@@ -1,5 +1,6 @@
 #pragma once
 #include "drive_interface.h"
+#include "defs/constante.h"
 
 class Arduino;
 class DriveControl;
@@ -18,6 +19,7 @@ class ActuatorsControl {
     private:
         Arduino& arduino;
         DriveControl& drive;
+        int lastServoTarget[SERVO_COUNT];
 };
 
 // A controllable actuator face. Walls, towers and gates share the same

@@ -51,17 +51,7 @@ void Arduino::disableServos() {
 
 // [0;180]
 void Arduino::moveServo(int ServoID, int position) {
-    LOG_DEBUG("Move servo #", ServoID, " to ", position);
-    if (position < 0 || position > 270) {
-        LOG_ERROR("Servo position out of range");
-        return;
-    }
-    uint8_t message [5];
-    uint8_t *ptr = message;
-    WriteUInt8(&ptr, ServoID);
-    WriteUInt16(&ptr, position);
-    WriteUInt16(&ptr, 0); // Speed (instant)
-    I2cSendData(i2cFile, CMD_MOVE_SERVO, message, 5);
+    moveServoSpeed(ServoID, position, 0); // Speed 0 = instant
 }
 
 // Speed in degs/s
