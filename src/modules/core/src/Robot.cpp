@@ -109,10 +109,9 @@ void Robot::requestColor(TeamColor color) {
     hasColorRequest = true;
 }
 
-void Robot::requestState(RobotState state) {
+void Robot::requestStop() {
     std::lock_guard<std::mutex> lock(requestMutex);
-    requestedState = state;
-    hasStateRequest = true;
+    hasStopRequest = true;
 }
 
 void Robot::updateTeamStrat() {
@@ -322,14 +321,19 @@ bool Robot::step() {
     }
     } // switch (currentState)
 
-    // A state request from the REST API overrides the natural transition.
+    // A stop request from the REST API forces the Fin state.
+    bool stopRequested = false;
     {
         std::lock_guard<std::mutex> lock(requestMutex);
-        if (hasStateRequest) {
-            nextState = requestedState;
-            hasStateRequest = false;
+        if (hasStopRequest) {
+            hasStopRequest = false;
+            stopRequested = true;
         }
     }
+    if (stopRequested)
+        nextState = RobotState::Fin;
+    else if (isTestMode && currentState != RobotState::Fin)
+        nextState = RobotState::Test;
 
     isStateInit = false;
     if (currentState != nextState) {

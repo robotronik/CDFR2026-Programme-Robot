@@ -610,12 +610,9 @@ void RestAPI::start() {
         return jsonMessage("Successful");
     });
 
-    // Define a route for a stop request
-    CROW_ROUTE(app, "/stop").methods(crow::HTTPMethod::POST)([this](const crow::request&) {
-        // Apply the value
-        //exit_requested = true;
-        robot.requestState(RobotState::Fin);
-
+    // Stops the match: the robot moves to its Fin state.
+    CROW_ROUTE(app, "/stop_robot").methods(crow::HTTPMethod::POST)([this](const crow::request&) {
+        robot.requestStop();
         return jsonMessage("Successful");
     });
 

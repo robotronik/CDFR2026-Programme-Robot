@@ -6,19 +6,14 @@
 ActuatorsControl::ActuatorsControl(Arduino& arduino)
     : arduino(arduino) {
     for (int i = 0; i < SERVO_COUNT; i++)
-        lastServoTarget[i] = -1; // -1 = never commanded (valid targets are >= 0)
+        lastServoTarget[i] = -1;
 }
-// ------------------------------------------------------
-//                   BASIC FSM CONTROL
-// ------------------------------------------------------
-// TODO: check whether this is useless
-/* Code for basic FSM (elemental actions)*/
 
 // ------------------------------------------------------
 //                   SERVO CONTROL
 // ------------------------------------------------------
 
-// Example of servo control
+// Servo control
 bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     int s = -1;
 
@@ -43,12 +38,12 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 // ------------------------------------------------------
 
 bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
-    if (pumpIdx <= 0) return true; // pump indices are 1-based; <= 0 means "no pump"
+    if (pumpIdx <= 0) return true;
     return arduino.writeSensor(pumpIdx, state);
 }
 
 bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
-    if (electroIdx <= 0) return true; // electro indices are 1-based; <= 0 means "no electro"
+    if (electroIdx <= 0) return true;
     return arduino.writeSensor(electroIdx, state);
 }
 // ------------------------------------------------------
@@ -121,7 +116,8 @@ bool Wall::home() {
 }
 
 bool ActuatorFace::releaseStone() {
-    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) return false;
+    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) 
+        return false;
     clearStones();
     return true;
 }
@@ -152,9 +148,11 @@ bool Tower::home() {
 }
 
 bool ActuatorFace::dropStone(int index) {
-    if (!actuator.setElectroState(true, idx.electroIdx[index])) return false;
+    if (!actuator.setElectroState(true, idx.electroIdx[index])) 
+        return false;
     setStone(index, false);
-    if (!hasAnyStone()) actuator.setPumpState(false, idx.pumpIdx);
+    if (!hasAnyStone()) 
+        actuator.setPumpState(false, idx.pumpIdx);
     bool ok = true;
     for (int i = 0; i < 3; i++)
         ok = actuator.setElectroState(false, idx.electroIdx[i]) && ok;

@@ -333,7 +333,7 @@
         function sendStopRun() {
             el.stop.classList.add("sent");
             setTimeout(() => el.stop.classList.remove("sent"), 300);
-            postJSON('/stop').catch(error => console.error('Error:', error));
+            postJSON('/stop_robot').catch(error => console.error('Error:', error));
         }
         el.stop.addEventListener("pointerdown", sendStopRun);
 
