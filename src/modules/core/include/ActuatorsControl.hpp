@@ -18,9 +18,6 @@ class ActuatorsControl {
     private:
         Arduino& arduino;
         DriveControl& drive;
-        // Last command sent by moveServoAndWait(), to avoid resending it.
-        int prevServo = -1;
-        int prevTarget = -1;
 };
 
 // A controllable actuator face. Walls, towers and gates share the same
