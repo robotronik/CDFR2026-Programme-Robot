@@ -39,21 +39,14 @@ public:
     */
     VirtualAction* tempAction() override;
 
-    /* Rebuild the pool of possible actions and resume the strategy. Called by
-       ActionFSM::Reset() (which drops its non-owning currentAction pointer
-       first, so the destroyed actions are not referenced anymore). */
     void reset() override;
 
-    // Function to handle the strategy
     position_t startingPosition() override;
     position_t finishingPosition() override;
 
 private:
-    // (Re)build the possible_actions pool for the current strategy
     void buildPossibleActions();
-    // Temporary action owned by the strategy: it is kept out of the pool (cf.
-    // reset()) and never leaves it; the FSM only gets a pointer via
-    // tempAction().
+    // Wait action, owned by the strategy (not in the pool).
     std::unique_ptr<VirtualAction> waitAction;
     Robot& robot;
 };

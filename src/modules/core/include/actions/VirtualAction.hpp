@@ -25,7 +25,6 @@ protected:
     //virtual bool successManagement() = 0;
 
 public:
-    // Action name, used to key the strategy pool and for logging.
     std::string name;
 
     virtual ~VirtualAction() = default;
