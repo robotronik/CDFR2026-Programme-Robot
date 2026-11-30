@@ -59,8 +59,8 @@ Robot::Robot()
       table(*this),
       navigation(drive, table, sensor.cam, calibrationAge),
       actions(*this) {
-    wallTable[0] = &wall2;
-    wallTable[1] = &gate1;
+    actuatorFaces[0] = &wall2;
+    actuatorFaces[1] = &gate1;
 }
 
 Robot::~Robot() = default;
@@ -68,7 +68,7 @@ Robot::~Robot() = default;
 bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
-    for (ActuatorFace* face : wallTable) {
+    for (ActuatorFace* face : actuatorFaces) {
         if (!face->home()) {
             allHomed = false;
         }
