@@ -2,7 +2,6 @@
 #include "actions/ElementalAction/CalibrationAction.hpp"
 #include "Robot.hpp"
 #include "utils/logger.hpp"
-#include "navigation/pathfind.hpp"
 #include "defs/constante.h"
 #include "vision/Cam.hpp" // for OFFSET_CAM_A
 
