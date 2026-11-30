@@ -18,6 +18,9 @@ class ActuatorsControl {
     private:
         Arduino& arduino;
         DriveControl& drive;
+        // Last command sent by moveServoAndWait(), to avoid resending it.
+        int prevServo = -1;
+        int prevTarget = -1;
 };
 
 // A controllable actuator face. Walls, towers and gates share the same
@@ -31,10 +34,12 @@ class ActuatorFace {
         } actuatorsIdx_t;
 
         ActuatorFace(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : idx(idx), actuator(actuator), offset(offset) {}
+            : offset(offset), idx(idx), actuator(actuator) {}
         virtual ~ActuatorFace() = default;
 
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
+        // Position of this face relative to the robot centre.
+        position_t offset;
         void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {
             for (int i = 0; i < 3; i++)
@@ -63,10 +68,6 @@ class ActuatorFace {
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
-
-    public:
-        // Position of this face relative to the robot centre.
-        position_t offset;
 };
 
 class Wall : public ActuatorFace {

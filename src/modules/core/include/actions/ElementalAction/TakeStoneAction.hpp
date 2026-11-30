@@ -20,6 +20,8 @@ class TakeStoneAction : public VirtualAction {
         TakeStoneState state;
         unsigned long approachStartTime = 0;
 
+        // TODO: store indices into Robot::table instead of raw pointers, so a
+        // table reset() cannot leave them dangling (cf. BuildAction).
         quarry_t* quarry;
         ActuatorFace* selected_face;
         position_t target;
