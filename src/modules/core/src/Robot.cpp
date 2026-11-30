@@ -19,12 +19,30 @@
 
 namespace {
 // Actuator pin assignments, only needed to build the faces.
-const ActuatorFace::actuatorsIdx_t IDX_WALL1{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_WALL2{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_WALL3{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_WALL4{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {-1, -1, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_GATE1{.pumpIdx = PUMP_1_NUM, .electroIdx = {EV_7_NUM, -1, -1}, .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_GATE2{.pumpIdx = -1, .electroIdx = {-1, -1, -1}, .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL1{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL2{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {SERVO_CLAW_CLOSE_1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL3{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_WALL4{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {-1, -1, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_GATE1{
+    .pumpIdx = PUMP_1_NUM,
+    .electroIdx = {EV_7_NUM, -1, -1},
+    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
+const ActuatorFace::actuatorsIdx_t IDX_GATE2{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
 } // namespace
 
 Robot::Robot()
