@@ -51,7 +51,7 @@ class Robot {
         ActionFSM actions;
 
     private:
-        ActuatorFace* wallTable[2];
+        ActuatorFace* actuatorFaces[2];
 
         // Match state machine.
         RobotState currentState = RobotState::Init;
