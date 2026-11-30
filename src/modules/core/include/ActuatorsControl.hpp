@@ -3,11 +3,10 @@
 #include "defs/constante.h"
 
 class Arduino;
-class DriveControl;
 
 class ActuatorsControl {
     public:
-        ActuatorsControl(Arduino& arduino, DriveControl& drive);
+        ActuatorsControl(Arduino& arduino);
         bool setPumpState(bool state, int pumpIdx);
         bool setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
@@ -18,7 +17,6 @@ class ActuatorsControl {
 
     private:
         Arduino& arduino;
-        DriveControl& drive;
         int lastServoTarget[SERVO_COUNT];
 };
 
@@ -48,7 +46,7 @@ class ActuatorFace {
             for (int i = 0; i < 3; i++)
                 stones[i] = true;
         }
-        bool hasAnyStone() const {
+        bool hasAnyStone() {
             for (int i = 0; i < 3; i++)
                 if (stones[i]) return true;
             return false;

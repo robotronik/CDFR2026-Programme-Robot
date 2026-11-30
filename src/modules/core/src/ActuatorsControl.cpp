@@ -1,11 +1,10 @@
 #include "defs/constante.h"
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
-#include "navigation/driveControl.hpp"
 #include "utils/logger.hpp"
 
-ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
-    : arduino(arduino), drive(drive) {
+ActuatorsControl::ActuatorsControl(Arduino& arduino)
+    : arduino(arduino) {
     for (int i = 0; i < SERVO_COUNT; i++)
         lastServoTarget[i] = -1; // -1 = never commanded (valid targets are >= 0)
 }
@@ -100,7 +99,6 @@ void ActuatorsControl::enableActuators() {
         arduino.enableStepper(i);
     }
     arduino.enableServos();
-    drive.enable();
 }
 
 void ActuatorsControl::disableActuators() {
@@ -110,7 +108,6 @@ void ActuatorsControl::disableActuators() {
     }
     setPumpState(false, PUMP_1_NUM);
     arduino.disableServos();
-    drive.disable();
 }
 
 // ------------------------------------------------------

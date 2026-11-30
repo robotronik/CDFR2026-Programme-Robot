@@ -20,13 +20,13 @@ void TableState::reset() {
 }
 
 // Function to check if a point (px, py) lies inside the rectangle
-bool TableState::isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h) const {
+bool TableState::isPointInsideRectangle(float px, float py, float cx, float cy, float w, float h) {
     float left = cx - w / 2, right = cx + w / 2;
     float bottom = cy - h / 2, top = cy + h / 2;
     return (px >= left && px <= right && py >= bottom && py <= top);
 }
 
-bool TableState::isRobotInArrivalArea(position_t position) const {
+bool TableState::isRobotInArrivalArea(position_t position) {
     // Returns true if the robot is in the arrival zone
     int robotSmallRadius = 100;
     int w = 450;
@@ -36,7 +36,7 @@ bool TableState::isRobotInArrivalArea(position_t position) const {
     return isPointInsideRectangle(position.x, position.y, c_x, c_y, w + 2 * robotSmallRadius, h + 2 * robotSmallRadius);
 }
 
-int TableState::getScore(const position_t& robotPos) const {
+int TableState::getScore(const position_t& robotPos) {
     int totalScore = 0;
     // TODO, should be "completely inside" and not just "in"
     if (isRobotInArrivalArea(robotPos))
@@ -61,11 +61,11 @@ void TableState::initConstructionZones() {
     }
 }
 
-bool TableState::hasEmptyConstructionZone() const {
+bool TableState::hasEmptyConstructionZone() {
     return hasEmptyWall() || hasEmptyTower();
 }
 
-bool TableState::hasEmptyTower() const {
+bool TableState::hasEmptyTower() {
     for (towerZone_t tower : towerZone) {
         if (tower.stone_count == 0 && tower.colorTeam == robot_.colorTeam) {
             return true;
@@ -74,7 +74,7 @@ bool TableState::hasEmptyTower() const {
     return false;
 }
 
-bool TableState::hasEmptyWall() const {
+bool TableState::hasEmptyWall() {
     for (wallZone_t wall : wallZone) {
         if (wall.stone_count == 0 && wall.colorTeam == robot_.colorTeam) {
             return true;
@@ -83,7 +83,7 @@ bool TableState::hasEmptyWall() const {
     return false;
 }
 
-int TableState::countMissingTowers() const {
+int TableState::countMissingTowers() {
     int count = 4;
     for (towerZone_t tower : towerZone) {
         if (tower.bestConstruction == ConstructionType::Tower && tower.colorTeam == robot_.colorTeam) {
@@ -93,7 +93,7 @@ int TableState::countMissingTowers() const {
     return count;
 }
 
-int TableState::countMissingWalls() const {
+int TableState::countMissingWalls() {
     int count = 5;
     for (wallZone_t wall : wallZone) {
         if (wall.bestConstruction == ConstructionType::Wall && wall.colorTeam == robot_.colorTeam) {
@@ -103,7 +103,7 @@ int TableState::countMissingWalls() const {
     return count;
 }
 
-bool TableState::isGateNeeded() const {
+bool TableState::isGateNeeded() {
     for (wallZone_t wall : wallZone) {
         if (wall.bestConstruction == ConstructionType::Gate && wall.colorTeam == robot_.colorTeam) {
             return false;
