@@ -63,8 +63,7 @@ class Robot {
         std::mutex requestMutex;
         bool hasColorRequest = false;
         TeamColor requestedColor = TeamColor::None;
-        bool hasStateRequest = false;
-        RobotState requestedState = RobotState::Init;
+        bool hasStopRequest = false;
 
         // Internal helpers.
         bool homeActuators();
@@ -94,10 +93,13 @@ class Robot {
         // Current match state (read by the REST API).
         RobotState state() const { return currentState; }
 
+        // Run the test loop instead of the match state machine.
+        bool isTestMode = false;
+
         // Thread-safe request entry points (called from the API thread) and the
         // main-thread consumers that apply them.
         void requestColor(TeamColor color);
-        void requestState(RobotState state);
+        void requestStop();
 };
 
 // Serialize the robot-owned match state (team colour, mast, state, ...).

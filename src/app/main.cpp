@@ -40,7 +40,7 @@ int main() {
     });
 
 #ifdef TEST_API_ONLY
-    robot.requestState(RobotState::Test);
+    robot.isTestMode = true;
 #endif
 
     while (!exit_requested) {
