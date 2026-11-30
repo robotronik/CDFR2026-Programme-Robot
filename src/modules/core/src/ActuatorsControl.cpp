@@ -22,11 +22,7 @@ ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
 bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     int s = -1;
 
-    if (servo != prevServo || target != prevTarget) {
-        arduino.moveServoSpeed(servo, target, speed);
-        prevServo = servo;
-        prevTarget = target;
-    }
+    arduino.moveServoSpeed(servo, target, speed);
 
     if (!arduino.getServo(servo, s)) return false;
 
