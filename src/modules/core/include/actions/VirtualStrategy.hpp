@@ -11,9 +11,6 @@ class VirtualStrategy {
 protected:
     bool isActive = false;
 
-    // Key = action name (VirtualAction::name), so an action can be
-    // found/removed from the pool directly by name, O(1) on average, rather
-    // than a linear search through a vector.
     std::unordered_map<std::string, std::pair<float, std::unique_ptr<VirtualAction>>> possible_actions;
     /* To add an action to the pool, in the constructor (or buildPossibleActions): */
     /*
@@ -24,7 +21,6 @@ protected:
     */
 
 public:
-    // Strategy name, used by the REST API to select it.
     std::string name;
 
     virtual ~VirtualStrategy() = default;
@@ -41,10 +37,7 @@ public:
     void stop(){ isActive = false; }
     void resume(){ isActive = true; }
 
-    /* Re-arm the strategy (rebuild any per-match pools) and resume it. Called by
-       ActionFSM::Reset() before a match; the default only resumes.
-       WARNING for implementers: this may destroy the actions; ActionFSM::Reset()
-       drops its non-owning currentAction pointer before calling it. */
+    /* Re-arm the strategy and resume it; may rebuild (and destroy) the actions. */
     virtual void reset(){ resume(); }
 
     /* Temporary ("wait") action to run when the strategy has nothing left to
@@ -72,8 +65,6 @@ public:
         return action;
     }
 
-    // NB: returned by const reference, because an unordered_map of unique_ptr
-    // is not copyable.
     const std::unordered_map<std::string, std::pair<float, std::unique_ptr<VirtualAction>>>& available() const {
         return possible_actions;
     }

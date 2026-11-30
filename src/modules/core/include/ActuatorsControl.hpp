@@ -20,8 +20,7 @@ class ActuatorsControl {
         int lastServoTarget[SERVO_COUNT];
 };
 
-// A controllable actuator face. Walls, towers and gates share the same
-// stone/pump/electro/servo plumbing; each subclass only adds its homing.
+// A controllable actuator face. Walls, towers and gates share it
 class ActuatorFace {
     public:
         typedef struct {
@@ -35,7 +34,6 @@ class ActuatorFace {
         virtual ~ActuatorFace() = default;
 
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
-        // Position of this face relative to the robot centre.
         position_t offset;
         void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {
