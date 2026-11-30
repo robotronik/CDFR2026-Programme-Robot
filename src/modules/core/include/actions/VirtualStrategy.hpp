@@ -1,7 +1,6 @@
 #pragma once
 #include <string>
 #include <memory>
-#include <vector>
 #include <unordered_map>
 
 #include "actions/VirtualAction.hpp"

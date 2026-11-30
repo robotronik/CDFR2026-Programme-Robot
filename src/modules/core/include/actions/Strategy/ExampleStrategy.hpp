@@ -2,7 +2,6 @@
 #include "actions/VirtualStrategy.hpp"
 #include "actions/VirtualAction.hpp"
 
-#include "navigation/driveControl.hpp"
 #include "Robot.hpp"
 /*
     ExampleStrategy

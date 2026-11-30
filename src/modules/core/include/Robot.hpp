@@ -5,7 +5,6 @@
 #include "SensorControl.hpp"
 #include "TableState.hpp"
 #include "actions/MainActionFSM.hpp"
-#include "defs/constante.h"
 #include "defs/structs.hpp"
 #include "i2c/Arduino.hpp"
 #include "navigation/driveControl.hpp"

@@ -1,10 +1,8 @@
 #include "actions/Strategy/ExampleStrategy.hpp"
 #include "actions/VirtualAction.hpp"
 #include "utils/logger.hpp"
-#include "navigation/pathfind.hpp"
 #include "defs/constante.h"
 
-#include "actions/ElementalAction/WaitAction.hpp"
 //#include "actions/ElementalAction/CalibrationAction.hpp"
 #include "actions/ElementalAction/NavHomeAction.hpp"
 #include "actions/ElementalAction/TakeStoneAction.hpp"
