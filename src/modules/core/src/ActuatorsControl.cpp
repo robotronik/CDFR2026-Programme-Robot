@@ -6,7 +6,8 @@
 
 ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
     : arduino(arduino), drive(drive) {
-    // Constructor implementation
+    for (int i = 0; i < SERVO_COUNT; i++)
+        lastServoTarget[i] = -1; // -1 = never commanded (valid targets are >= 0)
 }
 // ------------------------------------------------------
 //                   BASIC FSM CONTROL
@@ -22,7 +23,16 @@ ActuatorsControl::ActuatorsControl(Arduino& arduino, DriveControl& drive)
 bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     int s = -1;
 
-    arduino.moveServoSpeed(servo, target, speed);
+    if (servo < 1 || servo > SERVO_COUNT) {
+        LOG_WARNING("Invalid servo id: ", servo);
+        return true;
+    }
+
+    int index = servo - 1;
+    if (lastServoTarget[index] != target) {
+        arduino.moveServoSpeed(servo, target, speed);
+        lastServoTarget[index] = target;
+    }
 
     if (!arduino.getServo(servo, s)) return false;
 
