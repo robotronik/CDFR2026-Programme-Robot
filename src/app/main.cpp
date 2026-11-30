@@ -7,13 +7,6 @@
 #include "utils/logger.hpp"
 #include "utils/utils.h"
 
-#ifndef __CROSS_COMPILE_ARM__
-    // Desktop build: no real lidar / I2C hardware.
-#define DISABLE_LIDAR
-#define TEST_API_ONLY
-#define EMULATE_I2C
-#endif
-
 // Signal Management
 bool exit_requested = false;
 void ctrlc(int) {
@@ -27,6 +20,13 @@ int main() {
     Robot robot;
     RestAPI api(robot);
 
+#ifndef __CROSS_COMPILE_ARM__
+    // Desktop build: no real lidar / I2C hardware.
+    robot.isTestMode = true;
+    robot.isLidarEnabled = false;
+    robot.isEmulatingI2C = true;
+#endif
+
     signal(SIGTERM, ctrlc);
     signal(SIGINT, ctrlc);
     setProgramPriority();
@@ -38,10 +38,6 @@ int main() {
     std::thread api_server_thread([&] {
         api.start();
     });
-
-#ifdef TEST_API_ONLY
-    robot.isTestMode = true;
-#endif
 
     while (!exit_requested) {
         const unsigned long loopStartTime = _millis();
