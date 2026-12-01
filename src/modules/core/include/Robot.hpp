@@ -28,8 +28,6 @@ class Robot {
         Arduino arduino;
         SensorControl sensor;
         DriveControl drive;
-
-    private:
         ActuatorsControl actuators;
 
     public:

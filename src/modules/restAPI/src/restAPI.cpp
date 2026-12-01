@@ -536,14 +536,17 @@ void RestAPI::start() {
         if (robot.state() != RobotState::Manual)
             return jsonError(400, "Cannot rotate servo when not in MANUAL mode");
 
+        if (manual_currentFunc != nullptr)
+            return jsonError(400, "Another action is currently running, cannot execute the requested action");
+
         int req_value = req_data["value"];
         int req_id = req_data["id"];
         int req_speed = req_data["speed"];
 
-        if (req_speed != 0)
-            robot.arduino.moveServoSpeed(req_id, req_value, req_speed);
-        else
-            robot.arduino.moveServo(req_id, req_value);
+        // The move is executed from the main loop, not from the API thread.
+        manual_currentFunc = [this, req_id, req_value, req_speed] {
+            return robot.actuators.moveServoAndWait(req_id, req_value, req_speed);
+        };
 
         return jsonMessage("Successful");
     });

@@ -24,7 +24,10 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 
     int index = servo - 1;
     if (lastServoTarget[index] != target) {
-        arduino.moveServoSpeed(servo, target, speed);
+        if (speed != 0)
+            arduino.moveServoSpeed(servo, target, speed);
+        else
+            arduino.moveServo(servo, target);
         lastServoTarget[index] = target;
     }
 
