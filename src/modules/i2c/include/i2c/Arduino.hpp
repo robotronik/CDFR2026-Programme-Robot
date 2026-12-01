@@ -1,12 +1,15 @@
 #pragma once
 
 #include <cstdint>
-#include <iostream>
 
 class Arduino {
    
 public:
-    Arduino();
+    Arduino() = default;
+
+    // Opens the I2C link and checks the protocol version. Returns false on
+    // failure; on desktop the Arduino is emulated (no-op success).
+    bool init();
 
     // Functions return true if successfully executed
     void enableServos();
@@ -31,7 +34,7 @@ public:
     void stopMotorDC();
 
 private:
-    int i2cFile;
+    int i2cFile = -1;
     void setServoPower(bool power);
     void RGB(int LED_ID, uint8_t mode, uint8_t r, uint8_t g, uint8_t b);
 };

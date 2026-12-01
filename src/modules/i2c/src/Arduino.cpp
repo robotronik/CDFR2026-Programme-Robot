@@ -5,25 +5,30 @@
 
 #define ARDUINO_SLAVE_ADDRESS 100
 
-Arduino::Arduino(){
+bool Arduino::init() {
     // Check if the device has the same protocol version
 #ifndef __CROSS_COMPILE_ARM__
     i2cFile = -1;
+    return true; // Emulated Arduino
 #else
     i2cFile = I2COpenSlave(ARDUINO_SLAVE_ADDRESS);
-#endif
-    if (i2cFile == -1) return; // Emulation
+    if (i2cFile == -1) {
+        LOG_ERROR("Failed to open the Arduino I2C device");
+        return false;
+    }
     uint8_t version;
     uint8_t message[] = {0};
     if (I2cSendBlockReceiveData(i2cFile, CMD_GET_VERSION, message, 1, &version, 1) != 0) {
         LOG_ERROR("Failed to read protocol version");
-        return;
+        return false;
     }
     if (version != API_VERSION) {
         LOG_ERROR("Protocol version mismatch, expected ", API_VERSION, " but got ", version);
-        return;
-    } 
+        return false;
+    }
     LOG_GREEN_INFO("Protocol version ", version, " is compatible");
+    return true;
+#endif
 }
 
 void Arduino::setServoPower(bool power) {
@@ -46,17 +51,7 @@ void Arduino::disableServos() {
 
 // [0;180]
 void Arduino::moveServo(int ServoID, int position) {
-    LOG_DEBUG("Move servo #", ServoID, " to ", position);
-    if (position < 0 || position > 270) {
-        LOG_ERROR("Servo position out of range");
-        return;
-    }
-    uint8_t message [5];
-    uint8_t *ptr = message;
-    WriteUInt8(&ptr, ServoID);
-    WriteUInt16(&ptr, position);
-    WriteUInt16(&ptr, 0); // Speed (instant)
-    I2cSendData(i2cFile, CMD_MOVE_SERVO, message, 5);
+    moveServoSpeed(ServoID, position, 0); // Speed 0 = instant
 }
 
 // Speed in degs/s

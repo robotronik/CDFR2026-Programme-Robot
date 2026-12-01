@@ -1,0 +1,142 @@
+#include <string>
+#include "actions/MainActionFSM.hpp"
+#include "Robot.hpp"
+#include "actions/Strategy/ExampleStrategy.hpp"
+#include "actions/VirtualAction.hpp"
+#include "actions/VirtualStrategy.hpp"
+#include "utils/logger.hpp"
+
+ActionFSM::ActionFSM(Robot& robot)
+    : robotControl(robot) {
+    // The FSM owns the strategies (and, through them, the actions).
+    strategies_.push_back(std::make_unique<ExampleStrategy>(robot));
+    currentStrategy_ = strategies_.front().get();
+    Reset();
+}
+
+ActionFSM::~ActionFSM() {}
+
+void ActionFSM::Reset() {
+    // Drop the non-owning pointer before the strategy rebuilds its pool:
+    // reset() may destroy the actions, including the one we point to.
+    currentAction = nullptr;
+    if (currentStrategy_ != nullptr)
+        currentStrategy_->reset();
+}
+
+/*
+    Main loop: pick the best action to run (if none is running) then run it.
+*/
+bool ActionFSM::RunFSM() {
+    // Select a new action: at startup, or while running the temporary action
+    // (the strategy is then re-polled every tick to see if it offers better).
+    // Reassigning the same action does not restart the timer: it is the same
+    // execution carrying on.
+    if (currentAction == nullptr || currentAction == currentStrategy_->tempAction()) {
+        VirtualAction* best = SetBestAction();
+        if (best != currentAction) {
+            currentAction = best;
+            actionStartTime = _millis();
+        }
+    }
+
+    if (currentAction == nullptr) {
+        // No action to run: no strategy attached, or no temporary action
+        // available either.
+        return false;
+    }
+
+    ReturnFSM ret = currentAction->run();
+
+    if (ret == ReturnFSM::Done) {
+        // Action completed: record how long it actually took.
+        // durationDB.record(currentAction->name, _millis() - actionStartTime);
+        currentAction = SetBestAction();
+        actionStartTime = _millis();
+    } else if (ret == ReturnFSM::Error) {
+        currentAction = SetBestAction();
+        actionStartTime = _millis();
+    }
+
+    return false;
+}
+
+/*
+    Wrapper to pick the best action to run.
+    Lets us add modes such as endless mode.
+*/
+VirtualAction* ActionFSM::SetBestAction() {
+    // ENDLESSMODE
+    if (isEndlessMode) {
+        if (_millis() > robotControl.table.startTime + 50000) robotControl.table.startTime = _millis();
+    }
+
+    /************************** ASK THE CURRENT STRATEGY *************************/
+    if (currentStrategy_ != nullptr) {
+        // Non-owning pointer: the action stays owned by the strategy; the FSM
+        // never frees it.
+        VirtualAction* best = currentStrategy_->bestAction();
+        if (best != nullptr) {
+            LOG_GREEN_INFO("ActionFSM: running strategy action '",
+                           best->name.c_str(), "'");
+            return best;
+        }
+        // bestAction() returned nullptr: strategy stopped (stop()) or no action
+        // available. Fall back to waiting below.
+    }
+
+    /************************** OTHERWISE, WAIT *************************/
+    if (currentStrategy_ == nullptr) return nullptr;
+    return currentStrategy_->tempAction();
+}
+
+std::string ActionFSM::strategyName() const {
+    return currentStrategy_ ? currentStrategy_->name : std::string();
+}
+
+std::vector<std::string> ActionFSM::strategyNames() const {
+    std::vector<std::string> names;
+    for (const auto& strategy : strategies_)
+        if (strategy)
+            names.push_back(strategy->name);
+    return names;
+}
+
+bool ActionFSM::hasStrategy(const std::string& name) const {
+    for (const auto& strategy : strategies_)
+        if (strategy && strategy->name == name)
+            return true;
+    return false;
+}
+
+void ActionFSM::switchStrategy(const std::string& name) {
+    if (currentStrategy_ && name == currentStrategy_->name) return;
+    for (const auto& strategy : strategies_) {
+        if (strategy && strategy->name == name) {
+            LOG_INFO("Strategy switch detected");
+            currentStrategy_ = strategy.get();
+            // Drop the running action: it belongs to the previous strategy.
+            currentAction = nullptr;
+            return;
+        }
+    }
+}
+
+void ActionFSM::requestStrategy(const std::string& name) {
+    std::lock_guard<std::mutex> lock(requestMutex);
+    requestedStrategy = name;
+    hasStrategyRequest = true;
+}
+
+void ActionFSM::updateStrategyRequests() {
+    std::string requested;
+    bool hasRequest = false;
+    {
+        std::lock_guard<std::mutex> lock(requestMutex);
+        hasRequest = hasStrategyRequest;
+        requested = requestedStrategy;
+        hasStrategyRequest = false;
+    }
+    if (hasRequest)
+        switchStrategy(requested);
+}

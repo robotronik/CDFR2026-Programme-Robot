@@ -45,14 +45,17 @@ position_t robotToCamera(const position_t& robotPose);
 // ArUco detection also feeds the game elements and the preview.
 class Cam {
 public:
-    Cam(int camNumber, const char* calibrationFilePath, const char* mapFilePath);
+    Cam() = default;
     ~Cam();
 
     Cam(const Cam&) = delete;
     Cam& operator=(const Cam&) = delete;
 
-    // Starts/stops the capture thread. A negative camNumber emulates a camera
-    // that is never started.
+    // Selects the camera and loads its calibrations. A negative camNumber
+    // emulates a camera that is never started.
+    void init(int camNumber, const char* calibrationFilePath, const char* mapFilePath);
+
+    // Starts/stops the capture thread.
     void start();
     void stop();
 

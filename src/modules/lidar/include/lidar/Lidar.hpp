@@ -9,11 +9,13 @@
 #define SIZEDATALIDAR 15000
 
 
+// TODO: don't pull the whole `sl` namespace into this public header; qualify
+// the rplidar types or move the using-directive into Lidar.cpp.
 using namespace sl;
 
 class Lidar {
 public:
-    Lidar(Arduino* arduinoPtr);
+    Lidar(Arduino& arduino);
     ~Lidar();
 
     lidarAnalize_t data[SIZEDATALIDAR];
@@ -31,7 +33,7 @@ public:
 private:
     bool isSpinning;
     ILidarDriver* drv;
-    Arduino* arduino;
+    Arduino& arduino;
 };
 
 static inline void delay(sl_word_size_t ms){

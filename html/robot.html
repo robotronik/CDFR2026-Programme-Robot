@@ -242,13 +242,13 @@
 
                 setText(el.runid, "#" + data["runid"]);
 
-                const robotStatus = data["status"];
+                const robotStatus = data["robot"]["state"];
                 setText(el.status, STATES[robotStatus] || "Undefined");
                 setState(robotStatus);
 
                 setText(el.time, (100 - (data["time"] / 1000)).toFixed(1));
 
-                toggleColor(data["team"]);
+                toggleColor(data["robot"]["colorTeam"]);
                 toggleStrat(data["strategy"]);
             } catch (error) {
                 setText(el.status, "No connection");
@@ -293,7 +293,7 @@
                 });
         }
 
-        // Build one button per strategy available on the robot (name given by getNom()).
+        // Build one button per strategy available on the robot (name given by name).
         // 2x3 grid: the homologation strategy goes in the first cell, the match
         // strategies fill the other 5; unused cells stay as empty placeholders.
         const STRAT_SLOTS = 6;
@@ -333,7 +333,7 @@
         function sendStopRun() {
             el.stop.classList.add("sent");
             setTimeout(() => el.stop.classList.remove("sent"), 300);
-            postJSON('/stop').catch(error => console.error('Error:', error));
+            postJSON('/stop_robot').catch(error => console.error('Error:', error));
         }
         el.stop.addEventListener("pointerdown", sendStopRun);
 

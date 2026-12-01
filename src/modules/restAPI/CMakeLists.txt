@@ -3,8 +3,6 @@ add_library(restAPI OBJECT)
 target_sources(restAPI
     PRIVATE
         src/restAPI.cpp
-        src/matAPI.cpp
-        src/manual_mode.cpp
 )
 
 target_include_directories(restAPI
@@ -17,8 +15,8 @@ target_link_libraries(restAPI
         defs
         i2c
         lidar
-        navigation
-        actions
+        mat
+        core
         vision
         utils
         Crow::Crow

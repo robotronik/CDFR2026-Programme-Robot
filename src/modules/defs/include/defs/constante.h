@@ -29,6 +29,8 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define SERVO_SPIN_4         5
 #define SERVO_NUM_6          6
 #define SERVO_NUM_7          7
+// Number of servos.
+#define SERVO_COUNT          7
 
 // Define the nums of the arduino for the SENSORS
 #define BUTTON_SENSOR_NUM    1

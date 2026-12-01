@@ -22,7 +22,7 @@ struct sqlite3;
 */
 class ActionDurationDB {
     public:
-        explicit ActionDurationDB(std::string databasePath);
+        ActionDurationDB(std::string databasePath);
         ~ActionDurationDB();
 
         ActionDurationDB(const ActionDurationDB&) = delete;
