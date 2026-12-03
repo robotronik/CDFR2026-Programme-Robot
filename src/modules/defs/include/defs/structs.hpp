@@ -77,5 +77,13 @@ typedef struct
 
 } quarry_t;
 
+typedef struct
+{
+    position_t pos; // position of stone
+    int nb; // nb of stones in stack
+    float trustFactor;
+
+} stone_t;//will probably change depends of what the mat give
+
 // Define serialization for lidarAnalize_t
 void to_json(json& j, const lidarAnalize_t& p);

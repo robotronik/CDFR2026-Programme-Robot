@@ -1,4 +1,5 @@
 #include "actions/ElementalAction/TakeStoneAction.hpp"
+#include "actions/ActuatorsControl.hpp"
 #include "defs/constante.h"
 #include "defs/structs.hpp"
 #include "defs/tableState.hpp"
@@ -56,10 +57,10 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 
     if (best != nullptr) {
         quarry = best;
-        target = bestTarget;
+        posprepa = bestTarget;
         position_t stone = best->pos;
         if (bestApproach == 1) stone.a -= 180;
-        diffpos = RobotPosSuctionCupOffset(RobotTakeOffset(stone, from)); //J'ai le droit
+        posprise = RobotPosSuctionCupOffset(RobotTakeOffset(stone));
         return (float)minDistance;
     }
     return -1;
@@ -67,7 +68,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 
 // TODO add the 5.5 cm offset of the stone
 
-position_t TakeStoneAction::RobotTakeOffset(const position_t stone, const position_t& from) const {
+position_t TakeStoneAction::RobotTakeOffset(const position_t stone) const {
     const int offsetStone = -150; //offset a regler
     position_t stonePos;
     double angle;
@@ -112,14 +113,12 @@ int TakeStoneAction::BestPositionToTake(const position_t& stone, position_t targ
     }
 }
 
-float TakeStoneAction::BestTake(const position_t& from) {
-    return getBestQuarry(from); // TODO also handle stealing stones, or picking stones up from outside a quarry
-}
+
 
 ReturnFSM TakeStoneAction::run() {
     switch (state) {
     case TakeStoneState::MOVE1: {
-        NavReturn res1 = navigation.goTo(target, true, false, false);
+        NavReturn res1 = navigation.goTo(posprepa, true, false, false);
         switch (res1) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
@@ -142,7 +141,7 @@ ReturnFSM TakeStoneAction::run() {
             return ReturnFSM::Done;
         }
         selected_face->wTake(); //TODO need to implement face selection
-        NavReturn res2 = navigation.goTo(diffpos, false, true, true); //TODO fast mode
+        NavReturn res2 = navigation.goTo(posprise, false, true, true); //TODO fast mode
         switch (res2) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
@@ -215,4 +214,76 @@ bool TakeStoneAction::fullBlock() {
 
 bool TakeStoneAction::movementBlock() {
     return true; //the action always blocks the movement of the opponent
+}
+
+
+
+
+
+bool TakeStoneAction::BestTake(const position_t& from) {
+    if (getBestQuarry(from) != -1){
+        return true;
+    }
+    //TODO remplacer les constants suivantes en fonction de ce que le mat dnneras comme info
+    position_t bestTarget{0, 0, 0};
+    int bestApproach = 0;
+    int bestStones = -1;
+    double minDistance = INFINITY;
+    double minCost = INFINITY;
+    position_t path[1024];
+    for (int i = 0;i < nbstoneonthefield;i++) {
+        for (bool face = 0;)
+        stone_t* stone = &tableState->stone[i];
+         double distance;
+            if (!pathfind(from, targets[j], path, distance)) {
+                continue;
+            }
+            position_t stone = candidate->pos;
+            if (j == 1) stone.a -= 180;
+            if (distance < minCost && candidate->nb >= bestStones) {
+                minCost = distance;
+                minDistance = distance;
+                best = candidate;
+                bestTarget = targets[j];
+                bestApproach = j;
+                bestStones = candidate->nb;
+            }
+    }
+    
+    
+}
+
+
+
+void TakeStoneAction::TakePos(position_t target,const bool face, position_t* posprepa, position_t* posprise) {
+    position_t TakePos[2];
+    //Offset Face
+    const position_t offsetface = selected_face->getOffset();//getOffset et selected face
+    TakePos[0].a = target.a - offsetface.a;
+    const double angle = TakePos[0].a * DEG_TO_RAD;
+    TakePos[0].x = target.x - offsetface.x * cos(angle) + offsetface.y * sin(angle);
+    TakePos[0].y = target.y - offsetface.x * sin(angle) - offsetface.y * cos(angle);
+
+    double anglebis;
+    if (face == true){
+        anglebis = TakePos[0].a * DEG_TO_RAD;
+    }
+    else {
+        anglebis = (TakePos[0].a + 180) * DEG_TO_RAD;
+    }
+    
+    
+    //Offset block
+    
+    TakePos[1].a = TakePos[0].a;
+    TakePos[1].x = TakePos[0].x - OFFSET_TARGETbis * cos(anglebis);
+    TakePos[1].y = TakePos[0].y + OFFSET_TARGETbis * sin(anglebis);
+
+    //pos 1 pour arriver enface
+
+    TakePos[0].a = TakePos[0].a;
+    TakePos[0].x = TakePos[0].x - OFFSET_TARGETbis * cos(anglebis);
+    TakePos[0].y = TakePos[0].y + OFFSET_TARGETbis * sin(anglebis);
+    *posprepa = TakePos[0];
+    *posprise = TakePos[1];
 }
