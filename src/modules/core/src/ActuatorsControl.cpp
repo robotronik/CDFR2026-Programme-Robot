@@ -199,3 +199,7 @@ bool Gate::flipBlock(int position) {
 
     return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
 }
+
+bool Gate::elevateArm(bool position) {
+    return actuator.moveServoAndWait(idx.servoIdx[2], position ? 0 : 180, 360);
+}
