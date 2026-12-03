@@ -214,11 +214,10 @@ ReturnFSM BuildAction::runGate() {
         break;
 
     case 1:
-        if (!gate->dropStone(0) || !gate->dropStone(1)) return ReturnFSM::Working;
+        if (!gate->dropStone(2)) return ReturnFSM::Working;
         returnTarget = robot.drive.position;
         retreatTarget = returnTarget;
-        retreatTarget.x -= 150 * std::cos(retreatTarget.a * DEG_TO_RAD);
-        retreatTarget.y -= 150 * std::sin(retreatTarget.a * DEG_TO_RAD);
+        retreatTarget.y -= 100 * std::sin(retreatTarget.a * DEG_TO_RAD);
         break;
 
     case 2: {
@@ -231,16 +230,19 @@ ReturnFSM BuildAction::runGate() {
         if (res != NavReturn::Done) return ReturnFSM::Working;
         break;
     }
-
     case 3:
-        if (!gate->rotate(2)) return ReturnFSM::Working;
+        if (!gate->enableElectro()) return ReturnFSM::Working;
         break;
 
     case 4:
+        if (!gate->rotate(2)) return ReturnFSM::Working;
+        break;
+
+    case 5:
         if (!gate->flipBlock(1)) return ReturnFSM::Working;
         break;
 
-    case 5: {
+    case 6: {
         NavReturn res = robot.navigation.goTo(returnTarget, false, true);
         if (res == NavReturn::Error) {
             LOG_ERROR("Build gate: navigation back to the gate failed");
@@ -251,16 +253,16 @@ ReturnFSM BuildAction::runGate() {
         break;
     }
 
-    case 6:
+    case 7:
         if (!gate->dropStone(2)) return ReturnFSM::Working;
         break;
 
-    case 7:
+    case 8:
         if (!gate->rotate(0)) return ReturnFSM::Working;
         break;
     }
 
-    if (++step < GATE_STEP_COUNT) return ReturnFSM::Working;
+    if (++step < 3) return ReturnFSM::Working; //GATE_STEP_COUNT
     completeZone();
     LOG_GREEN_INFO("Build gate: gate built");
     reset();

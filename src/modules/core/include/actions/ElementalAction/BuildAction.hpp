@@ -23,6 +23,7 @@ class BuildAction : public VirtualAction {
         bool available(float& reward) override;
         bool fullBlock() override;
         bool movementBlock() override;
+        ReturnFSM runGate();
 
     private:
         bool constructionNeeded();
@@ -33,9 +34,8 @@ class BuildAction : public VirtualAction {
         // Per-construction FSMs, run once the robot has reached the zone.
         ReturnFSM runWall();
         ReturnFSM runTower();
-        ReturnFSM runGate();
 
-        static constexpr int GATE_STEP_COUNT = 8;
+        static constexpr int GATE_STEP_COUNT = 9;
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
 
         // Outer FSM: drive to the zone, then hand over to the construction FSM.
