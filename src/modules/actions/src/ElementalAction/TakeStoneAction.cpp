@@ -226,6 +226,7 @@ bool TakeStoneAction::BestTake(const position_t& from) {
     }
     //TODO remplacer les constants suivantes en fonction de ce que le mat dnneras comme info
     position_t bestTarget{0, 0, 0};
+    stone_t* best = nullptr;
     int bestApproach = 0;
     int bestStones = -1;
     double minDistance = INFINITY;
@@ -249,12 +250,19 @@ bool TakeStoneAction::BestTake(const position_t& from) {
                 bestStones = candidate->nb;
             }
     }
-    
+     if (best != nullptr) {
+        posprepa = bestTarget;
+        position_t stone = best->pos;
+        if (bestApproach == 1) stone.a -= 180;
+        posprise = RobotPosSuctionCupOffset(RobotTakeOffset(stone));
+        return (float)minDistance;
+    }
+    return -1;
     
 }
 
 
-
+//TODO verifier sila trigo est bien
 void TakeStoneAction::TakePos(position_t target,const bool face, position_t* posprepa, position_t* posprise) {
     position_t TakePos[2];
     //Offset Face
