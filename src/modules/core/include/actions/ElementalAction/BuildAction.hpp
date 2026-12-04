@@ -35,7 +35,6 @@ class BuildAction : public VirtualAction {
         ReturnFSM runWall();
         ReturnFSM runTower();
 
-        static constexpr int GATE_STEP_COUNT = 9;
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
 
         // Outer FSM: drive to the zone, then hand over to the construction FSM.
@@ -57,6 +56,6 @@ class BuildAction : public VirtualAction {
         unsigned long releaseStartTime = 0;
         bool releaseStarted = false;
         int step = 0;
-        position_t retreatTarget{0, 0, 0};
-        position_t returnTarget{0, 0, 0};
+        unsigned long gateStepStartTime = 0;
+        position_t gateTarget{0, 0, 0};
 };

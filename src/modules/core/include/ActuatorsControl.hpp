@@ -50,10 +50,10 @@ class ActuatorFace {
             return false;
         }
 
-        bool releaseStone();
+        bool releaseStone(int index);
         bool grabStone();
-        bool enableElectro();
-        bool disableElectro();
+        bool enableElectro(int index);
+        bool disableElectro(int index);
         bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool rotate(int position);
