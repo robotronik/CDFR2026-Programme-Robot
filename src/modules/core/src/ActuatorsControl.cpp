@@ -113,28 +113,44 @@ void ActuatorsControl::disableActuators() {
 // ------------------------------------------------------
 
 bool Wall::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     return deployBackGripper(false);
 }
 
-bool ActuatorFace::releaseStone() {
-    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) 
+bool ActuatorFace::releaseStone(int index) {
+    if (!enableElectro(index) || !actuator.setPumpState(false, idx.pumpIdx))
         return false;
     clearStones();
     return true;
 }
 
 bool ActuatorFace::grabStone() {
-    return disableElectro() && actuator.setPumpState(true, idx.pumpIdx);
+    return disableElectro(-1) && actuator.setPumpState(true, idx.pumpIdx);
 }
 
-bool ActuatorFace::enableElectro() {
-    return actuator.setElectroState(true, idx.electroIdx[0]);
+bool ActuatorFace::enableElectro(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    return actuator.setElectroState(true, idx.electroIdx[index]);
 }
 
-bool ActuatorFace::disableElectro() {
-    return actuator.setElectroState(false, idx.electroIdx[0]);
+bool ActuatorFace::disableElectro(int index) {
+    if (index < -1 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    if (index >= 0)
+        return actuator.setElectroState(false, idx.electroIdx[index]);
+
+    bool success = true;
+    for (int i = 0; i < 3; i++) {
+        const bool disabled = actuator.setElectroState(false, idx.electroIdx[i]);
+        success = disabled && success;
+    }
+    return success;
 }
 
 bool ActuatorFace::deployBackGripper(bool state) {
@@ -145,26 +161,27 @@ bool ActuatorFace::deployBackGripper(bool state) {
 // ------------------------------------------------------
 
 bool Tower::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
 bool ActuatorFace::dropStone(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid stone index: ", index);
+        return false;
+    }
     if (!actuator.setElectroState(true, idx.electroIdx[index])) 
         return false;
     setStone(index, false);
     if (!hasAnyStone()) 
-        actuator.setPumpState(false, idx.pumpIdx);
-    bool ok = true;
-    for (int i = 0; i < 3; i++)
-        ok = actuator.setElectroState(false, idx.electroIdx[i]) && ok;
-    return ok;
+        return actuator.setPumpState(false, idx.pumpIdx);
+    return true;
 }
 
 bool ActuatorFace::rotate(int position) {
     constexpr int ANGLES[3] = {180, // Position 0 : Initial position
-                               90,  // Position 1 : Tower Position
+                               80,  // Position 1 : Tower Position
                                0};  // Position 2 : Gate Position
 
     if (position < 0 || position > 2) {
@@ -180,7 +197,7 @@ bool ActuatorFace::rotate(int position) {
 // ------------------------------------------------------
 
 bool Gate::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     bool a = rotate(0);
     bool b = flipBlock(0);
@@ -188,8 +205,8 @@ bool Gate::home() {
 }
 
 bool Gate::flipBlock(int position) {
-    constexpr int ANGLES[3] = {90, // Position 0 : Initial position
-                               60,  // Position 1 : Gate Position
+    constexpr int ANGLES[3] = {100, // Position 0 : Initial position
+                               50,  // Position 1 : Gate Position
                                20};  // Position 2 : Graal Position
 
     if (position < 0 || position > 2) {
