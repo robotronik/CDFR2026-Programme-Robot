@@ -1,11 +1,52 @@
 #include "navigation/driveControl.hpp"
-#include "i2c/drive_interface_init.hpp"
 #include "utils/logger.hpp"
 #include "defs/structs.hpp"
-#include <math.h>
+#include <algorithm>
+#include <cmath>
 
-#define MIN(a,b) (((a)<(b))?(a):(b))
-#define MAX(a,b) (((a)>(b))?(a):(b))
+namespace {
+
+// --- Tunable parameters (the single source of truth; sent to the board) ---
+constexpr double V_MAX = 1200.0;    // mm/s  (max cruise speed, near the wheel limit)
+constexpr double A_MAX = 300.0;     // mm/s² (acceleration & deceleration limit)
+constexpr double A_ANG_MAX = 150.0; // deg/s² (angular acceleration limit)
+
+constexpr double SLOW_SPEED_FACTOR = 0.5; // slow mode: ~half max speed (carrying objects)
+constexpr double SLOW_ACCEL_FACTOR = 0.4; // slow mode: gentler accel/decel (carrying objects)
+
+// --- Fixed geometry / safety tolerances ---
+constexpr double LOOKAHEAD = 180.0;    // mm (old look-ahead distance)
+constexpr double CAPTURE_RADIUS = 80.0; // mm (hand off to the board's 250 Hz capture)
+constexpr double POS_TOL = 5.0;        // mm (complete_stop: stay until settled)
+constexpr double THETA_TOL = 1.0;      // deg
+constexpr double PASS_POS_TOL = 20.0;  // mm (no complete_stop: report done earlier)
+constexpr double PASS_THETA_TOL = 2.0; // deg
+constexpr double STOP_VEL = 35.0;      // mm/s (complete_stop: settled linear speed)
+constexpr double STOP_ANG_VEL = 4.0;   // deg/s
+constexpr double PASS_VEL = 200.0;     // mm/s (no complete_stop: lenient)
+constexpr double PASS_ANG_VEL = 40.0;  // deg/s
+
+// Point `lookahead` mm along the polyline, starting from the robot.
+position_t lookaheadPoint(const position_t& robot, const position_t* path, int n, double lookahead) {
+    double px = robot.x;
+    double py = robot.y;
+    double remaining = lookahead;
+    for (int i = 0; i < n; i++) {
+        const double dx = path[i].x - px;
+        const double dy = path[i].y - py;
+        const double seg = std::hypot(dx, dy);
+        if (seg > 1e-9 && seg >= remaining) {
+            const double t = remaining / seg;
+            return {px + dx * t, py + dy * t, 0.0};
+        }
+        remaining -= seg;
+        px = path[i].x;
+        py = path[i].y;
+    }
+    return {px, py, 0.0};
+}
+
+} // namespace
 
 bool DriveControl::init() {
     if (!drive_interface_init()) {
@@ -26,10 +67,25 @@ bool DriveControl::init() {
 }
 DriveControl::~DriveControl() {}
 
+void DriveControl::sendVelocityTarget(bool arrive_mode, double vx, double vy, double va,
+                                      double accel, double angular_accel, const position_t& goal) {
+    target_t packet{};
+    packet.vel.x = static_cast<float>(vx);
+    packet.vel.y = static_cast<float>(vy);
+    packet.vel.a = static_cast<float>(va);
+    packet.pos.x = static_cast<float>(goal.x);
+    packet.pos.y = static_cast<float>(goal.y);
+    packet.pos.a = static_cast<float>(goal.a);
+    packet.accel = static_cast<uint16_t>(std::lround(accel));
+    packet.angular_accel = static_cast<uint16_t>(std::lround(angular_accel));
+    packet.arrive_mode = arrive_mode ? 1 : 0;
+    drive_interface::set_target(packet);
+}
+
 void DriveControl::stopMotion() {
     target = position;
-    velocity = {0,0,0};
-    drive_interface::set_target(convertPositionToPacked(position));
+    velocity = {0, 0, 0};
+    sendVelocityTarget(false, 0.0, 0.0, 0.0, A_MAX, A_ANG_MAX, position);
 }
 
 void DriveControl::reset() {
@@ -39,13 +95,12 @@ void DriveControl::reset() {
     is_enabled = false;
     is_slow_mode = false;
     drive_interface::disable();
-    drive_interface::set_target(convertPositionToPacked(target));
     drive_interface::set_coordinates(convertPositionToPacked(position));
     drive_interface::set_brake_state(false);
     drive_interface::set_max_torque(10.0);
 }
 
-// Returns true if done or point reached
+// Pure-pursuit follow of the path, true when the goal is reached.
 bool DriveControl::drive(position_t pos[], int n, bool slow_mode, bool complete_stop) {
     if (!is_enabled){
         LOG_WARNING("Not enabled");
@@ -56,75 +111,52 @@ bool DriveControl::drive(position_t pos[], int n, bool slow_mode, bool complete_
         return false;
     }
     is_slow_mode = slow_mode;
+    // Without complete_stop, report done as soon as the goal is "good enough"
+    // so the next action can start earlier (the board keeps settling meanwhile).
+    const double pos_tol = complete_stop ? POS_TOL : PASS_POS_TOL;
+    const double theta_tol = complete_stop ? THETA_TOL : PASS_THETA_TOL;
+    const double vel_tol = complete_stop ? STOP_VEL : PASS_VEL;
+    const double ang_vel_tol = complete_stop ? STOP_ANG_VEL : PASS_ANG_VEL;
 
-    // Look ahead to avoid braking at every short path segment.
-    int i = 0;
-    double distance = position_distance(position, pos[0]);
-    for (; i < n - 1 && distance < 180.0; ++i)
-        distance += position_distance(pos[i], pos[i + 1]);
-    position_t pos_target = pos[i];
+    const double v_max = V_MAX * (slow_mode ? SLOW_SPEED_FACTOR : 1.0);
+    const double a_max = A_MAX * (slow_mode ? SLOW_ACCEL_FACTOR : 1.0);
+    const double a_ang = A_ANG_MAX * (slow_mode ? SLOW_ACCEL_FACTOR : 1.0);
 
-    // Calculate position_speed with acceleration, top speed, and deceleration
-    // Angular motion
-    double angle_acceleration = (is_slow_mode ? 40.0 : 150.0); // deg/s
-    double angle_top_speed   = (is_slow_mode ? 350.0 : 600.0); // deg/s
+    const position_t goal = pos[n - 1];
 
-    double current_angular_velocity = fabs(velocity.a); // deg/s
-    double angle_speed;
-    
-    const double final_error_heading = normalize_angle(pos[n-1].a - position.a);
-    const double error_heading = normalize_angle(pos_target.a - position.a);
-    
-    angle_speed = MIN(current_angular_velocity + angle_acceleration, angle_top_speed);
-
-    const double kP_ang = 10.0;  // Gain for angular speed (deg/s per deg error) (Defined in drive)
-    pos_target.a = position.a + MIN(MAX(error_heading, -angle_speed/kP_ang), angle_speed/kP_ang);
-
-    // Linear motion
-    double position_acceleration = (is_slow_mode ? 60.0 : 300.0); // mm/s²
-    double position_top_speed    =  (is_slow_mode ? 300.0 : 2000.0); // mm/s
-    double current_linear_velocity = position_length(velocity); // mm/s
-    double position_speed; // mm/s
-
-    position_speed = MIN(current_linear_velocity + position_acceleration, position_top_speed);
-    
-    // Distance to final target
-    double distance_to_target = position_distance(position, pos[n - 1]);
-
-    position_t vec;
-    vec.x = pos_target.x - position.x;
-    vec.y = pos_target.y - position.y;
-    position_normalize(vec);
-    const double kP_lin = 4.0;   // Gain for linear speed (mm/s per mm error) (Defined in drive)
-    vec.x *= position_speed / kP_lin;
-    vec.y *= position_speed / kP_lin;
-    if (position_distance(position, pos_target) > position_length(vec) && distance_to_target > 30.0) {
-        pos_target.x = position.x + vec.x;
-        pos_target.y = position.y + vec.y;
+    // Terminal capture: the board finishes the last few cm at 250 Hz.
+    const double dist_goal = position_distance(position, goal);
+    const double heading_err = normalize_angle(goal.a - position.a);
+    if (dist_goal <= CAPTURE_RADIUS) {
+        sendVelocityTarget(true, 0.0, 0.0, 0.0, a_max, a_ang, goal);
+        target = goal;
+        const double speed = std::hypot(velocity.x, velocity.y);
+        if (dist_goal <= pos_tol && std::fabs(heading_err) <= theta_tol &&
+            speed <= vel_tol && std::fabs(velocity.a) <= ang_vel_tol)
+            return true;
+        return false;
     }
 
-    bool is_done_pos, is_done_ang;
-    if (complete_stop){
-        is_done_pos = distance_to_target < 5.0 && fabs(velocity.x) < 35.0 && fabs(velocity.y) < 35.0;
-        is_done_ang = fabs(final_error_heading) < 1.0 && fabs(velocity.a) < 4.0;
-    }else{
-        is_done_pos = distance_to_target < 20.0 && fabs(velocity.x) < 200.0 && fabs(velocity.y) < 200.0;
-        is_done_ang = fabs(final_error_heading) < 2.0 && fabs(velocity.a) < 40.0;
+    // Look-ahead point along the path, drive toward it.
+    const position_t look = lookaheadPoint(position, pos, n, LOOKAHEAD);
+    double dx = look.x - position.x;
+    double dy = look.y - position.y;
+    double len = std::hypot(dx, dy);
+    if (len < 1e-6) {
+        dx = goal.x - position.x;
+        dy = goal.y - position.y;
+        len = std::hypot(dx, dy);
+        if (len < 1e-6)
+            len = 1.0;
     }
-        
-    //LOG_DEBUG("Pos err: ", distance_to_target, "mm, Vel x: ", velocity.x, "mm/s, Vel y: ", velocity.y, "mm/s, Ang err: ", error_heading, "deg, Ang vel: ", fabs(velocity.a), "deg/s");
-    //LOG_DEBUG("Current speed : ", position_length(velocity), "mm/s, Target speed: ", position_speed, "mm/s");
-    //LOG_DEBUG("Current speed : ", fabs(velocity.a), "deg/s, Target speed: ", angle_speed, "deg/s");
-    if (is_done_pos && is_done_ang){
-        if (complete_stop){ // If came to a complete stop, set the robot's target to its actual position so it doesn't move more
-            drive_interface::set_target(convertPositionToPacked(position));
-            target = position; //Update Target
-            //LOG_DEBUG("set the pos to x: ", position.x, " y: ", position.y, " a: ", position.a);
-        }
-        return true;
-    }
-    drive_interface::set_target(convertPositionToPacked(pos_target));
-    target = pos_target; //Update Target
+    dx /= len;
+    dy /= len;
+
+    // Cruise, braking for the goal so the hand-off is already slowed down.
+    const double speed = std::min(v_max, std::sqrt(2.0 * a_max * dist_goal));
+
+    target = goal;
+    sendVelocityTarget(false, speed * dx, speed * dy, 0.0, a_max, a_ang, goal);
 
     return false; // Not done
 }
@@ -142,7 +174,7 @@ void DriveControl::setCoordinates(position_t pos) {
     velocity = {0.0, 0.0, 0.0};
     acceleration = {0.0, 0.0, 0.0};
     drive_interface::set_coordinates(convertPositionToPacked(pos));
-    drive_interface::set_target(convertPositionToPacked(pos));
+    sendVelocityTarget(false, 0.0, 0.0, 0.0, A_MAX, A_ANG_MAX, pos);
 }
 
 void DriveControl::enable(){

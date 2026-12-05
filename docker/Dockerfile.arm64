@@ -67,12 +67,10 @@ RUN --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     && for d in libopencv-*-dev_*_arm64.deb; do dpkg-deb --fsys-tarfile "$d" | tar -x -C / --wildcards './usr/include/*' './usr/lib/*/*.so'; done \
     && test -L /usr/lib/*/libopencv_core.so
 
-# External robot repositories: drive/protocol headers used at compile time.
+# External robot repository: protocol headers used at compile time.
 # Baked into the image so the build is self-contained.
-ARG DRIVE_CONTROL_REF=main
 ARG ACTIONNEUR_REF=master
 # BuildKit resolves the branch head on each build, so a new commit invalidates the layer; .git is not kept.
-ADD https://github.com/robotronik/CDFR2026-Program-DriveControl.git#${DRIVE_CONTROL_REF} /opt/cdfr/CDFR2026-Program-DriveControl
 ADD https://github.com/robotronik/cdfr2024-programme-Actionneur.git#${ACTIONNEUR_REF} /opt/cdfr/cdfr2024-programme-Actionneur
 
 # Debian has no non-root user, so create `ubuntu` (uid/gid 1000) like the old

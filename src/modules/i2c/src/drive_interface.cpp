@@ -1,5 +1,4 @@
 #include "drive_interface.h"
-#include "i2c/drive_interface_init.hpp"
 #include "i2c/i2c.hpp"
 #include "utils/logger.hpp"
 #include <unistd.h>				//Needed for I2C port
@@ -60,9 +59,9 @@ packed_position_t drive_interface::get_target()
     I2cReceiveData(i2cFile, CMD_GET_TARGET, (uint8_t*)&target, sizeof(target));
     return target;
 }
-void drive_interface::set_target(packed_position_t pos)
+void drive_interface::set_target(target_t drive_target)
 {
-    I2cSendData(i2cFile, CMD_SET_TARGET, (uint8_t*)&pos, sizeof(pos));
+    I2cSendData(i2cFile, CMD_SET_TARGET, (uint8_t*)&drive_target, sizeof(drive_target));
 }
 void drive_interface::disable()
 {
