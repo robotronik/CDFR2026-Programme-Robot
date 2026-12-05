@@ -37,6 +37,9 @@ class DriveControl : private drive_interface {
 
         void logStatus();
 
+        // True while the wheels are slipping (e.g. pushing against a wall).
+        bool getSlip();
+
         void stopMotion();
 
         void setLinearScalar(float scalar);

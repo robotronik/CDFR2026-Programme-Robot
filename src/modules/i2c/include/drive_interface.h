@@ -68,6 +68,7 @@ typedef struct {
 #define CMD_SET_BRAKE_STATE 0x51
 #define CMD_SET_MAX_TORQUE 0x52
 #define CMD_GET_STATUS 0x61
+#define CMD_GET_SLIP 0x62
 #define CMD_GET_LINEAR_SCALAR 0x71
 #define CMD_SET_LINEAR_SCALAR 0x72
 #define CMD_GET_ANGULAR_SCALAR 0x73
@@ -116,6 +117,9 @@ public:
     position_t get_offset();
     
     status_t get_status();
+
+    // True while the wheels are slipping (e.g. pushing against a wall).
+    bool get_slip();
 };
 
 // Opens the drive controller I2C link. Returns false on failure; on desktop the

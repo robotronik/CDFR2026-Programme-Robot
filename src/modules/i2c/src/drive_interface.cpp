@@ -95,6 +95,13 @@ void drive_interface::set_max_torque(double current)
 {
     I2cSendData(i2cFile, CMD_SET_MAX_TORQUE, (uint8_t*)&current, sizeof(current));
 }
+bool drive_interface::get_slip()
+{
+    uint8_t slip = 0;
+    I2cReceiveData(i2cFile, CMD_GET_SLIP, (uint8_t*)&slip, sizeof(slip));
+    return slip != 0;
+}
+
 status_t drive_interface::get_status()
 {
     status_t status;

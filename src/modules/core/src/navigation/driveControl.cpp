@@ -225,6 +225,10 @@ position_t DriveControl::getOffset(){
     return drive_interface::get_offset();
 }
 
+bool DriveControl::getSlip(){
+    return drive_interface::get_slip();
+}
+
 void DriveControl::logStatus(){
     status_t status = drive_interface::get_status();
     if (status.is_error1)
