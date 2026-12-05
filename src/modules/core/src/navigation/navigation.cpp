@@ -26,6 +26,12 @@ NavReturn Navigation::driveStep() {
     }
     bool done = robot.drive.drive(currentPath, currentPathLength, current_slow_mode, current_complete_stop);
     if (done) return NavReturn::Done;
+    if (robot.drive.getSlip()) {
+        // The wheels turn but the robot is not moving: blocked by an obstacle.
+        LOG_WARNING("Slip detected, the robot is blocked");
+        robot.drive.stopMotion();
+        return NavReturn::Error;
+    }
     opponentDetection(); // Check if its safe
     return NavReturn::InProcess;
 }
