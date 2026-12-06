@@ -162,10 +162,14 @@ the planner treats it as an obstacle.
 In `./build.sh run` the table is planned with an incremental cadence so the
 display shows continuous motion:
 
-- a **full** multi-goal calculation at the start, then every 5 s
-  (and immediately whenever the robot reaches its target); a failed plan is
-  retried for up to 2 s, then the world is re-rolled. The robot starts on the
-  yellow (-y) side. The candidates are, for every **free gripper face** and
+- a **full** multi-goal calculation at the start, then every 500 ms (and
+  immediately whenever the robot reaches its target), so the ranking follows
+  the opponent and any newly freed gripper. A periodic re-rank keeps the target
+  in hand unless another quarry/gripper/side is at least 100 mm cheaper
+  (`pathfindGoalCost`), so near-equal candidates do not make it flip-flop. A
+  failed plan is retried for up to 2 s, then the world is re-rolled; a scenario
+  also ends as soon as every gripper is loaded. Each scenario rolls a fresh
+  world (seeded from the clock), and the robot starts on the yellow (-y) side. The candidates are, for every **free gripper face** and
   **both approach sides** of a stone, the pose that takes each quarry stone
   still on the table, so it chooses the best quarry *and* gripper together,
   like the actions do (a loose stone lying on the table is just an obstacle,
