@@ -844,7 +844,18 @@ void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
 
 bool pathfindGripperAvailable(int face) {
     if (face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
-    return !gGripperActive[face];
+    if (gGripperActive[face]) return false;
+    // The back grippers sit behind the front ones: a back face can only be used
+    // when the matching front face is in use. Faces are indexed wall1-4, gate1-2
+    // with y left-positive, so 0/1 are the front right/left and 2/3 the back
+    // right/left.
+    constexpr int kFrontRight = 0;
+    constexpr int kFrontLeft = 1;
+    constexpr int kBackRight = 2;
+    constexpr int kBackLeft = 3;
+    if (face == kBackRight && !gGripperActive[kFrontRight]) return false;
+    if (face == kBackLeft && !gGripperActive[kFrontLeft]) return false;
+    return true;
 }
 
 bool pathfindTakePose(int face, position_t stone, position_t& out) {
