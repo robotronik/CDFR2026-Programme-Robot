@@ -570,7 +570,8 @@ bool pickupStone(TableState& table) {
     const double residual =
         std::hypot(at.x - planCache.chosenGoal.x, at.y - planCache.chosenGoal.y);
     LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face, " at (", int(at.x),
-             ",", int(at.y), ",", int(at.a), ") off by ", residual, " mm | grippers=",
+             ",", int(at.y), ",", int(at.a), ") off by ", residual, " mm, ",
+             int(std::hypot(at.x - stone.pos.x, at.y - stone.pos.y)), " mm from the stone | grippers=",
              int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]),
              int(simGrippers[4]), int(simGrippers[5]));
     return true;
