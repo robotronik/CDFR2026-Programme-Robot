@@ -13,12 +13,13 @@ the hull rotated to the goal heading.
 1. **Configuration obstacles.** For each obstacle `O`,
    `C_obs = O (+) (-robot(goal.a))` is the set of robot positions that collide
    with it. `C_obs` depends on heading; planning at the goal heading is what the
-   controller steers towards. The hull is expanded by `ROBOT_CLEARANCE` (30 mm)
-   with `offset_polygon`, which moves every edge out by exactly the margin while
-   keeping the vertex count — so the corridor is uniform and the config-space /
-   visibility-graph size (and planning time) is unchanged. (A radial vertex
-   push, `inflate_polygon`, only reaches ~half the margin at edge midpoints; a
-   Minkowski `grow_polygon` adds vertices and slows the search.)
+   controller steers towards. The hull is expanded with `offset_polygon`
+   (`ROBOT_CLEARANCE` = required gap + 5 mm), which moves every edge out by
+   exactly the margin while keeping the vertex count — so the corridor is
+   uniform and the config-space / visibility-graph size (and planning time) is
+   unchanged. (A radial vertex push, `inflate_polygon`, only reaches ~half the
+   margin at edge midpoints; a Minkowski `grow_polygon` adds vertices and slows
+   the search.)
 2. **Search.** A* over the visibility graph of the union of those polygons: an
    edge exists when the segment stays outside every `C_obs`.
 
@@ -34,9 +35,13 @@ Then heading is assigned afterwards, so the plan is drivable and smooth:
    rewards clearance. Transitions are capped at a turn rate (`deg/mm`), capped
    tighter when a stone is carried. The **last sample is pinned to `goal.a`**, so
    the robot arrives already facing the target — no arrive-then-spin. Feasibility
-   needs the exact footprint to keep a hard floor (`kMinClearance`, 20 mm) from
-   every collider, so it never picks a heading that hugs a stone; it also pulls
-   toward a comfortable 35 mm. If any sample has no feasible heading, the
+   needs the exact footprint to keep the required gap (`REQUIRED_CLEARANCE`,
+   50 mm) from every collider at every sample, so it never picks a heading that
+   hugs a stone; it also pulls toward a little more room. The final path is
+   re-checked at five points per segment and any segment under 50 mm is
+   widened and re-planned; a path that still cannot reach 50 mm is refused
+   (returns no path) rather than hugging an object. If any sample has no
+   feasible heading, the
    geometry is impossible and the planner falls back (widen clearance / disc).
 4. **Re-tweak if it grazes between samples.** The footprint is re-checked at the
    segment midpoints; a remaining graze widens the clearance and re-plans. When a

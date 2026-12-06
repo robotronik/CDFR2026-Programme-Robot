@@ -27,9 +27,13 @@ constexpr double BLOCK_WIDTH = 110.0;
 constexpr double CORNER_SIZE_X = 300.0;
 constexpr double CORNER_SIZE_Y = 200.0;
 
-// Safety margin kept between the robot footprint and every collider (stones,
-// walls, opponent). 20 mm ~= 2 cm so planned paths never hug an obstacle.
-constexpr double ROBOT_CLEARANCE = 30.0;
+// Hard minimum gap the real robot footprint must keep from every collider
+// (stones, walls, opponent). 50 mm covers sensor uncertainty on the robot and
+// object positions. Paths that cannot achieve it are refused.
+constexpr double REQUIRED_CLEARANCE = 50.0;
+// The search footprint is offset a little beyond the requirement so the goal
+// heading is comfortably feasible; the heading DP then enforces the exact gap.
+constexpr double ROBOT_CLEARANCE = REQUIRED_CLEARANCE + 5.0;
 
 constexpr double PI = 3.14159265358979323846;
 
@@ -145,7 +149,7 @@ double worst_clearance(const Polygon& footprint, const Vec* pts, const double* h
                        int count, const std::vector<Polygon>& raw) {
     double worst = planner::kInf;
     for (int i = 1; i < count; ++i) {
-        for (double t : {0.0, 0.5, 1.0}) {
+        for (double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
             const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
             const double h = lerp_angle(headings[i - 1], headings[i], t);
             Polygon hull = planner::rotate_polygon(footprint, h);
@@ -205,8 +209,7 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
     // Hard floor the footprint must keep from any collider at every sample, so
     // a heading choice can never make the body hug a stone. Soft target above
     // it (kSafeClearance) still pulls toward more room.
-    constexpr double kMinClearance = 20.0;
-    constexpr double kSafeClearance = 35.0;
+    constexpr double kSafeClearance = REQUIRED_CLEARANCE + 15.0;
     const double rate = carrying ? 0.3 : 0.5; // deg per mm
 
     double total = 0.0;
@@ -252,7 +255,7 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
             double mn = planner::kInf;
             for (const Polygon& ob : raw) mn = std::min(mn, planner::sat_gap(hull, ob));
             clr[i][k] = mn;
-            feas[i][k] = mn >= kMinClearance;
+            feas[i][k] = mn >= REQUIRED_CLEARANCE - 1e-6;
             if (feas[i][k]) ++good;
         }
         tight[i] = 1.0 - double(good) / double(K);
@@ -524,11 +527,17 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
             out.headings = hd;
             out.have = true;
         }
-        if (gap >= 0.0) {
+        if (gap >= REQUIRED_CLEARANCE - 1e-6) {
             break;
         }
-        // Still grazes between samples; widen the corridor and retry.
-        if (!useDisc) extra = std::min(extra + (-gap) + 5.0, 150.0);
+        // Below the required clearance somewhere along the segment; widen the
+        // corridor and retry so the real robot keeps the full gap.
+        if (!useDisc) extra = std::min(extra + (REQUIRED_CLEARANCE - gap) + 5.0, 200.0);
+    }
+
+    // Refuse a path that still comes closer than the required gap anywhere.
+    if (out.have && out.gap < REQUIRED_CLEARANCE - 1e-6) {
+        out.have = false;
     }
 
     // Keep the displayed inflation tied to the tight goal-heading footprint,

@@ -540,8 +540,8 @@ int buildGoals(position_t goals[], int maxGoals) {
     auto approach_point = [](position_t target) {
         const double len = std::sqrt(target.x * target.x + target.y * target.y);
         if (len > 1e-6) {
-            target.x -= target.x / len * 350.0;
-            target.y -= target.y / len * 350.0;
+            target.x -= target.x / len * 650.0;
+            target.y -= target.y / len * 650.0;
         }
         target.a = randomRange(-180.0, 180.0);
         return target;
