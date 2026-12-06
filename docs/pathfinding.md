@@ -1,63 +1,79 @@
 # Pathfinding
 
 The planner works in continuous space, not on a grid. The robot is a convex
-polygon (a 400 mm equilateral triangle), stones are rotated rectangles and the
-opponent is a 400 x 400 mm octagon, so the robot is never approximated by a
-circle.
+polygon (a 400 mm equilateral triangle with a **flat side facing forward**, one
+vertex pointing back), stones are rotated rectangles and the opponent is a
+400 x 400 mm octagon, so the robot is never approximated by a circle.
 
 ## How it works
 
-1. **Configuration obstacles.** For each obstacle `O`, `C_obs = O (+) (-robot)`
-   is the set of robot positions that collide with it.
+The core planner (`plan_path`) is unchanged and fast: it plans the geometry with
+the hull rotated to the goal heading.
 
-   `C_obs` depends on heading, which is deliberate: the hull is rotated to
-   `goal.a` before every plan, so the inflation follows the real silhouette.
-   Planning at `goal.a` rather than the live heading matters, because the
-   controller turns towards `goal.a` while it drives; planning from the live
-   heading makes the path depend on the angle being changed, and the robot
-   oscillates.
+1. **Configuration obstacles.** For each obstacle `O`,
+   `C_obs = O (+) (-robot(goal.a))` is the set of robot positions that collide
+   with it. `C_obs` depends on heading; planning at the goal heading is what the
+   controller steers towards. The hull is grown by a clearance margin.
+2. **Search.** A* over the visibility graph of the union of those polygons: an
+   edge exists when the segment stays outside every `C_obs`.
 
-   The hull is grown by 5 mm so the controller has room to correct against a
-   hairline contact. `inflate_polygon` keeps the triangle at 3 vertices;
-   `grow_polygon` would arc-sample it to ~33 and round off the tight corners.
+Then heading is assigned afterwards, so the plan is drivable and smooth:
 
-   A start inside a `C_obs` is moved out to the nearest free, drivable point.
-   The goal is never moved: a goal inside a `C_obs` cannot be reached, so the
-   plan fails, `pathfind()` returns 0 and logs why.
+3. **Assign headings with a clearance-aware DP.** The path is resampled every
+   ~60 mm and a dynamic program chooses a heading per sample over a set of
+   candidates (15 deg apart) plus the exact start/goal headings. Its cost
+   minimises **total spin** (`alpha * |dtheta|`) so the robot keeps a steady
+   heading and stones stay in the grippers, charges rotation **extra where the
+   feasible heading set is narrow** (tight passages) so it prefers to turn where
+   there is room and strafe through the gap at a fixed heading, and mildly
+   rewards clearance. Transitions are capped at a turn rate (`deg/mm`), capped
+   tighter when a stone is carried. The **last sample is pinned to `goal.a`**, so
+   the robot arrives already facing the target — no arrive-then-spin. Feasibility
+   is the exact footprint clearance, so it only picks headings that actually fit;
+   if any sample has no feasible heading, the geometry is impossible and the
+   planner falls back (widen clearance / disc).
+4. **Re-tweak if it grazes between samples.** The footprint is re-checked at the
+   segment midpoints; a remaining graze widens the clearance and re-plans. When a
+   stone is carried the footprint is large and many tight tables are genuinely
+   unreachable — that is reported as "no path", not a graze.
 
-2. **Routing nodes.** Paths only bend at corners of the union of those polygons,
-   so the nodes are the union boundary corners plus start and goal.
-
-3. **Search.** A* over the visibility graph: an edge exists when the segment
-   between two nodes stays outside every `C_obs`.
+Turning is never instant: `path[i].a` changes by a bounded amount per unit
+distance, which is what stopped the robot spinning 180° over 20 cm, and the DP
+keeps the total spin down to roughly the net rotation that is actually needed.
 
 The table border is four walls inflated by the robot, and the four corners carry
 protected zones (300 mm along x, 200 mm along y) the robot may never touch.
 
-## Known limitation
+## Output
 
-The inflation uses the hull at one heading, `goal.a`, and assumes that describes
-the robot for the whole move. The robot can strafe, so a segment is only safe if
-the hull clears obstacles at every travel direction, which is not checked.
-Making orientation part of the search state (`x, y, theta`) would fix this at
-roughly 8x the nodes.
+`pathfind()` returns a list of `position_t`, one per waypoint, with `x`, `y` and
+the **heading target** `a` for that point. `DriveControl::drive` already steers
+to each point's `a`, so no controller change is needed. The last point carries
+the requested goal heading.
+
+A start inside a `C_obs` at its heading is moved out to the nearest free point.
+A goal inside a `C_obs` cannot be reached: `pathfind()` returns 0 and logs why.
+
+## Carried stones
+
+The robot can hold up to six stones, one per gripper face (wall 1-4, gate 1-2),
+each a 320 x 110 mm block placed at a fixed offset in the robot frame (copied
+from `rework_pathfinding`). `pathfindSetGrippers(bool[6])` marks which faces
+carry a stone; the planning footprint becomes the convex hull of the chassis
+plus those stone blocks, so paths account for the real silhouette. Test mode
+randomly fills up to two grippers so the footprint (and path) varies.
+
+The six face offsets and stone size are constants in `pathfind.cpp`. With stones
+attached the footprint is much larger, so many random test tables are genuinely
+unreachable — that is the geometry, not a planner bug.
 
 ## Code layout
 
 | File | Contents |
 |---|---|
 | `navigation/geom.hpp/.cpp` | Vectors, convex polygons, distances |
-| `navigation/convexPathfind.hpp/.cpp` | `C_obs`, nodes, A* |
-| `navigation/pathfind.hpp/.cpp` | API used by the rest of the robot |
-
-```cpp
-pathfindSetup(tableStatus);                         // start-up: remembers the table
-pathfindUpdateOpponent(&lidar, tableStatus);        // every loop, cheap
-int n = pathfind(start, goal, path, length_mm);     // 0 means no path
-```
-
-`pathfind()` rebuilds the stones and wall areas on every call, so a picked-up
-stone simply stops being an obstacle on the next plan.
+| `navigation/convexPathfind.hpp/.cpp` | Geometry planner (`plan_path`) |
+| `navigation/pathfind.hpp/.cpp` | API, clearance-aware heading DP and fit re-tweak |
 
 ## Web display
 
@@ -66,29 +82,36 @@ stone simply stops being an obstacle on the next plan.
 ```json
 {
   "obstacles": [{ "kind": "stone", "corners": [{"x": -160, "y": 145}] }],
-  "robot": [{"x": 230.9, "y": 0}, {"x": -115.5, "y": 200}, {"x": -115.5, "y": -200}],
+  "robot": [{"x": 115.5, "y": 200}, {"x": 115.5, "y": -200}, {"x": -230.9, "y": 0}],
+  "stones": [{"x": 118, "y": 118}, {"x": 228, "y": 118}, {"x": 228, "y": -118}, {"x": 118, "y": -118}],
+  "grippers": [{ "x": 118.4, "y": -165, "a": 0, "active": true }],
   "inflated": [{ "border": true, "opponent": false, "corners": [] }],
-  "path": [{"x": 0, "y": 1200}],
+  "path": [{ "x": 0, "y": 1200, "a": 12.0 }],
   "found": true,
   "length_mm": 2790.0
 }
 ```
 
-- `robot` is unrotated; the frontend translates it to the current position and
-  applies the heading.
-- `inflated` is what the planner actually avoids. Border walls come first with
-  `"border": true`; the opponent carries `"opponent": true`.
+- `robot` is unrotated; the frontend places it at a point and applies that
+  point's `a`. Its front is the flat side at +x.
+- `path` carries a heading `a` per point, so the display draws the footprint at
+  every pose and an arrow marking which way is forward.
+- `inflated` is what the planner avoids at the goal heading.
+
+
+The table state also carries the **quarries** (fixed game positions from
+`QUARRY_POSITION`). Each entry has `x, y, a, nb, taken` (`taken` = `nb == 0`),
+so the UI/consumers know which quarries still hold a stone. Test mode randomises
+that state each table; the display draws a green ring when a stone is present and
+a grey ring once it has been taken.
+
+A `table.looseStones` array holds stones lying loose on the table (not in a
+quarry), as 110 mm cubes; test mode drops one at a random spot each table and
+the planner treats it as an obstacle.
 
 ## Testing locally
 
-A desktop build starts in test mode (`TEST_API_ONLY` is defined when not
-cross-compiling):
-
 ```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
-./build/programCDFR
+./build.sh run     # test mode: re-randomises the table and plans every 500 ms
+./build.sh test    # planner invariants + heading distribution
 ```
-
-Every 500 ms the table is re-randomized and a new path is planned. The random
-layout goes through the table state, because `pathfind()` rebuilds from it.

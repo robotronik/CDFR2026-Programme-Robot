@@ -1,6 +1,9 @@
 #include "navigation/pathfind.hpp"
 
+#include <array>
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 #include "defs/tableState.hpp"
 #include "lidar/Lidar.hpp"
@@ -27,17 +30,268 @@ constexpr double CORNER_SIZE_Y = 200.0;
 // Keeps the path off a hairline contact so the controller has room to correct.
 constexpr double ROBOT_CLEARANCE = 5.0;
 
-// The robot hull: a 400 mm equilateral triangle, one vertex forward (+x).
-// TODO read the real dimensions from a single source of truth.
-Polygon buildRobotPolygon() {
-    constexpr double kSide = 400.0;
-    constexpr double kR = kSide / 1.7320508075688772; // circumradius, s / sqrt(3)
+constexpr double PI = 3.14159265358979323846;
+
+// Chassis: 400 mm equilateral triangle, flat front side facing +x, apex at the
+// back. Copied from rework_pathfinding (RobotShape.hpp).
+constexpr double CHASSIS_BASE_HALF_MM = 200.0;
+constexpr double CHASSIS_FRONT_MM = 115.0;
+constexpr double CHASSIS_APEX_MM = 231.0;
+
+// A held stone is 320 mm wide along the face and 110 mm deep, its inner edge
+// FACE_CLEARANCE_MM from the robot centre along the face normal.
+constexpr double STONE_WIDTH_MM = 320.0;
+constexpr double STONE_DEPTH_MM = 110.0;
+constexpr double FACE_CLEARANCE_MM = 55.0;
+
+// The six gripper faces, offsets in the robot frame (x forward, y left, mm, deg).
+// Copied from rework_pathfinding (Robot.cpp).
+struct GripperPose {
+        double x;
+        double y;
+        double a;
+};
+constexpr GripperPose kGrippers[PATHFIND_GRIPPER_COUNT] = {
+    {118.35680518387329, -165.0, 0.0},      // wall1
+    {118.35680518387329, 165.0, 0.0},       // wall2
+    {-236.71361036774658, -165.0, 180.0},   // wall3
+    {-236.71361036774658, 165.0, 180.0},    // wall4
+    {-20.207259421636934, 125.0, 120.0},    // gate1
+    {-20.207259421636934, -125.0, -120.0},  // gate2
+};
+
+// Which grippers currently hold a stone (set by pathfindSetGrippers).
+bool gGripperActive[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
+
+Polygon buildChassisPolygon() {
     const Vec hull[] = {
-        {kR, 0.0},
-        {-kR / 2.0, kSide / 2.0},
-        {-kR / 2.0, -kSide / 2.0},
+        {CHASSIS_FRONT_MM, CHASSIS_BASE_HALF_MM},
+        {CHASSIS_FRONT_MM, -CHASSIS_BASE_HALF_MM},
+        {-CHASSIS_APEX_MM, 0.0},
     };
     return Polygon::from_points(hull, 3);
+}
+
+// A stone rectangle in the robot frame for gripper `i`.
+Polygon buildStonePolygon(int i) {
+    const GripperPose& g = kGrippers[i];
+    const double ar = g.a * PI / 180.0;
+    const Vec normal{std::cos(ar), std::sin(ar)};
+    const Vec tangent{-normal.y, normal.x};
+    const Vec center{g.x + FACE_CLEARANCE_MM * normal.x, g.y + FACE_CLEARANCE_MM * normal.y};
+    const Vec hw = tangent * (STONE_WIDTH_MM / 2.0);
+    const Vec hd = normal * (STONE_DEPTH_MM / 2.0);
+    const Vec v[4] = {center - hw - hd, center + hw - hd, center + hw + hd, center - hw + hd};
+    return Polygon::from_points(v, 4);
+}
+
+// The whole footprint: chassis plus any held stones, as one convex hull.
+Polygon buildFootprintPolygon() {
+    std::vector<Vec> pts;
+    const Polygon chassis = buildChassisPolygon();
+    for (int i = 0; i < chassis.n; ++i) pts.push_back(chassis.pts[i]);
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) {
+        if (!gGripperActive[i]) continue;
+        const Polygon stone = buildStonePolygon(i);
+        for (int k = 0; k < stone.n; ++k) pts.push_back(stone.pts[k]);
+    }
+    return Polygon::from_points(pts.data(), int(pts.size()));
+}
+
+// Circumscribed disc around the footprint. Planning the geometry with this
+// footprint fits at any heading, so it is the guaranteed-fit fallback for the
+// heading spread.
+Polygon buildDiscHull(const Polygon& footprint) {
+    constexpr int kSides = 16;
+    double r = 0.0;
+    for (int i = 0; i < footprint.n; ++i) r = std::max(r, footprint.pts[i].norm());
+    r = r / std::cos(PI / kSides);
+    Vec pts[kSides];
+    for (int i = 0; i < kSides; ++i) {
+        const double a = 2.0 * PI * i / kSides;
+        pts[i] = {r * std::cos(a), r * std::sin(a)};
+    }
+    return Polygon::from_points(pts, kSides);
+}
+
+// Raw (uninflated) obstacles for the fit check: stones, wall zones, opponent,
+// plus the four table border walls.
+void collectRawObstacles(const PlanInput& in, std::vector<Polygon>& out) {
+    out.clear();
+    if (in.use_border) {
+        constexpr double kWall = 50.0;
+        const double hx = in.table_half_x;
+        const double hy = in.table_half_y;
+        out.push_back(Polygon::rectangle(0.0, -hy, 2.0 * hx + 2.0 * kWall, kWall));
+        out.push_back(Polygon::rectangle(0.0, hy, 2.0 * hx + 2.0 * kWall, kWall));
+        out.push_back(Polygon::rectangle(-hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
+        out.push_back(Polygon::rectangle(hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
+    }
+    for (int i = 0; i < in.obstacle_count; ++i) out.push_back(in.obstacles[i].poly);
+}
+
+double lerp_angle(double a, double b, double t) {
+    double d = b - a;
+    while (d > 180.0) d -= 360.0;
+    while (d < -180.0) d += 360.0;
+    return a + d * t;
+}
+
+// Worst signed clearance of the footprint along the plan, sampling each segment
+// at a few headings: > 0 clear, < 0 overlaps. The first pose (the robot's
+// current position) is skipped — the robot is already there.
+double worst_clearance(const Polygon& footprint, const Vec* pts, const double* headings,
+                       int count, const std::vector<Polygon>& raw) {
+    double worst = planner::kInf;
+    for (int i = 1; i < count; ++i) {
+        for (double t : {0.0, 0.5, 1.0}) {
+            const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
+            const double h = lerp_angle(headings[i - 1], headings[i], t);
+            Polygon hull = planner::rotate_polygon(footprint, h);
+            for (int k = 0; k < hull.n; ++k) hull.pts[k] = hull.pts[k] + p;
+            hull.finalize();
+            for (const Polygon& ob : raw) {
+                const double g = planner::sat_gap(hull, ob);
+                if (g < worst) worst = g;
+            }
+        }
+    }
+    return worst;
+}
+
+double wrap180(double d) {
+    while (d > 180.0) d -= 360.0;
+    while (d < -180.0) d += 360.0;
+    return d;
+}
+
+// Point at arc length `s` along the polyline.
+Vec point_at(const std::vector<Vec>& poly, double s) {
+    for (size_t i = 1; i < poly.size(); ++i) {
+        const double seg = dist(poly[i - 1], poly[i]);
+        if (s <= seg) {
+            const double t = seg < 1e-9 ? 0.0 : s / seg;
+            return poly[i - 1] + (poly[i] - poly[i - 1]) * t;
+        }
+        s -= seg;
+    }
+    return poly.back();
+}
+
+// Assign headings along a fixed geometry with a DP over (arc-length sample,
+// heading). The objective is to minimise total spin (so stones stay in the
+// grippers) while keeping every sampled footprint clear. Rotating is charged
+// extra where the heading set is narrow (tight passages), so the robot turns
+// where there is room and strafes through the gap at a fixed heading. The turn
+// rate is capped (deg per mm), and capped tighter when carrying stones.
+bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
+                   const std::vector<Polygon>& raw, double start_heading,
+                   double goal_heading, bool carrying, std::vector<Vec>& out_pts,
+                   std::vector<double>& out_headings) {
+    if (poly.size() < 2) return false;
+
+    constexpr double kStepDeg = 15.0;   // heading candidates
+    constexpr double kSampleMm = 60.0;  // arc-length sample spacing
+    constexpr double kSpinW = 1.0;      // cost per degree of rotation
+    constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
+    constexpr double kTrackW = 0.8;     // pull toward the evenly spread reference heading
+    constexpr double kClearW = 0.4;     // cost per mm under the comfortable clearance
+    constexpr double kSafeClearance = 12.0;
+    const double rate = carrying ? 0.3 : 0.5; // deg per mm
+
+    double total = 0.0;
+    for (size_t i = 1; i < poly.size(); ++i) total += dist(poly[i - 1], poly[i]);
+
+    // Resample by arc length, capped so the output fits PATHFIND_MAX_POINTS.
+    int M = int(std::ceil(total / kSampleMm)) + 1;
+    M = std::max(2, std::min(M, PATHFIND_MAX_POINTS - 6));
+    const double step = M > 1 ? total / double(M - 1) : total;
+    out_pts.clear();
+    out_pts.push_back(poly.front());
+    for (int m = 1; m < M; ++m) out_pts.push_back(point_at(poly, std::min(total, m * step)));
+    const int N = int(out_pts.size());
+
+    // Candidate headings, plus the exact start/goal ones.
+    std::vector<double> hdg;
+    for (double a = -180.0; a < 180.0 - 1e-9; a += kStepDeg) hdg.push_back(a);
+    auto addH = [&](double a) {
+        a = wrap180(a);
+        for (double h : hdg)
+            if (std::fabs(wrap180(h - a)) < 1e-6) return;
+        hdg.push_back(a);
+    };
+    addH(start_heading);
+    addH(goal_heading);
+    const int K = int(hdg.size());
+    int startIdx = 0, goalIdx = 0;
+    for (int k = 0; k < K; ++k) {
+        if (std::fabs(wrap180(hdg[k] - wrap180(start_heading))) < 1e-6) startIdx = k;
+        if (std::fabs(wrap180(hdg[k] - wrap180(goal_heading))) < 1e-6) goalIdx = k;
+    }
+
+    // Feasibility and clearance per (sample, heading). Sample 0 is pinned.
+    std::vector<std::vector<double>> clr(N, std::vector<double>(K, 0.0));
+    std::vector<std::vector<char>> feas(N, std::vector<char>(K, 0));
+    std::vector<double> tight(N, 0.0);
+    for (int i = 1; i < N; ++i) {
+        int good = 0;
+        for (int k = 0; k < K; ++k) {
+            Polygon hull = planner::rotate_polygon(footprint, hdg[k]);
+            for (int v = 0; v < hull.n; ++v) hull.pts[v] = hull.pts[v] + out_pts[i];
+            hull.finalize();
+            double mn = planner::kInf;
+            for (const Polygon& ob : raw) mn = std::min(mn, planner::sat_gap(hull, ob));
+            clr[i][k] = mn;
+            feas[i][k] = mn >= 0.0;
+            if (feas[i][k]) ++good;
+        }
+        tight[i] = 1.0 - double(good) / double(K);
+        if (good == 0) return false; // geometry cannot be traversed at any heading
+    }
+    tight[0] = N > 1 ? tight[1] : 0.0;
+
+    // DP: minimise spin, bounded turn per step, spin penalised in tight spots.
+    // Allow at least one heading bucket per sample so a carrying robot can
+    // still turn (slowly) instead of being frozen.
+    const double maxTurn = std::max(rate * step, kStepDeg);
+    std::vector<std::vector<double>> dp(N, std::vector<double>(K, planner::kInf));
+    std::vector<std::vector<int>> prev(N, std::vector<int>(K, -1));
+    // Evenly spread reference heading along the path (start -> goal by arc
+    // length). Tracking it nudges the turn to be distributed instead of done in
+    // one burst, without changing the total rotation.
+    const double delta = wrap180(goal_heading - start_heading);
+    dp[0][startIdx] = 0.0;
+    for (int i = 1; i < N; ++i) {
+        const double segTight = std::max(tight[i - 1], tight[i]);
+        const double ref = start_heading + delta * (double(i) / double(N - 1));
+        for (int k = 0; k < K; ++k) {
+            if (!feas[i][k]) continue;
+            const double clrPen = kClearW * std::max(0.0, kSafeClearance - clr[i][k]);
+            const double trackPen = kTrackW * std::fabs(wrap180(hdg[k] - ref));
+            for (int j = 0; j < K; ++j) {
+                if (dp[i - 1][j] == planner::kInf) continue;
+                const double turn = std::fabs(wrap180(hdg[k] - hdg[j]));
+                if (turn > maxTurn + 1e-6) continue;
+                const double c = dp[i - 1][j] +
+                                 kSpinW * turn * (1.0 + kTightW * segTight) + clrPen + trackPen;
+                if (c < dp[i][k]) {
+                    dp[i][k] = c;
+                    prev[i][k] = j;
+                }
+            }
+        }
+    }
+    if (dp[N - 1][goalIdx] == planner::kInf) return false;
+
+    out_headings.assign(N, 0.0);
+    int k = goalIdx;
+    for (int i = N - 1; i >= 1; --i) {
+        out_headings[i] = hdg[k];
+        k = prev[i][k];
+        if (k < 0) return false;
+    }
+    out_headings[0] = start_heading;
+    return true;
 }
 
 struct PlannerState {
@@ -46,6 +300,8 @@ struct PlannerState {
         const TableState* table = nullptr;
         // Slot of the opponent in `input.obstacles`, or -1.
         int opponentIndex = -1;
+        // Heading assigned to each point of `last` (spread along the path).
+        std::array<double, PATHFIND_MAX_POINTS> lastHeadings{};
 };
 
 PlannerState state;
@@ -55,7 +311,7 @@ void rebuildObstacles();
 void resetInput() {
     state.input = PlanInput{};
     state.opponentIndex = -1;
-    state.input.robot = buildRobotPolygon();
+    state.input.robot = buildChassisPolygon();
     state.input.use_border = true;
     state.input.table_half_x = 1000.0;
     state.input.table_half_y = 1500.0;
@@ -154,6 +410,13 @@ void rebuildObstacles() {
         addObstacle(quarry.pos, BLOCK_WIDTH, BLOCK_LENGTH, quarry.pos.a);
     }
 
+    // Loose stones lying on the table (a 110 mm cube, not the quarry stack).
+    for (int i = 0; i < tableState.looseStoneCount && i < 4; ++i) {
+        const quarry_t& stone = tableState.looseStones[i];
+        if (stone.nb <= 0) continue;
+        addObstacle(stone.pos, BLOCK_WIDTH, BLOCK_WIDTH, stone.pos.a);
+    }
+
     for (const auto& zone : tableState.wallZone) {
         if (zone.nb <= 0) continue;
         addObstacle(zone.pos, BLOCK_WIDTH, BLOCK_LENGTH, zone.pos.a);
@@ -176,16 +439,103 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
     state.input.start = Vec{start.x, start.y};
     state.input.goal = Vec{goal.x, goal.y};
 
-    // Plan at the target heading: the controller turns towards goal.a as it
-    // drives, and planning from the live heading made the path depend on the
-    // very angle being changed, which made the robot oscillate.
-    state.input.robot = planner::rotate_polygon(buildRobotPolygon(), goal.a);
-    // inflate_polygon, not grow_polygon: the arc-sampled offset would turn the
-    // 3-vertex hull into ~33 vertices.
-    state.input.robot = planner::inflate_polygon(state.input.robot, ROBOT_CLEARANCE);
-    state.last = planner::plan_path(state.input);
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
 
-    if (!state.last.found || state.last.point_count <= 0) {
+    // Plan the geometry at the goal heading (fast and exact), then spread the
+    // heading smoothly from start.a to goal.a along the path and re-tweak the
+    // clearance until the footprint still fits at those intermediate headings.
+    PlanOutput chosen;
+    std::array<double, PATHFIND_MAX_POINTS> chosenHeadings{};
+    bool have = false;
+    double extra = 0.0;
+    double bestGap = -planner::kInf;
+
+    // The footprint is fixed for this call (stones don't change mid-plan).
+    const Polygon footprint = buildFootprintPolygon();
+    bool carrying = false;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
+
+    constexpr int kAttempts = 3;
+    for (int attempt = 0; attempt < kAttempts; ++attempt) {
+        // The first attempts use the tight hull at the goal heading; the last
+        // uses the disc, which fits at any heading, as a guaranteed fallback.
+        const bool useDisc = (attempt == kAttempts - 1);
+        // The disc is more conservative, so it can only help when a tight plan
+        // existed but grazed. With stones attached the footprint is large and
+        // the disc gets huge (slow and rarely feasible), so it is skipped then.
+        const bool chassisOnly = (footprint.n <= 3);
+        if (useDisc && !(have && bestGap < 0.0 && chassisOnly)) break;
+        const double attemptExtra = useDisc ? 0.0 : extra;
+        state.input.margin = 0.0;
+        // Plan at the target heading: the controller turns towards goal.a as it
+        // drives. inflate_polygon, not grow_polygon: the arc offset would turn
+        // the hull into ~33 vertices.
+        const Polygon foot =
+            useDisc ? buildDiscHull(footprint) : planner::rotate_polygon(footprint, goal.a);
+        state.input.robot = planner::inflate_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
+        PlanOutput attemptPlan = planner::plan_path(state.input);
+
+        if (!attemptPlan.found || attemptPlan.point_count <= 0) {
+            if (!have) {
+                // Nothing found and nothing to fall back to: retrying with the
+                // same footprint would give the same result.
+                state.last = attemptPlan; // for the goal_blocked report
+                break;
+            }
+            continue;
+        }
+
+        // Assign headings with the clearance-aware DP: minimal spin, turning
+        // where there is room, threading tight gaps at whatever heading fits.
+        const std::vector<Vec> poly(attemptPlan.points.begin(),
+                                    attemptPlan.points.begin() + attemptPlan.point_count);
+        std::vector<Vec> dpPts;
+        std::vector<double> dpHd;
+        if (!plan_headings(poly, footprint, raw, start.a, goal.a, carrying, dpPts, dpHd)) {
+            // No heading schedule fits this geometry: widen the corridor.
+            if (!have) state.last = attemptPlan;
+            if (!useDisc) extra = std::min(extra + 20.0, 150.0);
+            continue;
+        }
+
+        const double gap =
+            worst_clearance(footprint, dpPts.data(), dpHd.data(), int(dpPts.size()), raw);
+
+        PlanOutput cand;
+        cand.found = true;
+        cand.point_count = int(std::min<size_t>(dpPts.size(), size_t(PATHFIND_MAX_POINTS)));
+        cand.length = 0.0;
+        std::array<double, PATHFIND_MAX_POINTS> hd{};
+        for (int k = 0; k < cand.point_count; ++k) {
+            cand.points[k] = dpPts[k];
+            hd[k] = dpHd[k];
+            if (k > 0) cand.length += dist(dpPts[k - 1], dpPts[k]);
+        }
+
+        if (!have || gap > bestGap) {
+            bestGap = gap;
+            chosen = cand;
+            chosenHeadings = hd;
+            have = true;
+        }
+        if (gap >= 0.0) {
+            break;
+        }
+        // Still grazes between samples; widen the corridor and retry.
+        if (!useDisc) extra = std::min(extra + (-gap) + 5.0, 150.0);
+    }
+
+    state.last = chosen;
+    state.lastHeadings = chosenHeadings;
+
+    // Keep the displayed inflation tied to the tight goal-heading footprint,
+    // not whichever repair attempt ran last.
+    state.input.margin = 0.0;
+    state.input.robot = planner::inflate_polygon(
+        planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+
+    if (!have || chosen.point_count <= 0) {
         if (state.last.goal_blocked) {
             LOG_ERROR("Pathfinding: target is inside an obstacle, not moving");
         } else {
@@ -193,13 +543,16 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         }
         return 0;
     }
-    if (state.last.point_count > PATHFIND_MAX_POINTS) {
-        LOG_WARNING("Pathfinding: path has ", state.last.point_count, " points, too many");
+    if (chosen.point_count > PATHFIND_MAX_POINTS) {
+        LOG_WARNING("Pathfinding: path has ", chosen.point_count, " points, too many");
         return 0;
     }
+    if (bestGap < 0.0) {
+        LOG_WARNING("Pathfinding: best path still grazes an obstacle after re-tweak");
+    }
 
-    for (int i = 0; i < state.last.point_count; i++) {
-        path[i] = {state.last.points[i].x, state.last.points[i].y, goal.a};
+    for (int i = 0; i < state.last.point_count; ++i) {
+        path[i] = {state.last.points[i].x, state.last.points[i].y, state.lastHeadings[i]};
     }
     path_length_mm = state.last.length;
     return state.last.point_count;
@@ -208,6 +561,11 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
 void pathfindSetup(const TableState& tableState) {
     state.table = &tableState;
     rebuildObstacles();
+}
+
+void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
+    if (active == nullptr) return;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) gGripperActive[i] = active[i];
 }
 
 void pathfindUpdateOpponent(Lidar* lidar, const TableState& tableState) {
@@ -243,7 +601,26 @@ void pathfindToJson(json& out) {
     out["obstacles"] = obstacles;
 
     // Unrotated: the frontend places it at `pos` and applies the heading itself.
-    out["robot"] = polygonToJson(buildRobotPolygon());
+    out["robot"] = polygonToJson(buildChassisPolygon());
+
+    // Stones currently held by the grippers, in the robot frame, so the display
+    // can draw them attached to the robot.
+    json stones = json::array();
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) {
+        if (gGripperActive[i]) stones.push_back(polygonToJson(buildStonePolygon(i)));
+    }
+    out["stones"] = stones;
+
+    // Every gripper face with its state, so the display can show where they are
+    // and whether each is holding a stone.
+    json grippers = json::array();
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) {
+        grippers.push_back({{"x", kGrippers[i].x},
+                            {"y", kGrippers[i].y},
+                            {"a", kGrippers[i].a},
+                            {"active", gGripperActive[i]}});
+    }
+    out["grippers"] = grippers;
 
     // C_obs per obstacle, border walls first, so the frontend can tint them.
     std::array<Polygon, planner::kMaxShapes> shapes{};
@@ -262,7 +639,9 @@ void pathfindToJson(json& out) {
 
     json path = json::array();
     for (int i = 0; i < state.last.point_count; i++) {
-        path.push_back({{"x", state.last.points[i].x}, {"y", state.last.points[i].y}});
+        path.push_back({{"x", state.last.points[i].x},
+                        {"y", state.last.points[i].y},
+                        {"a", state.lastHeadings[i]}});
     }
     out["path"] = path;
     out["found"] = state.last.found;

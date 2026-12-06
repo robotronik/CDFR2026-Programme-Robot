@@ -8,6 +8,7 @@
 #include <unistd.h>  // for usleep
 
 #include "actions/RobotControl.hpp"
+#include "defs/constante.h"
 #include "utils/logger.hpp"
 #include "utils/debugSound.hpp"
 
@@ -429,47 +430,64 @@ double randomRange(double lo, double hi) {
     return lo + (hi - lo) * (rand() / double(RAND_MAX));
 }
 
-// Stones stay in the central band: near the side walls or the corner
-// protection zones they seal the only corridor. Stones and the opponent are
-// allowed to overlap.
-constexpr int kStoneCount = 4;
-
 void randomizeTableAndPlan() {
-    // The triangular robot reaches 231 mm from its reference point, so the
-    // usable area is a bit smaller than the raw table. y = 1300 would sit
-    // inside the inflated top wall and no path would ever be found.
-    position_t start = {0.0, 1200.0, 0.0};
-    position_t goal = {0.0, -1200.0, 0.0};
+    // Keep the endpoints well clear of the side walls: with stones attached the
+    // footprint reaches ~400 mm from the reference point, so y = 1200 could put
+    // a carried stone into the border and make the goal unreachable.
+    position_t start = {0.0, 1000.0, 0.0};
+    position_t goal = {0.0, -1000.0, 0.0};
 
-    // Stones live in the table state, not in the planner: pathfind() rebuilds
-    // its obstacles from the table on every call, so anything added straight to
-    // the planner would be discarded before planning.
-    for (auto& q : tableStatus.quarry) q.nb = 0;
+    // Quarries sit at their fixed game positions; randomise which ones have
+    // already been taken (empty) and which still hold stones, so the obstacle
+    // layout varies table to table.
     for (auto& w : tableStatus.wallZone) w.nb = 0;
-    int placed = 0;
-    for (auto& q : tableStatus.quarry) {
-        if (placed >= kStoneCount) break;
-        q.pos.a = randomRange(0.0, 180.0);
-        q.pos.x = randomRange(-260.0, 260.0);
-        q.pos.y = randomRange(-820.0, 820.0);
-        q.nb = 1;
-        placed++;
+    for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
+        tableStatus.quarry[i].pos = QUARRY_POSITION[i];
+        tableStatus.quarry[i].idx = i;
+        tableStatus.quarry[i].trustFactor = 1.0f;
+        tableStatus.quarry[i].nb = (rand() % 2 == 0) ? 0 : 3; // taken or not
     }
+
+    // Drop one loose stone somewhere on the table, away from the side walls.
+    tableStatus.looseStoneCount = 1;
+    tableStatus.looseStones[0].pos.x = randomRange(-600.0, 600.0);
+    tableStatus.looseStones[0].pos.y = randomRange(-950.0, 950.0);
+    tableStatus.looseStones[0].pos.a = randomRange(0.0, 180.0);
+    tableStatus.looseStones[0].nb = 1;
 
     // The opponent is a 400 mm octagon, fed through the table state so the
     // display and the planner see the same position. It may sit on a stone.
     position_t opponent;
-    opponent.x = randomRange(-600.0, 600.0);
-    opponent.y = randomRange(-900.0, 900.0);
+    opponent.x = randomRange(-780.0, 780.0);
+    opponent.y = randomRange(-1050.0, 1050.0);
     opponent.a = 0.0;
     tableStatus.pos_opponent = opponent;
     pathfindUpdateOpponent(&lidar, tableStatus);
 
-    // Start and goal headings are independent so both inflation modes get
-    // exercised: a small error keeps the exact hull, a large one makes the
-    // planner assume the robot spins and fall back to its swept disc.
-    // The x range stays clear of the corner protection zones (|x| >= 450 at
-    // the table ends).
+    // Vary which grippers carry a stone so the footprint (and the planned path)
+    // changes from table to table: mostly none, sometimes several, occasionally
+    // all six.
+    bool grippers[PATHFIND_GRIPPER_COUNT] = {};
+    int wantStones;
+    const int roll = rand() % 100;
+    if (roll < 40) wantStones = 0;
+    else if (roll < 65) wantStones = 1;
+    else if (roll < 80) wantStones = 2;
+    else if (roll < 90) wantStones = 3;
+    else if (roll < 96) wantStones = 4;
+    else if (roll < 99) wantStones = 5;
+    else wantStones = PATHFIND_GRIPPER_COUNT; // all of them
+    for (int n = 0; n < wantStones; ++n) {
+        int idx = rand() % PATHFIND_GRIPPER_COUNT;
+        for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && grippers[idx]; ++guard)
+            idx = (idx + 1) % PATHFIND_GRIPPER_COUNT;
+        grippers[idx] = true;
+    }
+    pathfindSetGrippers(grippers);
+
+    // Start and goal headings are random so the heading distribution gets
+    // exercised. The x range stays clear of the corner protection zones
+    // (|x| >= 450 at the table ends).
     start.x = randomRange(-380.0, 380.0);
     start.a = randomRange(-180.0, 180.0);
     goal.x = randomRange(-380.0, 380.0);
@@ -494,7 +512,7 @@ void tests()
         * Call test functions here.
         * They will be executed in loop until the program is stopped.
     */
-    if (_millis() - lastRandomizeMs < 500) return;
+    if (_millis() - lastRandomizeMs < 5000) return;
     lastRandomizeMs = _millis();
     randomizeTableAndPlan();
 }
