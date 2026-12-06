@@ -183,11 +183,12 @@ display shows continuous motion:
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
   represent poses that sit ~5 cm from a stone, so it would skip them. The
   chosen pose leaves the gripper about 5 cm short of the stone, measured on the
-  quarry's own axis so the last approach runs straight along the gripper normal,
-  and backs off further along that axis until the whole footprint, carried stones
-  included, clears the stone by the planner's clearance. Every stone therefore
-  stays a planning obstacle: the path is never routed through a stone, and the
-  pose has to be drivable on its own. It becomes the robot's target. Inside the
+  quarry's own axis so the last approach runs straight along the gripper normal.
+  The gripper only reaches the stone at that distance, so a face whose footprint
+  cannot clear the stone there (another stone in the way, or carried stones in
+  the way) is refused as a candidate instead of parking further back and taking
+  the stone anyway. Every stone therefore stays a planning obstacle: the path is
+  never routed through a stone, and the pose has to be drivable on its own. It becomes the robot's target. Inside the
   last 80 mm the sim stops re-anchoring (a near-zero remainder is infeasible for
   the heading DP) and drives straight onto the pose until it sits exactly on it,
   position and heading. Then it **takes the stone** (the quarry is emptied and
