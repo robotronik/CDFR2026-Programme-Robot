@@ -132,5 +132,11 @@ the planner treats it as an obstacle.
 
 ```bash
 ./build.sh run     # test mode: re-randomises the table and plans every 500 ms
-./build.sh test    # planner invariants + heading distribution
+./build.sh test    # planner invariants, multi-goal selection, and the benchmark
 ```
+
+The `pathfind_bench` group is a testbench for the shared multi-goal search: it
+generates random tables, cross-checks the chosen goal against a per-goal naive
+baseline (it must be reachable and within 3% of the shortest), and prints the
+timing of one shared 20-goal call versus twenty `plan_path` calls. Run it alone
+with `robot_tests pathfind_bench` inside the container.
