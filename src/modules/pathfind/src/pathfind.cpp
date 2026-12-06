@@ -891,13 +891,11 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     const Vec grab{stone.x - (c * centre.x - s * centre.y),
                    stone.y - (s * centre.x + c * centre.y)};
 
-    const Vec stonePos{stone.x, stone.y};
     // The standoff runs along the quarry's own axis, so the last approach is
     // straight along the robot's heading instead of diagonally out of `grab`.
     // Side 0 grips the stone's -a face and side 1 its opposite one.
     const double backRad = (stone.a + (side ? 0.0 : 180.0)) * PI / 180.0;
     const Vec back{std::cos(backRad), std::sin(backRad)}; // from the stone toward the robot
-    const double alongAxis = (grab - stonePos).dot(back); // grab pose position on that axis
 
     constexpr double kTakeStandoff = 50.0;
 
@@ -912,28 +910,15 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin)
         return false;
 
-    // Stop with the gripper ~50 mm short of the stone, measured on the axis.
-    // Already-carried stones can reach far past the reference point, so first back
-    // off by however far the footprint reaches toward this stone: parking inside
-    // the quarry cluster would just put the pose inside a neighbour's clearance.
+    // The gripper only reaches the stone at the nominal standoff, so work out how
+    // far back the footprint has to stay to clear the stone and refuse the pose
+    // when that is further than the gripper can reach. Standing further away and
+    // taking the stone anyway would be a lie: another stone is in the way.
     const Polygon footprint = buildFootprintPolygon();
-    double standoff = kTakeStandoff;
-    if (footprint.n > 0) {
-        // Robot-frame direction that maps to world `back` at this heading.
-        const Vec dRobot = planner::rotate(back, -theta);
-        double minProj = 0.0; // the reference point is at the origin
-        for (int k = 0; k < footprint.n; ++k)
-            minProj = std::min(minProj, footprint.pts[k].dot(dRobot));
-        const double reach = -minProj; // furthest the footprint reaches toward the stone
-        const double need = reach + BLOCK_WIDTH / 2.0 + ROBOT_CLEARANCE;
-        if (need > alongAxis + standoff) standoff = need - alongAxis;
-    }
-
-    // Then refine with the exact gap: the stone stays a planning obstacle, so the
-    // pose must be drivable on its own and no path may be routed through it.
     const Polygon stonePoly =
         Polygon::rectangle(stone.x, stone.y, BLOCK_WIDTH, BLOCK_LENGTH, stone.a);
     const Polygon hull = planner::rotate_polygon(footprint, theta);
+    double standoff = kTakeStandoff;
     for (int attempt = 0; attempt < 4; ++attempt) {
         const Vec p = grab + back * standoff;
         Polygon placed = hull;
@@ -946,8 +931,10 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         if (gap >= ROBOT_CLEARANCE + 5.0) break;
         standoff += ROBOT_CLEARANCE + 5.0 - gap;
     }
+    constexpr double kTakeTolerance = 5.0;
+    if (standoff > kTakeStandoff + kTakeTolerance) return false;
 
-    const Vec approach = grab + back * standoff;
+    const Vec approach = grab + back * kTakeStandoff;
 
     out.x = approach.x;
     out.y = approach.y;
