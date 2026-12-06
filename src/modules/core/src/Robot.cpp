@@ -2,6 +2,9 @@
 
 #include <unistd.h>
 
+#include <algorithm>
+#include <cstdlib>
+
 #include "actions/MainActionFSM.hpp"
 #include "SensorControl.hpp"
 #include "actions/calibration.hpp"
@@ -167,7 +170,8 @@ bool Robot::startup() {
     drive.reset();
 
     manual_init();
-    pathfind_setup(table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
+    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
+                  table.wallZone, WALL_ZONE_COUNT);
 
     LOG_GREEN_INFO("Init sequence done");
     debugSound::play("start.wav");
@@ -353,11 +357,333 @@ bool Robot::step() {
     return shouldExit;
 }
 
+namespace {
+
+double randomRange(double lo, double hi) {
+    return lo + (hi - lo) * (rand() / double(RAND_MAX));
+}
+
+// Test-mode plan cache: one full multi-goal calculation every 5 s, and a cheap
+// re-anchor on every loop step in between (project the moving start onto the
+// cached path, then re-plan the remainder to the same goal). This shows the
+// display an incrementally replanned path instead of a full 20-goal search once
+// per tick.
+struct PlanCache {
+        int chosen = -1;
+        position_t chosenGoal{};
+        position_t path[PATHFIND_MAX_POINTS];
+        int count = 0;
+        position_t simStart{}; // simulated robot position, advanced each step
+        bool have = false;
+};
+PlanCache planCache;
+unsigned long lastFullPlanMs = 0;
+bool firstPlan = true;
+
+// Test-mode opponent motion: constant velocity, bouncing off the side walls so
+// the display shows the opponent moving (and the robot replanning around it).
+struct OpponentMotion {
+        double vx = 0.0;
+        double vy = 0.0;
+};
+OpponentMotion opponentMotion;
+
+constexpr double kOpponentSpeed = 5.0; // mm per loop step
+constexpr double kOpponentMaxX = 780.0;
+constexpr double kOpponentMaxY = 1050.0;
+
+void moveOpponentStep(TableState& table) {
+    table.opponentPos.x += opponentMotion.vx;
+    table.opponentPos.y += opponentMotion.vy;
+    if (table.opponentPos.x > kOpponentMaxX || table.opponentPos.x < -kOpponentMaxX) {
+        opponentMotion.vx = -opponentMotion.vx;
+        table.opponentPos.x = std::clamp(table.opponentPos.x, -kOpponentMaxX, kOpponentMaxX);
+    }
+    if (table.opponentPos.y > kOpponentMaxY || table.opponentPos.y < -kOpponentMaxY) {
+        opponentMotion.vy = -opponentMotion.vy;
+        table.opponentPos.y = std::clamp(table.opponentPos.y, -kOpponentMaxY, kOpponentMaxY);
+    }
+    pathfindSetOpponent(table.opponentPos);
+}
+
+// Closest point on the polyline to `p`, with that segment's heading (a = 0 is
+// +x, a = 90 is +y). "Nudges" a drifted position back onto the path.
+void projectOntoPath(const position_t path[], int count, position_t p, position_t& onPath) {
+    if (count < 2) {
+        onPath = count == 1 ? path[0] : p;
+        return;
+    }
+    double bestD = 1e18;
+    int bestSeg = 1;
+    double bestT = 0.0;
+    for (int i = 1; i < count; ++i) {
+        const double ax = path[i - 1].x, ay = path[i - 1].y;
+        const double dx = path[i].x - ax, dy = path[i].y - ay;
+        const double den = dx * dx + dy * dy;
+        double t = den < 1e-9 ? 0.0 : ((p.x - ax) * dx + (p.y - ay) * dy) / den;
+        t = std::max(0.0, std::min(1.0, t));
+        const double qx = ax + dx * t, qy = ay + dy * t;
+        const double d = (p.x - qx) * (p.x - qx) + (p.y - qy) * (p.y - qy);
+        if (d < bestD) {
+            bestD = d;
+            bestSeg = i;
+            bestT = t;
+        }
+    }
+    const double ax = path[bestSeg - 1].x, ay = path[bestSeg - 1].y;
+    const double bx = path[bestSeg].x, by = path[bestSeg].y;
+    onPath.x = ax + (bx - ax) * bestT;
+    onPath.y = ay + (by - ay) * bestT;
+    onPath.a = std::atan2(by - ay, bx - ax) * 180.0 / M_PI;
+}
+
+// Randomise the world (quarries, loose stone, opponent, grippers) and return a
+// fresh home start. Does not plan; the caller decides when to plan.
+position_t randomizeWorld(TableState& table) {
+    // Quarries sit at their fixed game positions; randomise which ones have
+    // already been taken (empty) and which still hold stones, so the obstacle
+    // layout varies table to table.
+    for (auto& w : table.wallZone) w.stone_count = 0;
+    for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
+        table.quarry[i].pos = QUARRY_POSITION[i];
+        table.quarry[i].idx = i;
+        table.quarry[i].trustFactor = 1.0f;
+        table.quarry[i].stone_count = (rand() % 2 == 0) ? 0 : 3; // taken or not
+    }
+
+    // Drop one loose stone somewhere on the table, away from the side walls.
+    table.looseStoneCount = 1;
+    table.looseStones[0].pos.x = randomRange(-600.0, 600.0);
+    table.looseStones[0].pos.y = randomRange(-950.0, 950.0);
+    table.looseStones[0].pos.a = randomRange(0.0, 180.0);
+    table.looseStones[0].stone_count = 1;
+
+    // The opponent is a 400 mm octagon, fed through the table state so the
+    // display and the planner see the same position. It may sit on a stone.
+    table.opponentPos.x = randomRange(-780.0, 780.0);
+    table.opponentPos.y = randomRange(-1050.0, 1050.0);
+    table.opponentPos.a = 0.0;
+
+    // Give it a random drift so it keeps moving between plans.
+    const double dir = randomRange(0.0, 2.0 * M_PI);
+    opponentMotion.vx = std::cos(dir) * kOpponentSpeed;
+    opponentMotion.vy = std::sin(dir) * kOpponentSpeed;
+
+    // Push the fresh zones and opponent to the planner.
+    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
+                  table.wallZone, WALL_ZONE_COUNT);
+    pathfindSetOpponent(table.opponentPos);
+
+    // Vary which grippers carry a stone so the footprint (and the planned path)
+    // changes from table to table: mostly none, sometimes several, occasionally
+    // all six.
+    bool grippers[PATHFIND_GRIPPER_COUNT] = {};
+    int wantStones;
+    const int roll = rand() % 100;
+    if (roll < 40) wantStones = 0;
+    else if (roll < 65) wantStones = 1;
+    else if (roll < 80) wantStones = 2;
+    else if (roll < 90) wantStones = 3;
+    else if (roll < 96) wantStones = 4;
+    else wantStones = 5; // leave at least one face free so a stone can be taken
+    for (int n = 0; n < wantStones; ++n) {
+        int idx = rand() % PATHFIND_GRIPPER_COUNT;
+        for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && grippers[idx]; ++guard)
+            idx = (idx + 1) % PATHFIND_GRIPPER_COUNT;
+        grippers[idx] = true;
+    }
+    pathfindSetGrippers(grippers);
+
+    // Home start clear of the side walls (a carried stone reaches ~400 mm from
+    // the reference point) and of the corner zones (|x| >= 450 at the ends).
+    position_t home = {randomRange(-380.0, 380.0), 1000.0, randomRange(-180.0, 180.0)};
+    return home;
+}
+
+// Candidate destinations: for every free gripper face, the pose that takes each
+// quarry stone still on the table (then each loose stone). Ranking all of them
+// in one pathfindBest() picks the best quarry and gripper to use, mirroring the
+// actions. Faces are the outer loop so a capacity cut still covers every stone.
+int buildGoals(const TableState& table, position_t goals[], int maxGoals) {
+    int goalCount = 0;
+    for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
+        if (!pathfindGripperAvailable(face)) continue;
+        for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++i) {
+            if (table.quarry[i].stone_count <= 0) continue;
+            position_t pose;
+            if (pathfindTakePose(face, table.quarry[i].pos, pose)) goals[goalCount++] = pose;
+        }
+        for (int i = 0; i < table.looseStoneCount && goalCount < maxGoals; ++i) {
+            if (table.looseStones[i].stone_count <= 0) continue;
+            position_t pose;
+            if (pathfindTakePose(face, table.looseStones[i].pos, pose)) goals[goalCount++] = pose;
+        }
+    }
+    if (goalCount < 2) {
+        // Keep the demo meaningful when no gripper is free or no stone is left.
+        goals[goalCount++] = {-300.0, -900.0, randomRange(-180.0, 180.0)};
+        goals[goalCount++] = {300.0, 900.0, randomRange(-180.0, 180.0)};
+    }
+    return goalCount;
+}
+
+// One full multi-goal calculation from `start`, cached for the per-step
+// re-anchor. Sets planCache.have = false when no goal is reachable.
+void fullMultiPlan(const TableState& table, DriveControl& drive, position_t start) {
+    planCache.simStart = start; // remember the retry position on failure
+    position_t goals[PATHFIND_MAX_GOALS];
+    const int goalCount = buildGoals(table, goals, PATHFIND_MAX_GOALS);
+
+    position_t path[PATHFIND_MAX_POINTS];
+    double length = 0.0;
+    int chosen = -1;
+    const int count = pathfindBest(start, goals, goalCount, path, length, chosen);
+    if (count > 0) {
+        for (int i = 0; i < count; ++i) planCache.path[i] = path[i];
+        planCache.count = count;
+        planCache.chosen = chosen;
+        planCache.chosenGoal = goals[chosen];
+        planCache.simStart = path[0];
+        planCache.have = count >= 2;
+        drive.target = planCache.chosenGoal;
+        LOG_INFO("Test: full 20-goal plan -> goal ", chosen, "/", goalCount, " with ", int(length),
+                 " mm");
+    } else {
+        planCache.have = false;
+        LOG_WARNING("Test: no path to any of ", goalCount, " goals");
+    }
+}
+
+double wrapDeg(double d) {
+    while (d > 180.0) d -= 360.0;
+    while (d < -180.0) d += 360.0;
+    return d;
+}
+
+bool arrivedAtTarget() {
+    if (planCache.chosen < 0) return false;
+    const double dx = planCache.simStart.x - planCache.chosenGoal.x;
+    const double dy = planCache.simStart.y - planCache.chosenGoal.y;
+    return dx * dx + dy * dy < 80.0 * 80.0;
+}
+
+// Cheap per-step update: move the simulated robot along the cached path (with
+// some sideways drift and a bounded heading change), nudge its position back
+// onto the path, then re-plan only the remainder to the same goal with the
+// heading DP — no visibility search. Sets planCache.have = false when it can no
+// longer re-anchor (caller re-plans).
+void reanchorStep(DriveControl& drive) {
+    if (planCache.count < 2) {
+        // Nothing left to trim; keep the plan only if we are basically there
+        // (the caller turns that into a fresh scenario), else re-plan.
+        if (!arrivedAtTarget()) planCache.have = false;
+        return;
+    }
+
+    position_t sim = planCache.simStart; // carries the simulated heading in .a
+    const position_t next = planCache.path[1];
+    double dx = next.x - sim.x, dy = next.y - sim.y;
+    const double d = std::sqrt(dx * dx + dy * dy);
+    if (d > 1e-6) {
+        const double ux = dx / d, uy = dy / d;
+        const double step = std::min(8.0, d);
+        sim.x += ux * step;
+        sim.y += uy * step;
+        sim.x += -uy * 12.0; // perpendicular drift
+        sim.y += ux * 12.0;
+    }
+
+    // Rotate too: swing the simulated heading toward the next waypoint's target
+    // heading, a bounded amount per step, so the display shows the robot
+    // turning between full plans rather than snapping instantly.
+    constexpr double kMaxTurnDeg = 6.0;
+    const double dA = wrapDeg(next.a - sim.a);
+    sim.a = wrapDeg(sim.a + std::max(-kMaxTurnDeg, std::min(kMaxTurnDeg, dA)));
+
+    // Nudge the position onto the cached path, keep the live (rotating) heading.
+    position_t snapped;
+    projectOntoPath(planCache.path, planCache.count, sim, snapped);
+    snapped.a = sim.a;
+    drive.setCoordinates(snapped);
+
+    // Close enough: stop trimming and let the caller start a fresh scenario.
+    // Re-anchoring a near-zero-length remainder would make the heading DP
+    // infeasible (it cannot spin that far in that little distance).
+    const double gdx = snapped.x - planCache.chosenGoal.x;
+    const double gdy = snapped.y - planCache.chosenGoal.y;
+    if (gdx * gdx + gdy * gdy < 80.0 * 80.0) {
+        planCache.simStart = snapped;
+        drive.target = planCache.chosenGoal;
+        return;
+    }
+
+    position_t path[PATHFIND_MAX_POINTS];
+    double length = 0.0;
+    const int count = pathfindReanchor(snapped, planCache.path, planCache.count, path, length);
+    if (count > 0) {
+        for (int i = 0; i < count; ++i) planCache.path[i] = path[i];
+        planCache.count = count;
+        planCache.simStart = snapped; // keep x, y and the rotated heading
+    } else {
+        planCache.have = false; // cannot re-anchor: force a fresh full plan
+    }
+    drive.target = planCache.chosenGoal;
+}
+
+} // namespace
+
 void Robot::runTests() {
     /*
         * Call test functions here.
         * They will be executed in loop until the program is stopped.
     */
+    const unsigned long now = _millis();
+
+    // The opponent keeps moving every step, whether the robot re-anchors or
+    // replans, so the planner reacts to a dynamic obstacle.
+    moveOpponentStep(table);
+
+    if (firstPlan) {
+        // First scenario: fresh world, plan from home.
+        firstPlan = false;
+        lastFullPlanMs = now;
+        const position_t home = randomizeWorld(table);
+        drive.setCoordinates(home);
+        fullMultiPlan(table, drive, home);
+        return;
+    }
+
+    // Arrived: recalculate the multi-goal selection immediately (new scenario).
+    // Checked before the failure branch so arriving right at the goal still
+    // counts even if the last re-anchor had dropped the path.
+    if (arrivedAtTarget()) {
+        lastFullPlanMs = now;
+        const position_t home = randomizeWorld(table);
+        drive.setCoordinates(home);
+        fullMultiPlan(table, drive, home);
+        return;
+    }
+
+    if (!planCache.have) {
+        // Last multi-goal plan failed (or the re-anchor lost the path): retry
+        // after one second, on a fresh world so the retry is not identical.
+        if (now - lastFullPlanMs >= 1000) {
+            lastFullPlanMs = now;
+            const position_t home = randomizeWorld(table);
+            drive.setCoordinates(home);
+            fullMultiPlan(table, drive, home);
+        }
+        return;
+    }
+
+    // Between full plans: cheap per-step nudge + recalc. Every 5 s, recompute
+    // the full multi-goal plan from wherever the robot now is (same world).
+    if (now - lastFullPlanMs >= 5000) {
+        lastFullPlanMs = now;
+        fullMultiPlan(table, drive, planCache.simStart);
+        return;
+    }
+    reanchorStep(drive);
 }
 
 void Robot::pollLidar() {
@@ -369,7 +695,6 @@ void Robot::pollLidar() {
         return;
 
     convertAngularToAxial(sensor.lidar.data, sensor.lidar.count, drive.position, 150);
-    pathfind_fill_lidar(&sensor.lidar, table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     // Only update the opponent position if the robot is not moving too fast, to
     // avoid noise.
@@ -383,6 +708,10 @@ void Robot::pollLidar() {
         table.opponentPos.y = opponentPos.y;
         opponentInAction(opponentPos);
     }
+
+    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
+                  table.wallZone, WALL_ZONE_COUNT);
+    pathfindSetOpponent(table.opponentPos);
 }
 
 void Robot::pollMat() {
