@@ -201,8 +201,12 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
     constexpr double kSpinW = 1.0;      // cost per degree of rotation
     constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
     constexpr double kTrackW = 0.8;     // pull toward the evenly spread reference heading
-    constexpr double kClearW = 0.4;     // cost per mm under the comfortable clearance
-    constexpr double kSafeClearance = 12.0;
+    constexpr double kClearW = 1.0;     // cost per mm under the comfortable clearance
+    // Hard floor the footprint must keep from any collider at every sample, so
+    // a heading choice can never make the body hug a stone. Soft target above
+    // it (kSafeClearance) still pulls toward more room.
+    constexpr double kMinClearance = 8.0;
+    constexpr double kSafeClearance = 20.0;
     const double rate = carrying ? 0.3 : 0.5; // deg per mm
 
     double total = 0.0;
@@ -248,7 +252,7 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
             double mn = planner::kInf;
             for (const Polygon& ob : raw) mn = std::min(mn, planner::sat_gap(hull, ob));
             clr[i][k] = mn;
-            feas[i][k] = mn >= 0.0;
+            feas[i][k] = mn >= kMinClearance;
             if (feas[i][k]) ++good;
         }
         tight[i] = 1.0 - double(good) / double(K);
@@ -469,11 +473,12 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
         const double attemptExtra = useDisc ? 0.0 : extra;
         state.input.margin = 0.0;
         // Plan at the target heading: the controller turns towards goal.a as it
-        // drives. inflate_polygon, not grow_polygon: the arc offset would turn
-        // the hull into ~33 vertices.
+        // drives. grow_polygon (true Minkowski offset) so ROBOT_CLEARANCE is a
+        // real margin around every collider, not a radial vertex push that only
+        // reaches ~half the value at edge midpoints.
         const Polygon foot =
             useDisc ? buildDiscHull(footprint) : planner::rotate_polygon(footprint, goal.a);
-        state.input.robot = planner::inflate_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
+        state.input.robot = planner::grow_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
         PlanOutput attemptPlan = planner::plan_path(state.input);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {
@@ -530,7 +535,7 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
     // not whichever repair attempt ran last.
     state.input.margin = 0.0;
     state.input.robot =
-        planner::inflate_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+        planner::grow_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
     return out;
 }
 

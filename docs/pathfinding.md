@@ -13,7 +13,10 @@ the hull rotated to the goal heading.
 1. **Configuration obstacles.** For each obstacle `O`,
    `C_obs = O (+) (-robot(goal.a))` is the set of robot positions that collide
    with it. `C_obs` depends on heading; planning at the goal heading is what the
-   controller steers towards. The hull is grown by a clearance margin.
+   controller steers towards. The hull is grown by `ROBOT_CLEARANCE` (20 mm) with
+   `grow_polygon` (a true Minkowski offset), so the geometric path keeps a real
+   2 cm corridor around every collider — not a radial vertex push that only
+   reaches ~half that at edge midpoints.
 2. **Search.** A* over the visibility graph of the union of those polygons: an
    edge exists when the segment stays outside every `C_obs`.
 
@@ -29,9 +32,10 @@ Then heading is assigned afterwards, so the plan is drivable and smooth:
    rewards clearance. Transitions are capped at a turn rate (`deg/mm`), capped
    tighter when a stone is carried. The **last sample is pinned to `goal.a`**, so
    the robot arrives already facing the target — no arrive-then-spin. Feasibility
-   is the exact footprint clearance, so it only picks headings that actually fit;
-   if any sample has no feasible heading, the geometry is impossible and the
-   planner falls back (widen clearance / disc).
+   needs the exact footprint to keep a hard floor (`kMinClearance`, 8 mm) from
+   every collider, so it never picks a heading that hugs a stone; it also pulls
+   toward a comfortable 20 mm. If any sample has no feasible heading, the
+   geometry is impossible and the planner falls back (widen clearance / disc).
 4. **Re-tweak if it grazes between samples.** The footprint is re-checked at the
    segment midpoints; a remaining graze widens the clearance and re-plans. When a
    stone is carried the footprint is large and many tight tables are genuinely

@@ -287,9 +287,11 @@ Polygon config_circle(Vec center, double radius, const Polygon& robot) {
 }
 
 Polygon grow_polygon(const Polygon& poly, double margin) {
-    // Minkowski sum with a 16-gon disc circumscribed at r = margin / cos(pi/16),
-    // so the result never dips below `margin`.
-    constexpr int kDiscSides = 16;
+    // Minkowski sum with an 8-gon disc circumscribed at r = margin / cos(pi/8),
+    // so the result never dips below `margin`. Kept coarse (8 sides): growing the
+    // robot footprint feeds config_obstacle, and every extra vertex there
+    // multiplies the visibility-graph node count.
+    constexpr int kDiscSides = 8;
     const double step = M_PI / kDiscSides;
     const double r = margin / std::cos(step);
 
