@@ -872,6 +872,19 @@ bool pathfindGripperAvailable(int face) {
     return true;
 }
 
+int gRefusedOffTable = 0;
+int gRefusedUnreachable = 0;
+
+void pathfindResetTakePoseRefusals() {
+    gRefusedOffTable = 0;
+    gRefusedUnreachable = 0;
+}
+
+void pathfindTakePoseRefusals(int& off_table, int& unreachable) {
+    off_table = gRefusedOffTable;
+    unreachable = gRefusedUnreachable;
+}
+
 bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     if (!pathfindGripperAvailable(face)) return false;
 
@@ -907,8 +920,10 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     constexpr double kEdgeMargin = 25.0; // half the 50 mm border wall
     const Vec closest = grab + back * kTakeStandoff;
     if (std::fabs(closest.x) > state.input.table_half_x - kEdgeMargin ||
-        std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin)
+        std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin) {
+        ++gRefusedOffTable;
         return false;
+    }
 
     // The gripper only reaches the stone at the nominal standoff, so work out how
     // far back the footprint has to stay to clear the stone and refuse the pose
@@ -932,7 +947,10 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         standoff += ROBOT_CLEARANCE + 5.0 - gap;
     }
     constexpr double kTakeTolerance = 5.0;
-    if (standoff > kTakeStandoff + kTakeTolerance) return false;
+    if (standoff > kTakeStandoff + kTakeTolerance) {
+        ++gRefusedUnreachable;
+        return false;
+    }
 
     const Vec approach = grab + back * kTakeStandoff;
 

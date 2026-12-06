@@ -29,6 +29,12 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out);
 /// Same, approaching from side 0.
 bool pathfindTakePose(int face, position_t stone, position_t& out);
 
+/// Diagnostic counters for the last batch of pathfindTakePose calls: poses
+/// refused because they would leave the table, and poses refused because the
+/// gripper could not reach the stone at the nominal standoff.
+void pathfindResetTakePoseRefusals();
+void pathfindTakePoseRefusals(int& off_table, int& unreachable);
+
 /// Plans a path around the stones, wall areas and opponent.
 ///
 /// @param path           buffer of at least PATHFIND_MAX_POINTS entries
