@@ -387,6 +387,9 @@ bool firstPlan = true;
 // Set when the last full plan found nothing left to do in this scenario: every
 // gripper loaded, or no stone left in the quarries.
 bool scenarioFinished = false;
+// Diagnostics for the "no candidate" report.
+int lastGoalAttempts = 0;
+int lastGoalAccepted = 0;
 // Which gripper faces currently hold a stone (kept in sync with the planner).
 bool simGrippers[PATHFIND_GRIPPER_COUNT] = {};
 
@@ -466,8 +469,11 @@ void projectOntoPath(const position_t path[], int count, position_t p, position_
 // fresh home start. Does not plan; the caller decides when to plan.
 position_t randomizeWorld(TableState& table) {
     // Seed once, or every run would replay the same sequence of tables.
+    // CDFR_SIM_SEED replays one sequence, for comparing two planner versions.
     static const bool seeded = [] {
-        std::srand(static_cast<unsigned>(std::time(nullptr)));
+        const char* seed = std::getenv("CDFR_SIM_SEED");
+        std::srand(seed != nullptr ? static_cast<unsigned>(std::strtoul(seed, nullptr, 10))
+                                   : static_cast<unsigned>(std::time(nullptr)));
         return true;
     }();
     (void)seeded;
@@ -534,6 +540,8 @@ int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], in
     // quarry order rotated per pair, so the cap is spread evenly and neither a
     // pair nor a quarry is starved.
     int goalCount = 0;
+    lastGoalAttempts = 0;
+    lastGoalAccepted = 0;
     pathfindResetTakePoseRefusals();
     for (int round = 0; round < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++round) {
         int pair = 0;
@@ -543,7 +551,9 @@ int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], in
                 const int i = (round + pair) % QUARRY_ZONE_COUNT;
                 if (table.quarry[i].stone_count <= 0) continue;
                 position_t pose;
+                ++lastGoalAttempts;
                 if (!pathfindTakePose(face, table.quarry[i].pos, side, pose)) continue;
+                ++lastGoalAccepted;
                 goals[goalCount] = pose;
                 goalQuarry[goalCount] = i;
                 goalFace[goalCount] = face;
@@ -603,10 +613,13 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     int goalSide[PATHFIND_MAX_GOALS];
     const int goalCount =
         buildGoals(table, goals, goalQuarry, goalFace, goalSide, PATHFIND_MAX_GOALS);
+    position_t goalStones[PATHFIND_MAX_GOALS];
+    for (int i = 0; i < goalCount; ++i) goalStones[i] = table.quarry[goalQuarry[i]].pos;
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
     int chosen = -1;
-    const int count = pathfindBestExact(start, goals, goalCount, path, length, chosen);
+    const int count =
+        pathfindBestExact(start, goals, goalStones, goalCount, path, length, chosen);
     if (count > 0) {
         const double cost = pathfindGoalCost(length, start.a, goals[chosen].a);
         const bool sameTarget = hadPlan && goalQuarry[chosen] == prevQuarry &&
@@ -644,28 +657,39 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
         // Do not keep pointing at the goal we could not plan to, or the arrival
         // check would immediately re-fire and spin instead of recovering.
         planCache.chosen = -1;
-        // No candidate at all has three very different causes; only two of them
-        // mean the scenario is over.
-        int freeFaces = 0;
-        for (int f = 0; f < PATHFIND_GRIPPER_COUNT; ++f) freeFaces += pathfindGripperAvailable(f);
-        int stonesLeft = 0;
-        for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) stonesLeft += table.quarry[i].stone_count > 0;
-        if (freeFaces == 0) {
-            scenarioFinished = true;
-            LOG_INFO("Test: all grippers loaded");
-        } else if (stonesLeft == 0) {
-            scenarioFinished = true;
-            LOG_INFO("Test: no stone left in the quarries");
+        // Nothing plannable. Two very different situations: no take pose exists at
+        // all, or poses exist but none could be planned to.
+        if (goalCount > 0) {
+            int offTable = 0, unreachablePose = 0, blockedPose = 0;
+            pathfindTakePoseRefusals(offTable, unreachablePose, blockedPose);
+            LOG_WARNING("Test: no path to any of ", goalCount, " take poses (", lastGoalAccepted,
+                        "/", lastGoalAttempts, " poses accepted: ", offTable, " off-table, ",
+                        unreachablePose, " out-of-reach, ", blockedPose, " blocked by a stone, held ",
+                        int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]),
+                        int(simGrippers[3]), int(simGrippers[4]), int(simGrippers[5]), ")");
         } else {
-            // Stones and free grippers remain, but no face can reach one right now
-            // (blocked by a stone or the opponent). Retry, then roll the world.
-            int offTable = 0, unreachable = 0;
-            pathfindTakePoseRefusals(offTable, unreachable);
-            LOG_WARNING("Test: no reachable take pose (", freeFaces, " free grippers, ", stonesLeft,
-                        " stones left, ", offTable, " off-table, ", unreachable,
-                        " out-of-reach poses, held ", int(simGrippers[0]), int(simGrippers[1]),
-                        int(simGrippers[2]), int(simGrippers[3]), int(simGrippers[4]),
-                        int(simGrippers[5]), ")");
+            int freeFaces = 0;
+            for (int f = 0; f < PATHFIND_GRIPPER_COUNT; ++f) freeFaces += pathfindGripperAvailable(f);
+            int stonesLeft = 0;
+            for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) stonesLeft += table.quarry[i].stone_count > 0;
+            if (freeFaces == 0) {
+                scenarioFinished = true;
+                LOG_INFO("Test: all grippers loaded");
+            } else if (stonesLeft == 0) {
+                scenarioFinished = true;
+                LOG_INFO("Test: no stone left in the quarries");
+            } else {
+                // Stones and free grippers remain, but no face can reach one right
+                // now. Retry, then roll the world.
+                int offTable = 0, unreachable = 0, blockedPose = 0;
+                pathfindTakePoseRefusals(offTable, unreachable, blockedPose);
+                LOG_WARNING("Test: no reachable take pose (", freeFaces, " free grippers, ",
+                            stonesLeft, " stones left, ", lastGoalAccepted, "/", lastGoalAttempts,
+                            " poses, ", offTable, " off-table, ", unreachable, " out-of-reach, ",
+                            blockedPose, " blocked by a stone, held ",
+                            int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]),
+                            int(simGrippers[3]), int(simGrippers[4]), int(simGrippers[5]), ")");
+            }
         }
     }
 }

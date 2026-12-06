@@ -186,9 +186,12 @@ int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>&
 
     for (int i = 0; i < input.obstacle_count && n < kMaxShapes; ++i) {
         const ObstacleInput& ob = input.obstacles[i];
-        Polygon c = ob.kind == ObstacleKind::Circle
-                        ? config_circle(ob.center, ob.radius, input.robot)
-                        : config_obstacle(ob.poly, input.robot);
+        // The stone being taken is allowed to be approached to contact, so its
+        // configuration obstacle is built from the tight robot shape.
+        const bool contact = (i == input.contact_obstacle && input.robot_contact.n > 0);
+        const Polygon& shape = contact ? input.robot_contact : input.robot;
+        Polygon c = ob.kind == ObstacleKind::Circle ? config_circle(ob.center, ob.radius, shape)
+                                                    : config_obstacle(ob.poly, shape);
         if (input.margin > 0.0) c = grow_polygon(c, input.margin);
         out[n++] = c;
     }

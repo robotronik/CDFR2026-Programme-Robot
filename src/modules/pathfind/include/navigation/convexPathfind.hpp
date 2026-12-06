@@ -22,6 +22,11 @@ struct PlanInput {
         Vec start{};
         Vec goal{};
         Polygon robot{};
+        // Tighter copy of `robot` (contact only) used for `contact_obstacle`: the
+        // stone being taken imposes no clearance, the robot just may not drive
+        // through it.
+        Polygon robot_contact{};
+        int contact_obstacle = -1;
         int obstacle_count = 0;
         std::array<ObstacleInput, kMaxShapes> obstacles{};
         double margin = 0.0;

@@ -1,6 +1,8 @@
 #include <cmath>
 
 #include "navigation/convexPathfind.hpp"
+#include "defs/constante.h"
+#include "defs/structs.hpp"
 #include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 
@@ -219,6 +221,187 @@ bool test_pathfind() {
                 ok = false;
             }
         }
+    }
+
+    // Carrying a stone on one front gripper must not block the other front
+    // gripper or a gate: the notch between the carried stones is real space, so
+    // the pose is only rejected when a carried stone actually overlaps the target.
+    {
+        bool held[PATHFIND_GRIPPER_COUNT] = {true, false, false, false, false, false};
+        pathfindSetGrippers(held);
+        const position_t stone = {0.0, 0.0, 0.0};
+        for (int face : {0, 1, 4, 5}) {
+            position_t pose{};
+            const bool free = (face != 0);
+            if (pathfindTakePose(face, stone, 0, pose) != free) {
+                LOG_ERROR("Pathfind test: gripper ", face, " with one front stone held should be ",
+                          free ? "usable" : "blocked");
+                ok = false;
+            }
+        }
+        // The rear grippers still need their gate, which is not held here.
+        for (int face : {2, 3}) {
+            position_t pose{};
+            if (pathfindTakePose(face, stone, 0, pose)) {
+                LOG_ERROR("Pathfind test: rear gripper ", face, " used without its gate");
+                ok = false;
+            }
+        }
+        bool none[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
+        pathfindSetGrippers(none);
+    }
+
+    // Two stones side by side on the centre line (30 mm apart across their short
+    // side), with only the two front wall grippers free: the notch between them is
+    // real space, so the robot must be able to take one with each front gripper,
+    // including planning to the second while carrying the first.
+    {
+        position_t path[PATHFIND_MAX_POINTS];
+        double len = 0.0;
+
+        quarry_t stones[2];
+        stones[0].pos = {0.0, 70.0, 90.0};
+        stones[0].stone_count = 1;
+        stones[1].pos = {0.0, -70.0, 90.0};
+        stones[1].stone_count = 1;
+        pathfindSetup(stones, 2, nullptr, 0, nullptr, 0);
+        pathfindSetOpponent(OPPONENT_POS_UNKNOWN);
+
+        // Faces 2..5 busy (both gates hold a stone, so the rear walls are legal);
+        // that leaves exactly the two front walls free.
+        bool held[PATHFIND_GRIPPER_COUNT] = {false, false, true, true, true, true};
+        pathfindSetGrippers(held);
+
+        const position_t start = {450.0, 0.0, 180.0};
+
+        // Either assignment of the two stones and either approach side is fine.
+        bool worked = false;
+        for (int swap = 0; swap < 2 && !worked; ++swap)
+        for (int side0 = 0; side0 < 2 && !worked; ++side0)
+        for (int side1 = 0; side1 < 2 && !worked; ++side1) {
+            const int order[2] = {swap, 1 - swap};
+            bool thisWay = true;
+            position_t here = start;
+
+            for (int step = 0; step < 2 && thisWay; ++step) {
+                const int stoneIdx = order[step];
+                const int face = step; // front-right, then front-left
+                position_t reach{};
+                const int side = (step == 0) ? side0 : side1;
+                pathfindResetTakePoseRefusals();
+                if (!pathfindTakePose(face, stones[stoneIdx].pos, side, reach)) {
+                    LOG_INFO("Pathfind test: no take pose for stone ", stoneIdx, " with front face ",
+                             face);
+                    thisWay = false;
+                    break;
+                }
+                const int n = pathfind(here, reach, path, len);
+                if (n < 2) {
+                    LOG_INFO("Pathfind test: cannot plan to stone ", stoneIdx, " with front face ",
+                             face, " from (", int(here.x), ",", int(here.y), ") -> (", int(reach.x),
+                             ",", int(reach.y), ",", int(reach.a), "), ", int(len), " mm");
+                    thisWay = false;
+                    break;
+                }
+                here = reach;
+                // Simulate taking it: the quarry empties and that face carries.
+                stones[stoneIdx].stone_count = 0;
+                held[face] = true;
+                pathfindSetup(stones, 2, nullptr, 0, nullptr, 0);
+                pathfindSetGrippers(held);
+            }
+
+            if (thisWay) worked = true;
+            // Restore for the other assignment.
+            stones[0].stone_count = 1;
+            stones[1].stone_count = 1;
+            held[0] = held[1] = false;
+            pathfindSetup(stones, 2, nullptr, 0, nullptr, 0);
+            pathfindSetGrippers(held);
+        }
+
+        if (!worked) {
+            LOG_ERROR("Pathfind test: could not take both centre-line stones with the front walls");
+            ok = false;
+        } else {
+            LOG_INFO("Pathfind test: both centre-line stones taken with the two front walls");
+        }
+
+        // Leave the planner clean for anything that runs after.
+        bool none[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
+        pathfindSetGrippers(none);
+    }
+
+    // The exact re-rank visits candidates in shared-search order and prunes with a
+    // lower bound, so it must still land on a goal as good as planning every goal
+    // on its own: that is the property the ordering and pruning must not break.
+    {
+        position_t path[PATHFIND_MAX_POINTS];
+        double len = 0.0;
+
+        quarry_t stones[6];
+        for (int i = 0; i < 6; ++i) {
+            stones[i] = quarry_t{};
+            stones[i].pos = QUARRY_POSITION[i];
+            stones[i].stone_count = 1;
+        }
+        pathfindSetup(stones, 6, nullptr, 0, nullptr, 0);
+        pathfindSetOpponent(OPPONENT_POS_UNKNOWN);
+        bool none[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
+        pathfindSetGrippers(none);
+
+        const position_t start = {0.0, -1000.0, 0.0};
+        position_t goals[6];
+        position_t goalStones[6];
+        int goalCount = 0;
+        for (int i = 0; i < 6; ++i) {
+            for (int face = 0; face < PATHFIND_GRIPPER_COUNT; ++face) {
+                position_t reach{};
+                if (!pathfindTakePose(face, stones[i].pos, 0, reach)) continue;
+                goals[goalCount] = reach;
+                goalStones[goalCount] = stones[i].pos;
+                ++goalCount;
+                break;
+            }
+        }
+
+        if (goalCount < 5) {
+            LOG_ERROR("Pathfind test: only ", goalCount, " take poses to rank");
+            ok = false;
+        } else {
+            // Same turn pricing the planner uses: 300 mm per 180 deg.
+            constexpr double kTurnPerDeg = 300.0 / 180.0;
+            auto cost = [&](double length, const position_t& goal) {
+                double d = goal.a - start.a;
+                while (d > 180.0) d -= 360.0;
+                while (d < -180.0) d += 360.0;
+                return length + kTurnPerDeg * std::fabs(d);
+            };
+
+            double bestSingle = 1e18;
+            for (int i = 0; i < goalCount; ++i) {
+                if (pathfind(start, goals[i], path, len) < 2) continue;
+                bestSingle = std::min(bestSingle, cost(len, goals[i]));
+            }
+
+            int chosen = -1;
+            const int count =
+                pathfindBestExact(start, goals, goalStones, goalCount, path, len, chosen);
+            const bool reachable = count >= 2 && chosen >= 0 && chosen < goalCount;
+            const double chosenCost = reachable ? cost(len, goals[chosen]) : 1e18;
+            // The tolerance covers the retries: a goal can be takeable through the
+            // contact-clearance attempt even when its first plan fails.
+            if (bestSingle < 1e17 && (!reachable || chosenCost > bestSingle * 1.05 + 10.0)) {
+                LOG_ERROR("Pathfind test: re-rank chose ", int(chosenCost),
+                          " mm against a best single goal of ", int(bestSingle), " mm");
+                ok = false;
+            } else if (bestSingle < 1e17) {
+                LOG_INFO("Pathfind test: re-rank matched the best single goal (", int(chosenCost),
+                         " vs ", int(bestSingle), " mm over ", goalCount, " goals)");
+            }
+        }
+
+        pathfindSetGrippers(none);
     }
 
     if (ok) LOG_INFO("Pathfind test - all planning invariants hold");
