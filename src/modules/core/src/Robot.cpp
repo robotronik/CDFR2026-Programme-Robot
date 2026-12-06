@@ -436,9 +436,7 @@ void moveOpponentStep(TableState& table) {
 
 // Closest point on the polyline to `p`, with that segment's heading (a = 0 is
 // +x, a = 90 is +y). "Nudges" a drifted position back onto the path.
-void projectOntoPath(const position_t path[], int count, position_t p, position_t& onPath,
-                     double* arc_out = nullptr) {
-    if (arc_out != nullptr) *arc_out = 0.0;
+void projectOntoPath(const position_t path[], int count, position_t p, position_t& onPath) {
     if (count < 2) {
         onPath = count == 1 ? path[0] : p;
         return;
@@ -465,12 +463,6 @@ void projectOntoPath(const position_t path[], int count, position_t p, position_
     onPath.x = ax + (bx - ax) * bestT;
     onPath.y = ay + (by - ay) * bestT;
     onPath.a = std::atan2(by - ay, bx - ax) * 180.0 / M_PI;
-    if (arc_out != nullptr) {
-        double arc = 0.0;
-        for (int i = 1; i < bestSeg; ++i)
-            arc += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-        *arc_out = arc + std::hypot(bx - ax, by - ay) * bestT;
-    }
 }
 
 // Randomise the world (quarries, loose stone, opponent, grippers) and return a
@@ -708,31 +700,6 @@ double wrapDeg(double d) {
     return d;
 }
 
-// Heading the plan asks for at arc length `s`, interpolated the short way round
-// between waypoints. The DP stores one heading per sample, so this is what the
-// robot should be facing at that point of the path.
-double plannedHeadingAt(const position_t path[], int count, double s) {
-    if (count <= 0) return 0.0;
-    if (count == 1) return path[0].a;
-    double acc = 0.0;
-    for (int i = 1; i < count; ++i) {
-        const double seg = std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-        if (acc + seg >= s || i == count - 1) {
-            const double t = seg > 1e-9 ? std::max(0.0, std::min(1.0, (s - acc) / seg)) : 0.0;
-            return wrapDeg(path[i - 1].a + wrapDeg(path[i].a - path[i - 1].a) * t);
-        }
-        acc += seg;
-    }
-    return path[count - 1].a;
-}
-
-double pathLength(const position_t path[], int count) {
-    double total = 0.0;
-    for (int i = 1; i < count; ++i)
-        total += std::hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y);
-    return total;
-}
-
 // The sim is only there once it sits on the planned pose, position and heading.
 constexpr double kArriveMm = 1.0;
 constexpr double kArriveDeg = 1.0;
@@ -797,29 +764,19 @@ void reanchorStep(DriveControl& drive) {
         sim.y += ux * 12.0;
     }
 
-    // Nudge the position onto the cached path, then turn at the rate the plan asks
-    // for: the average rotation over the next 20 cm, applied per millimetre driven.
-    // Chasing the heading of the *next waypoint* was wrong - the DP pins its first
-    // sample to the current heading, so one waypoint ahead is almost the present
-    // heading and the displayed rotation fell further behind the plan the faster
-    // the plan turned. Averaging a window also smooths the 15 deg heading lattice.
-    position_t snapped;
-    double arc = 0.0;
-    projectOntoPath(planCache.path, planCache.count, sim, snapped, &arc);
-    constexpr double kRateWindowMm = 200.0;
-    const double ahead = std::min(arc + kRateWindowMm, pathLength(planCache.path, planCache.count));
-    const double window = std::max(1.0, ahead - arc);
-    const double ratePerMm =
-        wrapDeg(plannedHeadingAt(planCache.path, planCache.count, ahead) -
-                plannedHeadingAt(planCache.path, planCache.count, arc)) /
-        window;
-    // Cap on the step: the heading DP allows at least 15 deg per 30 mm sample even
-    // when carrying, i.e. 0.5 deg/mm, so the sim must be able to turn that fast or
-    // it falls behind a plan it was given.
+    // Turn towards the heading two waypoints ahead: sample 0 of the plan is the
+    // current heading, so sample 2 is where the robot should be facing shortly.
+    // Bounded by the turn rate the heading DP plans with (at least 15 deg per
+    // 30 mm sample), so the sim can always keep up with the plan it was given.
+    const int look = planCache.count > 2 ? 2 : planCache.count - 1;
     constexpr double kMaxTurnRatePerMm = 15.0 / 30.0;
-    const double maxTurn = kMaxTurnRatePerMm * step;
-    const double turn = std::max(-maxTurn, std::min(maxTurn, ratePerMm * step));
-    sim.a = wrapDeg(sim.a + turn);
+    const double maxTurn = kMaxTurnRatePerMm * std::max(step, 1.0);
+    const double dA = wrapDeg(planCache.path[look].a - sim.a);
+    sim.a = wrapDeg(sim.a + std::max(-maxTurn, std::min(maxTurn, dA)));
+
+    // Nudge the position onto the cached path, keep the live (rotating) heading.
+    position_t snapped;
+    projectOntoPath(planCache.path, planCache.count, sim, snapped);
     snapped.a = sim.a;
     drive.setCoordinates(snapped);
 
