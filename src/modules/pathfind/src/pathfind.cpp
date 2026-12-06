@@ -378,7 +378,7 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     constexpr double kSampleMm = 30.0;  // arc-length sample spacing
     constexpr double kSpinW = 1.0;      // cost per degree of rotation
     constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
-    constexpr double kTrackW = 0.8;     // pull toward the evenly spread reference heading
+    constexpr double kTrackW = 0.8;     // pull toward the early-turn reference heading
     constexpr double kClearW = 1.0;     // cost per mm under the comfortable clearance
     // Hard floor the footprint must keep from any collider at every sample, so
     // a heading choice can never make the body hug a stone. Soft target above
@@ -478,14 +478,19 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     const double maxTurn = std::max(rate * step, kStepDeg);
     std::vector<std::vector<double>> dp(N, std::vector<double>(K, planner::kInf));
     std::vector<std::vector<int>> prev(N, std::vector<int>(K, -1));
-    // Evenly spread reference heading along the path (start -> goal by arc
-    // length). Tracking it nudges the turn to be distributed instead of done in
-    // one burst, without changing the total rotation.
     const double delta = wrap180(goal_heading - start_heading);
+    // Reference heading to track: the net rotation, spent as early as the turn
+    // rate allows. The spin then happens where the corridor is wide instead of in
+    // the last metres in front of the quarry cluster - with a linear reference the
+    // rotation finished at 85% of the path (median, measured). Rate-limited on
+    // purpose: a reference asking for more than the robot can turn only pushes the
+    // DP to graze between samples, and a short path has nothing to front-load.
+    const double refRatePerMm = 0.75 * rate; // deg per mm
     dp[0][startIdx] = 0.0;
     for (int i = 1; i < N; ++i) {
         const double segTight = std::max(tight[i - 1], tight[i]);
-        const double ref = start_heading + delta * (double(i) / double(N - 1));
+        const double limit = refRatePerMm * double(i) * step;
+        const double ref = start_heading + std::max(-limit, std::min(limit, delta));
         for (int k = 0; k < K; ++k) {
             if (!feas[i][k]) continue;
             const double clrPen = kClearW * std::max(0.0, kSafeClearance - clr[i][k]);
