@@ -485,8 +485,7 @@ position_t randomizeWorld(TableState& table) {
     else if (roll < 80) wantStones = 2;
     else if (roll < 90) wantStones = 3;
     else if (roll < 96) wantStones = 4;
-    else if (roll < 99) wantStones = 5;
-    else wantStones = PATHFIND_GRIPPER_COUNT; // all of them
+    else wantStones = 5; // leave at least one face free so a stone can be taken
     for (int n = 0; n < wantStones; ++n) {
         int idx = rand() % PATHFIND_GRIPPER_COUNT;
         for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && grippers[idx]; ++guard)
@@ -501,31 +500,27 @@ position_t randomizeWorld(TableState& table) {
     return home;
 }
 
-// Gather candidate destinations from the current scene: an approach point next
-// to each quarry still holding stones, then the loose stones. Offset from the
-// target so the goal is not buried inside the stone.
+// Candidate destinations: for every free gripper face, the pose that takes each
+// quarry stone still on the table (then each loose stone). Ranking all of them
+// in one pathfindBest() picks the best quarry and gripper to use, mirroring the
+// actions. Faces are the outer loop so a capacity cut still covers every stone.
 int buildGoals(const TableState& table, position_t goals[], int maxGoals) {
-    auto approach_point = [](position_t target) {
-        const double len = std::sqrt(target.x * target.x + target.y * target.y);
-        if (len > 1e-6) {
-            target.x -= target.x / len * 650.0;
-            target.y -= target.y / len * 650.0;
-        }
-        target.a = randomRange(-180.0, 180.0);
-        return target;
-    };
-
     int goalCount = 0;
-    for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++i) {
-        if (table.quarry[i].stone_count <= 0) continue;
-        goals[goalCount++] = approach_point(table.quarry[i].pos);
-    }
-    for (int i = 0; i < table.looseStoneCount && goalCount < maxGoals; ++i) {
-        if (table.looseStones[i].stone_count <= 0) continue;
-        goals[goalCount++] = approach_point(table.looseStones[i].pos);
+    for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
+        if (!pathfindGripperAvailable(face)) continue;
+        for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++i) {
+            if (table.quarry[i].stone_count <= 0) continue;
+            position_t pose;
+            if (pathfindTakePose(face, table.quarry[i].pos, pose)) goals[goalCount++] = pose;
+        }
+        for (int i = 0; i < table.looseStoneCount && goalCount < maxGoals; ++i) {
+            if (table.looseStones[i].stone_count <= 0) continue;
+            position_t pose;
+            if (pathfindTakePose(face, table.looseStones[i].pos, pose)) goals[goalCount++] = pose;
+        }
     }
     if (goalCount < 2) {
-        // Keep the demo meaningful when few stones are on the table.
+        // Keep the demo meaningful when no gripper is free or no stone is left.
         goals[goalCount++] = {-300.0, -900.0, randomRange(-180.0, 180.0)};
         goals[goalCount++] = {300.0, 900.0, randomRange(-180.0, 180.0)};
     }
