@@ -380,6 +380,32 @@ PlanCache planCache;
 unsigned long lastFullPlanMs = 0;
 bool firstPlan = true;
 
+// Test-mode opponent motion: constant velocity, bouncing off the side walls so
+// the display shows the opponent moving (and the robot replanning around it).
+struct OpponentMotion {
+        double vx = 0.0;
+        double vy = 0.0;
+};
+OpponentMotion opponentMotion;
+
+constexpr double kOpponentSpeed = 5.0; // mm per loop step
+constexpr double kOpponentMaxX = 780.0;
+constexpr double kOpponentMaxY = 1050.0;
+
+void moveOpponentStep(TableState& table) {
+    table.opponentPos.x += opponentMotion.vx;
+    table.opponentPos.y += opponentMotion.vy;
+    if (table.opponentPos.x > kOpponentMaxX || table.opponentPos.x < -kOpponentMaxX) {
+        opponentMotion.vx = -opponentMotion.vx;
+        table.opponentPos.x = std::clamp(table.opponentPos.x, -kOpponentMaxX, kOpponentMaxX);
+    }
+    if (table.opponentPos.y > kOpponentMaxY || table.opponentPos.y < -kOpponentMaxY) {
+        opponentMotion.vy = -opponentMotion.vy;
+        table.opponentPos.y = std::clamp(table.opponentPos.y, -kOpponentMaxY, kOpponentMaxY);
+    }
+    pathfindSetOpponent(table.opponentPos);
+}
+
 // Closest point on the polyline to `p`, with that segment's heading (a = 0 is
 // +x, a = 90 is +y). "Nudges" a drifted position back onto the path.
 void projectOntoPath(const position_t path[], int count, position_t p, position_t& onPath) {
@@ -437,6 +463,11 @@ position_t randomizeWorld(TableState& table) {
     table.opponentPos.x = randomRange(-780.0, 780.0);
     table.opponentPos.y = randomRange(-1050.0, 1050.0);
     table.opponentPos.a = 0.0;
+
+    // Give it a random drift so it keeps moving between plans.
+    const double dir = randomRange(0.0, 2.0 * M_PI);
+    opponentMotion.vx = std::cos(dir) * kOpponentSpeed;
+    opponentMotion.vy = std::sin(dir) * kOpponentSpeed;
 
     // Push the fresh zones and opponent to the planner.
     pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
@@ -612,6 +643,10 @@ void Robot::runTests() {
         * They will be executed in loop until the program is stopped.
     */
     const unsigned long now = _millis();
+
+    // The opponent keeps moving every step, whether the robot re-anchors or
+    // replans, so the planner reacts to a dynamic obstacle.
+    moveOpponentStep(table);
 
     if (firstPlan) {
         // First scenario: fresh world, plan from home.
