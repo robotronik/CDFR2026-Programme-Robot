@@ -86,6 +86,12 @@ repeat the expensive visibility search 20 times; instead:
 The cost is therefore near a single plan rather than 20, which is what makes
 weighing many stones/quarries affordable inside one control tick.
 
+Ranking prices the turn as well as the drive: `pathfindGoalCost` adds
+`300 mm / 180 deg` per degree of net spin to the geometric length (using the
+short way round). So a goal 100 mm away that needs a 180 deg turn costs
+`100 + 300 = 400 mm` and loses to a 250 mm goal that is already aligned — the
+robot no longer prefers a close target that would force a big spin.
+
 ## Code layout
 
 | File | Contents |

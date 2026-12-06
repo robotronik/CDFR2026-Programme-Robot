@@ -26,6 +26,13 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
 /// Upper bound on the goals pathfindBest() can consider in one call.
 constexpr int PATHFIND_MAX_GOALS = 20;
 
+/// Estimated drive cost of a candidate goal, in millimetres: the geometric path
+/// length plus the spin needed to finish at its heading, priced so that 180 deg
+/// of turning costs about 300 mm of driving. This keeps a very close goal that
+/// needs a big turn from looking cheaper than a slightly farther aligned one.
+/// `length_mm` may be +inf (unreachable), which propagates.
+double pathfindGoalCost(double length_mm, double start_heading, double goal_heading);
+
 /// Plans to the cheapest reachable of several goals using one shared search.
 ///
 /// All goals are ranked in a single geometric search (one configuration space,

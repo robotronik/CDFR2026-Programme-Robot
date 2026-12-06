@@ -1,4 +1,7 @@
+#include <cmath>
+
 #include "navigation/convexPathfind.hpp"
+#include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 
 using namespace planner;
@@ -113,6 +116,35 @@ bool test_pathfind() {
         const MultiPlanOutput empty = plan_path_best(in, nullptr, 0);
         if (empty.found || empty.goal_index != -1) {
             LOG_ERROR("Pathfind test: empty multi-goal search reported a path");
+            ok = false;
+        }
+    }
+
+    // Goal ranking must price the turn: a close goal needing a big spin must
+    // not beat a slightly farther, already-aligned one. 180 deg ~= 300 mm.
+    {
+        const double kPerDeg = 300.0 / 180.0;
+        const double close_big_turn = pathfindGoalCost(100.0, 0.0, 180.0); // 100 + 300
+        const double far_aligned = pathfindGoalCost(250.0, 0.0, 0.0);      // 250
+        const double far_big_turn = pathfindGoalCost(400.0, 0.0, 180.0);   // 400 + 300
+        if (!(close_big_turn > far_aligned)) {
+            LOG_ERROR("Pathfind test: close big-turn goal was not penalised");
+            ok = false;
+        }
+        if (!(far_big_turn > far_aligned)) {
+            LOG_ERROR("Pathfind test: turn cost ranked a big turn below a straight shot");
+            ok = false;
+        }
+        // The net turn uses the short way across the +/-180 seam: 170 -> -170 is
+        // +20 deg, not -340.
+        const double seam = pathfindGoalCost(0.0, 170.0, -170.0);
+        if (std::fabs(seam - kPerDeg * 20.0) > 1e-6) {
+            LOG_ERROR("Pathfind test: turn cost does not use the shortest way round");
+            ok = false;
+        }
+        // An unreachable goal (infinite length) stays unreachable.
+        if (pathfindGoalCost(kInf, 0.0, 90.0) != kInf) {
+            LOG_ERROR("Pathfind test: turn cost on an infinite length is not infinite");
             ok = false;
         }
     }

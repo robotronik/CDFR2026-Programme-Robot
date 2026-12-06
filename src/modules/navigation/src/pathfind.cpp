@@ -165,6 +165,11 @@ double wrap180(double d) {
     return d;
 }
 
+// Pricing a turn as distance when ranking candidate goals: 180 deg of spin is
+// worth roughly 300 mm of driving, so a very close goal that needs a big turn
+// is not falsely cheaper than a slightly farther, already-aligned one.
+constexpr double TURN_MM_PER_DEG = 300.0 / 180.0;
+
 // Point at arc length `s` along the polyline.
 Vec point_at(const std::vector<Vec>& poly, double s) {
     for (size_t i = 1; i < poly.size(); ++i) {
@@ -557,6 +562,10 @@ int planOrderedGoals(position_t start, const position_t goals[], const int order
 
 } // namespace
 
+double pathfindGoalCost(double length_mm, double start_heading, double goal_heading) {
+    return length_mm + TURN_MM_PER_DEG * std::fabs(wrap180(goal_heading - start_heading));
+}
+
 int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm) {
     path_length_mm = 1e6;
 
@@ -626,7 +635,10 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     const planner::MultiPlanOutput ranked =
         planner::plan_path_best(state.input, ranked_goals, goal_count);
 
-    // Order by the shared-search cost, cheapest first; unreachable goals last.
+    // Order by estimated drive cost: the shared geometric length plus the spin
+    // needed to end at the goal heading. A close goal that needs a big turn is
+    // therefore not preferred over a slightly farther, already-aligned one.
+    // Unreachable goals (infinite length) sort last.
     int order[PATHFIND_MAX_GOALS];
     int order_count = 0;
     std::array<bool, PATHFIND_MAX_GOALS> used{};
@@ -634,8 +646,10 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
         int pick = -1;
         double best = planner::kInf;
         for (int i = 0; i < goal_count; ++i) {
-            if (used[i] || ranked.goal_cost[i] >= best) continue;
-            best = ranked.goal_cost[i];
+            if (used[i]) continue;
+            const double cost = pathfindGoalCost(ranked.goal_cost[i], start.a, goals[i].a);
+            if (cost >= best) continue;
+            best = cost;
             pick = i;
         }
         if (pick < 0) break;
