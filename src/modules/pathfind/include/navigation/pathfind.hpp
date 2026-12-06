@@ -33,7 +33,7 @@ bool pathfindTakePose(int face, position_t stone, position_t& out);
 /// refused because they would leave the table, and poses refused because the
 /// gripper could not reach the stone at the nominal standoff.
 void pathfindResetTakePoseRefusals();
-void pathfindTakePoseRefusals(int& off_table, int& unreachable);
+void pathfindTakePoseRefusals(int& off_table, int& unreachable, int& blocked);
 
 /// Plans a path around the stones, wall areas and opponent.
 ///
@@ -73,8 +73,11 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
 /// length + turn cost (like the actions). Use this when candidates sit close to
 /// obstacles, where the shared-disc ranking of pathfindBest() is too
 /// conservative and would skip them.
-int pathfindBestExact(position_t start, const position_t goals[], int goal_count, position_t path[],
-                      double& path_length_mm, int& chosen_index);
+/// `targetStones[i]`, when non-null, is the stone goal `i` takes: that stone is
+/// exempt from the driving clearance (the robot may touch it, not cross it).
+int pathfindBestExact(position_t start, const position_t goals[], const position_t targetStones[],
+                      int goal_count, position_t path[], double& path_length_mm,
+                      int& chosen_index);
 
 /// Re-anchors a cached path to a new start, without any visibility search.
 ///

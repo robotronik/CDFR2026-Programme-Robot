@@ -2,7 +2,8 @@
 
 The planner works in continuous space, not on a grid. The robot is a convex
 polygon (a 400 mm equilateral triangle with a **flat side facing forward**, one
-vertex pointing back), stones are rotated rectangles and the opponent is a
+vertex pointing back, every corner cut by 80 mm because the real body is not a
+sharp triangle), stones are rotated rectangles and the opponent is a
 400 x 400 mm octagon, so the robot is never approximated by a circle.
 
 ## How it works
@@ -36,17 +37,28 @@ Then heading is assigned afterwards, so the plan is drivable and smooth:
    tighter when a stone is carried. The **last sample is pinned to `goal.a`**, so
    the robot arrives already facing the target — no arrive-then-spin. Feasibility
    needs the exact footprint to keep the required gap (`REQUIRED_CLEARANCE`,
-   30 mm) from every collider at every sample, so it never picks a heading that
+   15 mm) from every collider at every sample, so it never picks a heading that
    hugs a stone; it also pulls toward a little more room. The final path is
-   re-checked at five points per segment and any segment under 30 mm is
-   widened and re-planned; a path that still cannot reach 30 mm is refused
-   (returns no path) rather than hugging an object. If any sample has no
-   feasible heading, the
-   geometry is impossible and the planner falls back (widen clearance / disc).
-4. **Re-tweak if it grazes between samples.** The footprint is re-checked at the
+   re-checked at five points per segment and any segment under 15 mm is
+   widened and re-planned; a path that still cannot reach 15 mm is refused
+   (returns no path) rather than hugging an object.
+
+   Obstacles farther than the footprint's radius plus the requirement are
+   skipped per sample: no heading can bring a part that close, so the DP only
+   tests the handful of stones actually beside the corridor.
+4. **Retry with more room.** A heading failure means the geometric corridor
+   cannot be driven: either a sample has no feasible heading at all, or the turn
+   budget cannot reach the goal heading. Both are answered by widening the search
+   shape and planning again (a different corridor is often feasible), and the
+   wider shape also gives the DP more headings to choose from. The retries are
+   bounded (6 attempts, ending with a disc footprint that fits at any heading),
+   and the exact clearance check runs at the end regardless.
+5. **Re-tweak if it grazes between samples.** The footprint is re-checked at the
    segment midpoints; a remaining graze widens the clearance and re-plans. When a
    stone is carried the footprint is large and many tight tables are genuinely
-   unreachable — that is reported as "no path", not a graze.
+   unreachable — that is reported as "no path", not a graze. The retry loop
+   stops when the re-rank's hard time budget is spent, so one awkward goal
+   cannot stall the 20 ms control loop on its own.
 
 Turning is never instant: `path[i].a` changes by a bounded amount per unit
 distance, which is what stopped the robot spinning 180° over 20 cm, and the DP
@@ -70,8 +82,10 @@ A goal inside a `C_obs` cannot be reached: `pathfind()` returns 0 and logs why.
 The robot can hold up to six stones, one per gripper face (wall 1-4, gate 1-2),
 each a 320 x 110 mm block placed at a fixed offset in the robot frame (copied
 from `rework_pathfinding`). `pathfindSetGrippers(bool[6])` marks which faces
-carry a stone; the planning footprint becomes the convex hull of the chassis
-plus those stone blocks, so paths account for the real silhouette. Test mode
+carry a stone; the planning footprint is the chassis plus each stone block as a
+separate convex part, and their hull is only used as a cheap conservative
+pre-test. Carrying a stone therefore does not fill the notch between the
+grippers, which is real space the robot can drive into. Test mode
 starts with every gripper empty and fills one face per quarry stone it picks
 up, so the footprint grows and the planned path changes as it collects stones.
 
@@ -102,6 +116,28 @@ repeat the expensive visibility search 20 times; instead:
 
 The cost is therefore near a single plan rather than 20, which is what makes
 weighing many stones/quarries affordable inside one control tick.
+
+### The exact re-rank
+
+`pathfindBestExact` is the variant that compares candidates on their **exact**
+plan instead of trusting the ranking: every candidate gets its own `planOneGoal`
+(tight footprint, contact exception for its own target stone, heading DP,
+verification). That is tens of milliseconds per goal, so the same shared search
+is used as an **ordering** pass over the whole set:
+
+- one `plan_path_best` on the chassis disc (a few ms, skipped below 5 goals)
+  gives an optimistic length per goal, and candidates are visited cheapest first;
+- the visit order is not monotonic in the lower bound used for pruning, so the
+  loop carries suffix minima of that bound and stops as soon as *no* remaining
+  candidate could beat the plan in hand;
+- a goal the shared search cannot reach is *tried last*, never dropped: the disc
+  ignores the carried stones, so it can be pessimistic about a real solution;
+- the soft/hard budgets (100/150 ms) are measured from the start of the ranking,
+  and each goal's retry loop is bounded by the same deadline.
+
+Measured over ~450 re-ranks per build, the ordering pass costs ~4 ms on a
+many-goal set and takes the 90th percentile re-rank from 75 ms to 45 ms while
+leaving the median (few goals) untouched.
 
 Ranking prices the turn as well as the drive: `pathfindGoalCost` adds
 `300 mm / 180 deg` per degree of net spin to the geometric length (using the
@@ -181,8 +217,11 @@ display shows continuous motion:
   planned exactly and compared with
   `pathfindGoalCost` (path **+ turn**, 300 mm per 180°) via
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
-  represent poses that sit ~5 cm from a stone, so it would skip them. The
-  chosen pose leaves the gripper about 5 cm short of the stone, measured on the
+  represent poses that sit ~7 cm from a stone, so it would skip them. Candidates
+  are tried cheapest-lower-bound first (straight line + turn) and the loop stops
+  as soon as the remaining bounds cannot beat the best, so a re-rank does not
+  plan all 32 candidates when one is clearly best. The
+  chosen pose leaves the gripper about 7 cm short of the stone, measured on the
   quarry's own axis so the last approach runs straight along the gripper normal.
   The gripper only reaches the stone at that distance, so a face whose footprint
   cannot clear the stone there (another stone in the way, or carried stones in
