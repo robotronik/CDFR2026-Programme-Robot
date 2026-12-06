@@ -899,7 +899,7 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     const Vec back{std::cos(backRad), std::sin(backRad)}; // from the stone toward the robot
     const double alongAxis = (grab - stonePos).dot(back); // grab pose position on that axis
 
-    constexpr double kTakeStandoff = 80.0;
+    constexpr double kTakeStandoff = 50.0;
 
     // Only the quarries in the middle of the table have two usable approach
     // sides; for one against a wall the outward pose is off the table. The pose
@@ -912,7 +912,7 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin)
         return false;
 
-    // Stop with the gripper ~80 mm short of the stone, measured on the axis.
+    // Stop with the gripper ~50 mm short of the stone, measured on the axis.
     // Already-carried stones can reach far past the reference point, so first back
     // off by however far the footprint reaches toward this stone: parking inside
     // the quarry cluster would just put the pose inside a neighbour's clearance.
