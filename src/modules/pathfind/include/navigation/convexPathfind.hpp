@@ -28,6 +28,9 @@ struct PlanInput {
 
         // Set use_border = false to plan on an unbounded plane.
         bool use_border = true;
+        // Obstacle slot to ignore while planning (e.g. the stone being taken,
+        // which the robot is allowed to drive right up to).
+        int ignore_obstacle = -1;
         double table_half_x = 1000.0;
         double table_half_y = 1500.0;
 };

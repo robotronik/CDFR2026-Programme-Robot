@@ -137,7 +137,10 @@ void collectRawObstacles(const PlanInput& in, std::vector<Polygon>& out) {
         out.push_back(Polygon::rectangle(-hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
         out.push_back(Polygon::rectangle(hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
     }
-    for (int i = 0; i < in.obstacle_count; ++i) out.push_back(in.obstacles[i].poly);
+    for (int i = 0; i < in.obstacle_count; ++i) {
+        if (i == in.ignore_obstacle) continue;
+        out.push_back(in.obstacles[i].poly);
+    }
 }
 
 double lerp_angle(double a, double b, double t) {
@@ -772,8 +775,9 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     return count;
 }
 
-int pathfindBestExact(position_t start, const position_t goals[], int goal_count,
-                      position_t path[], double& path_length_mm, int& chosen_index) {
+int pathfindBestExact(position_t start, const position_t goals[], const position_t targetStones[],
+                      int goal_count, position_t path[], double& path_length_mm,
+                      int& chosen_index) {
     path_length_mm = 1e6;
     chosen_index = -1;
     if (goals == nullptr || goal_count <= 0) return 0;
@@ -781,22 +785,42 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
 
     rebuildObstacles();
 
-    std::vector<Polygon> raw;
-    collectRawObstacles(state.input, raw);
-
     const Polygon footprint = buildFootprintPolygon();
     bool carrying = false;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
     // Plan every candidate exactly and compare length + turn, like the actions.
-    // The shared-disc ranking of pathfindBest() marks take poses that sit close
-    // to a stone as unreachable (the disc is far more conservative than the real
-    // footprint), so it would skip exactly the low-turn gripper poses we want.
+    // For each goal, the stone it is taking is ignored as an obstacle so the
+    // robot may drive right up to it instead of keeping full clearance from it.
     GoalPlan best;
     int bestIndex = -1;
+    int bestIgnore = -1;
     double bestCost = planner::kInf;
     int blocked = 0, unreachable = 0;
     for (int i = 0; i < goal_count; ++i) {
+        int ignore = -1;
+        if (targetStones != nullptr) {
+            const position_t& stone = targetStones[i];
+            for (int j = 0; j < state.input.obstacle_count; ++j) {
+                if (state.obstacleType[j] != ObstacleType::Stone) continue;
+                const Polygon& poly = state.input.obstacles[j].poly;
+                if (poly.n <= 0) continue;
+                double cx = 0.0, cy = 0.0;
+                for (int k = 0; k < poly.n; ++k) {
+                    cx += poly.pts[k].x;
+                    cy += poly.pts[k].y;
+                }
+                cx /= poly.n;
+                cy /= poly.n;
+                if (std::fabs(cx - stone.x) < 1.0 && std::fabs(cy - stone.y) < 1.0) {
+                    ignore = j;
+                    break;
+                }
+            }
+        }
+        state.input.ignore_obstacle = ignore;
+        std::vector<Polygon> raw;
+        collectRawObstacles(state.input, raw);
         const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw);
         if (!cand.have || cand.plan.point_count <= 0) {
             if (cand.goal_blocked)
@@ -810,8 +834,12 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
             bestCost = cost;
             best = cand;
             bestIndex = i;
+            bestIgnore = ignore;
         }
     }
+    // Keep the chosen goal's stone ignored: pathfindReanchor() reuses the current
+    // obstacle set, so the take pose must stay valid on the way there.
+    state.input.ignore_obstacle = bestIndex >= 0 ? bestIgnore : -1;
 
     if (bestIndex < 0) {
         LOG_WARNING("Pathfinding: no goal reachable from (", int(start.x), ",", int(start.y), "): ",
@@ -894,9 +922,10 @@ bool pathfindTakePose(int face, position_t stone, position_t& out) {
     const double grabDist = (grab - stonePos).norm();
 
     // Stop with the gripper ~80 mm short of the stone, but back off further when
-    // the stones already carried stick out toward the target: otherwise the goal
-    // sits inside the target stone's configuration obstacle and the plan is
-    // rejected even though a path exists.
+    // the stones already carried stick out toward the target. The target stone
+    // itself is ignored while planning (see pathfindBestExact), but a big
+    // footprint still sweeps neighbouring stones' configuration obstacles, so
+    // the pose has to stay clear of them.
     constexpr double kTakeStandoff = 80.0;
     double standoff = kTakeStandoff;
     const Polygon footprint = buildFootprintPolygon();
