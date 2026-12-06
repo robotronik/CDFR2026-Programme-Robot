@@ -566,11 +566,13 @@ bool pickupStone(TableState& table) {
     stone.stone_count = 0;
     simGrippers[face] = true;
     pathfindSetGrippers(simGrippers);
-    const position_t& at = planCache.chosenGoal;
+    const position_t& at = planCache.simStart;
+    const double residual =
+        std::hypot(at.x - planCache.chosenGoal.x, at.y - planCache.chosenGoal.y);
     LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face, " at (", int(at.x),
-             ",", int(at.y), ",", int(at.a), ") | grippers=", int(simGrippers[0]),
-             int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]), int(simGrippers[4]),
-             int(simGrippers[5]));
+             ",", int(at.y), ",", int(at.a), ") off by ", residual, " mm | grippers=",
+             int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]),
+             int(simGrippers[4]), int(simGrippers[5]));
     return true;
 }
 
@@ -653,11 +655,16 @@ double wrapDeg(double d) {
     return d;
 }
 
+// The sim is only there once it sits on the planned pose, position and heading.
+constexpr double kArriveMm = 1.0;
+constexpr double kArriveDeg = 1.0;
+
 bool arrivedAtTarget() {
     if (planCache.chosen < 0) return false;
     const double dx = planCache.simStart.x - planCache.chosenGoal.x;
     const double dy = planCache.simStart.y - planCache.chosenGoal.y;
-    return dx * dx + dy * dy < 80.0 * 80.0;
+    if (dx * dx + dy * dy > kArriveMm * kArriveMm) return false;
+    return std::fabs(wrapDeg(planCache.simStart.a - planCache.chosenGoal.a)) <= kArriveDeg;
 }
 
 // Cheap per-step update: move the simulated robot along the cached path (with
@@ -666,6 +673,31 @@ bool arrivedAtTarget() {
 // heading DP — no visibility search. Sets planCache.have = false when it can no
 // longer re-anchor (caller re-plans).
 void reanchorStep(DriveControl& drive) {
+    // Final approach: re-anchoring a near-zero-length remainder is infeasible for
+    // the heading DP, so inside 80 mm drive straight onto the goal pose and turn
+    // onto its heading, with no path projection or drift to fight. That is what
+    // lands the robot exactly on the target instead of stopping a cm short.
+    if (planCache.chosen >= 0) {
+        const double gdx = planCache.chosenGoal.x - planCache.simStart.x;
+        const double gdy = planCache.chosenGoal.y - planCache.simStart.y;
+        const double gd = std::sqrt(gdx * gdx + gdy * gdy);
+        if (gd < 80.0) {
+            constexpr double kMaxTurnDeg = 6.0;
+            position_t landing = planCache.simStart;
+            const double step = std::min(8.0, gd);
+            if (gd > 1e-9) {
+                landing.x += gdx / gd * step;
+                landing.y += gdy / gd * step;
+            }
+            const double turn = wrapDeg(planCache.chosenGoal.a - landing.a);
+            landing.a = wrapDeg(landing.a + std::max(-kMaxTurnDeg, std::min(kMaxTurnDeg, turn)));
+            drive.setCoordinates(landing);
+            planCache.simStart = landing;
+            drive.target = planCache.chosenGoal;
+            return;
+        }
+    }
+
     if (planCache.count < 2) {
         // Nothing left to trim; keep the plan only if we are basically there
         // (the caller turns that into a fresh scenario), else re-plan.
@@ -698,17 +730,6 @@ void reanchorStep(DriveControl& drive) {
     projectOntoPath(planCache.path, planCache.count, sim, snapped);
     snapped.a = sim.a;
     drive.setCoordinates(snapped);
-
-    // Close enough: stop trimming and let the caller start a fresh scenario.
-    // Re-anchoring a near-zero-length remainder would make the heading DP
-    // infeasible (it cannot spin that far in that little distance).
-    const double gdx = snapped.x - planCache.chosenGoal.x;
-    const double gdy = snapped.y - planCache.chosenGoal.y;
-    if (gdx * gdx + gdy * gdy < 80.0 * 80.0) {
-        planCache.simStart = snapped;
-        drive.target = planCache.chosenGoal;
-        return;
-    }
 
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
@@ -751,10 +772,6 @@ void Robot::runTests() {
     // next best target in the same world (no re-roll). Checked before the
     // failure branch so arriving right at the goal still counts.
     if (arrivedAtTarget()) {
-        // The sim drives loosely along the path, so land it exactly on the pose
-        // the plan picked: the pickup happens at that take position and the next
-        // plan starts from it, rather than from wherever the drift left the robot.
-        drive.setCoordinates(planCache.chosenGoal);
         pickupStone(table);
         lastFullPlanMs = now;
         recoveryStartMs = 0;
