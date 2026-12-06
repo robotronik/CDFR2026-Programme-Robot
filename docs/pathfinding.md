@@ -164,11 +164,14 @@ display shows continuous motion:
 
 - a **full** multi-goal calculation at the start, then every 5 s
   (and immediately whenever the robot reaches its target); a failed plan is
-  retried for up to 2 s, then the world is re-rolled. The candidates are, for
-  every **free gripper face**, the pose that takes each quarry stone still on
-  the table, so it chooses the best quarry *and* gripper together, like the
-  actions do (a loose stone lying on the table is just an obstacle, never a
-  target). Each candidate is planned exactly and compared with
+  retried for up to 2 s, then the world is re-rolled. The robot starts on the
+  yellow (-y) side. The candidates are, for every **free gripper face** and
+  **both approach sides** of a stone, the pose that takes each quarry stone
+  still on the table, so it chooses the best quarry *and* gripper together,
+  like the actions do (a loose stone lying on the table is just an obstacle,
+  never a target). The candidate cap is split evenly across the face/side pairs
+  so no gripper and no quarry drops out of the ranking. Each candidate is
+  planned exactly and compared with
   `pathfindGoalCost` (path **+ turn**, 300 mm per 180°) via
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
   represent poses that sit ~8 cm from a stone, so it would skip them. The

@@ -19,6 +19,14 @@ bool pathfindGripperAvailable(int face);
 /// Poses the robot so gripper face `face` lines up with `stone`, kept a standoff
 /// in front of it so the goal is drivable. The heading aligns the face with the
 /// stone. Returns false for an invalid or occupied face.
+///
+/// A stone can be gripped from either of its two faces, so `side` selects the
+/// approach: 0 puts the robot on the stone's -`a` side, 1 on the opposite side
+/// with the heading turned 180 degrees. Both are geometrically valid; which one
+/// is usable depends on what surrounds the stone.
+bool pathfindTakePose(int face, position_t stone, int side, position_t& out);
+
+/// Same, approaching from side 0.
 bool pathfindTakePose(int face, position_t stone, position_t& out);
 
 /// Plans a path around the stones, wall areas and opponent.
@@ -28,8 +36,9 @@ bool pathfindTakePose(int face, position_t stone, position_t& out);
 /// @return number of points written, or 0 when the goal is unreachable
 int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm);
 
-/// Upper bound on the goals pathfindBest() can consider in one call.
-constexpr int PATHFIND_MAX_GOALS = 20;
+/// Upper bound on the goals pathfindBest() and pathfindBestExact() can consider
+/// in one call.
+constexpr int PATHFIND_MAX_GOALS = 32;
 
 /// Estimated drive cost of a candidate goal, in millimetres: the geometric path
 /// length plus the spin needed to finish at its heading, priced so that 180 deg
