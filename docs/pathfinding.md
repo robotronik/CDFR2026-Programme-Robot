@@ -131,9 +131,9 @@ robot no longer prefers a close target that would force a big spin.
   point's `a`. Its front is the flat side at +x.
 - `path` carries a heading `a` per point, so the display draws the footprint at
   every pose and an arrow marking which way is forward.
-- The table border walls (the field's bounding polygon), the wall elements and
-  the protected corner zones are still used for planning but are not exported;
-  the display shows only stones, the opponent, the robot and the path.
+- The table border walls (the field's bounding polygon) and the wall elements
+  are still used for planning but are not exported; the display shows stones,
+  the opponent, the protected corner zones, the robot and the path.
 
 
 The table state also carries the **quarries** (fixed game positions from
