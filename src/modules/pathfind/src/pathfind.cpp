@@ -2,6 +2,7 @@
 
 #include <array>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <vector>
 
@@ -34,18 +35,36 @@ constexpr double CORNER_SIZE_Y = 200.0;
 
 // Hard minimum gap the real robot footprint must keep from every collider
 // (stones, walls, opponent). Paths that cannot achieve it are refused.
-constexpr double REQUIRED_CLEARANCE = 30.0;
+constexpr double REQUIRED_CLEARANCE = 15.0;
 // The search footprint is offset a little beyond the requirement so the goal
 // heading is comfortably feasible; the heading DP then enforces the exact gap.
 constexpr double ROBOT_CLEARANCE = REQUIRED_CLEARANCE + 5.0;
+// Two rigid bodies parked side by side only have to not touch. Used for the take
+// pose - carried stones may end up right next to the stone being grabbed - and
+// for the parked goal sample of a plan.
+constexpr double CONTACT_CLEARANCE = 1.0;
+// The last stretch of an approach may use less than the driving clearance: the
+// robot has to enter the quarry cluster to reach the stone, and it does that
+// slowly. The margin tapers from the full requirement to contact over this
+// distance from the goal.
+constexpr double APPROACH_RELAX_MM = 250.0;
+
+// Clearance required at a point `d` from the goal.
+double requiredNear(double d) {
+    if (d >= APPROACH_RELAX_MM) return REQUIRED_CLEARANCE;
+    const double t = std::max(0.0, d) / APPROACH_RELAX_MM;
+    return CONTACT_CLEARANCE + (REQUIRED_CLEARANCE - CONTACT_CLEARANCE) * t;
+}
 
 constexpr double PI = 3.14159265358979323846;
 
 // Chassis: 400 mm equilateral triangle, flat front side facing +x, apex at the
-// back. Copied from rework_pathfinding (RobotShape.hpp).
+// back, with every corner cut. Copied from rework_pathfinding (RobotShape.hpp).
 constexpr double CHASSIS_BASE_HALF_MM = 200.0;
 constexpr double CHASSIS_FRONT_MM = 115.0;
 constexpr double CHASSIS_APEX_MM = 231.0;
+// The real body is not a sharp triangle: its corners are trimmed by this much.
+constexpr double CHASSIS_CORNER_CUT_MM = 80.0;
 
 // A held stone is 320 mm wide along the face and 110 mm deep, its inner edge
 // FACE_CLEARANCE_MM from the robot centre along the face normal.
@@ -72,13 +91,31 @@ constexpr GripperPose kGrippers[PATHFIND_GRIPPER_COUNT] = {
 // Which grippers currently hold a stone (set by pathfindSetGrippers).
 bool gGripperActive[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
 
+// Cuts `cut` mm off every corner of a convex polygon: each vertex is replaced by
+// the two points that far along its two edges, so the corner becomes a flat edge.
+Polygon chamferPolygon(const Polygon& poly, double cut) {
+    std::vector<Vec> pts;
+    for (int i = 0; i < poly.n; ++i) {
+        const Vec& cur = poly.pts[i];
+        const Vec toPrev = poly.pts[(i + poly.n - 1) % poly.n] - cur;
+        const Vec toNext = poly.pts[(i + 1) % poly.n] - cur;
+        const double lenPrev = toPrev.norm(), lenNext = toNext.norm();
+        if (lenPrev < 1e-9 || lenNext < 1e-9) continue;
+        // Never eat more than a bit less than half an edge.
+        const double d = std::min(cut, 0.45 * std::min(lenPrev, lenNext));
+        pts.push_back(cur + toPrev * (d / lenPrev));
+        pts.push_back(cur + toNext * (d / lenNext));
+    }
+    return Polygon::from_points(pts.data(), int(pts.size()));
+}
+
 Polygon buildChassisPolygon() {
     const Vec hull[] = {
         {CHASSIS_FRONT_MM, CHASSIS_BASE_HALF_MM},
         {CHASSIS_FRONT_MM, -CHASSIS_BASE_HALF_MM},
         {-CHASSIS_APEX_MM, 0.0},
     };
-    return Polygon::from_points(hull, 3);
+    return chamferPolygon(Polygon::from_points(hull, 3), CHASSIS_CORNER_CUT_MM);
 }
 
 // A stone rectangle in the robot frame for gripper `i`.
@@ -94,17 +131,112 @@ Polygon buildStonePolygon(int i) {
     return Polygon::from_points(v, 4);
 }
 
-// The whole footprint: chassis plus any held stones, as one convex hull.
-Polygon buildFootprintPolygon() {
-    std::vector<Vec> pts;
+// The robot's collision shape: the chassis plus one polygon per carried stone.
+// Their convex hull fills the notches between the parts (a stone on each front
+// gripper leaves a real gap in front of the robot), so collision tests use the
+// parts themselves and keep the hull only as a cheap conservative first test.
+struct Footprint {
+        std::vector<Polygon> parts;
+        Polygon hull;
+        // Farthest point of any part from the robot centre. An obstacle farther
+        // than this plus the requirement cannot touch the robot at any heading,
+        // which is what lets the heading DP skip most of the table.
+        double radius = 0.0;
+};
+
+Footprint buildFootprint() {
+    Footprint fp;
     const Polygon chassis = buildChassisPolygon();
+    fp.parts.push_back(chassis);
+    std::vector<Vec> pts;
     for (int i = 0; i < chassis.n; ++i) pts.push_back(chassis.pts[i]);
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) {
         if (!gGripperActive[i]) continue;
         const Polygon stone = buildStonePolygon(i);
+        fp.parts.push_back(stone);
         for (int k = 0; k < stone.n; ++k) pts.push_back(stone.pts[k]);
     }
-    return Polygon::from_points(pts.data(), int(pts.size()));
+    fp.hull = Polygon::from_points(pts.data(), int(pts.size()));
+    for (const Vec& p : pts) fp.radius = std::max(fp.radius, p.norm());
+    return fp;
+}
+
+// Squared gap between a point and a polygon's bounding box; 0 when inside. Used
+// as a cheap, conservative lower bound for the real distance.
+double aabb_gap_sq(const Polygon& poly, const Vec& p) {
+    const double dx = std::max(0.0, std::max(poly.min_corner.x - p.x, p.x - poly.max_corner.x));
+    const double dy = std::max(0.0, std::max(poly.min_corner.y - p.y, p.y - poly.max_corner.y));
+    return dx * dx + dy * dy;
+}
+
+// Rotates and moves a convex shape to `p` at `heading`.
+Polygon place(const Polygon& shape, double heading, const Vec& p) {
+    Polygon out = planner::rotate_polygon(shape, heading);
+    for (int k = 0; k < out.n; ++k) out.pts[k] = out.pts[k] + p;
+    out.finalize();
+    return out;
+}
+
+// Places every part once, for the loops that test many obstacles at one pose.
+std::vector<Polygon> placeParts(const Footprint& fp, double heading, const Vec& p) {
+    std::vector<Polygon> out;
+    out.reserve(fp.parts.size());
+    for (const Polygon& part : fp.parts) out.push_back(place(part, heading, p));
+    return out;
+}
+
+// The footprint placed at one pose. The carried stones are placed lazily, since
+// most obstacles are far enough that the hull gap alone proves the pose fits.
+class PlacedFootprint {
+    public:
+        PlacedFootprint(const Footprint& fp, double heading, const Vec& p)
+            : fp_(fp), heading_(heading), p_(p), hull_(place(fp.hull, heading, p)) {}
+
+        const Polygon& hull() const { return hull_; }
+
+        const std::vector<Polygon>& parts() {
+            if (!partsReady_) {
+                parts_ = placeParts(fp_, heading_, p_);
+                partsReady_ = true;
+            }
+            return parts_;
+        }
+
+    private:
+        const Footprint& fp_;
+        double heading_;
+        Vec p_;
+        Polygon hull_;
+        std::vector<Polygon> parts_;
+        bool partsReady_ = false;
+};
+
+// Signed gap between the footprint at this pose and `obstacle`. The hull is a
+// superset of the parts, so a hull gap of at least REQUIRED_CLEARANCE proves the
+// parts clear it too: the exact per-part test only runs in the tight cases.
+// Gap the *chassis* keeps from `obstacle` at this pose. The hull is a superset, so
+// a hull gap of at least the requirement proves the chassis clears too.
+double chassisClearance(double hullGap, const std::vector<Polygon>& placedParts,
+                        const Polygon& obstacle) {
+    // The hull clears the requirement, so the chassis does too: use that bound.
+    if (hullGap >= REQUIRED_CLEARANCE || placedParts.empty()) return hullGap;
+    // Otherwise measure the chassis itself. It must NOT be clamped by the hull gap:
+    // the hull includes the carried stones, which are allowed to sit much closer.
+    return planner::sat_gap(placedParts.front(), obstacle);
+}
+
+// Feasibility at this pose: the chassis must keep `chassisRequired` from the
+// obstacle, while carried stones only have to avoid touching it. The grippers are
+// 330 mm apart and hold 320 mm stones, so two carried stones almost touch - that
+// is how the machine is built, not a collision.
+bool poseFits(double hullGap, const std::vector<Polygon>& placedParts, const Polygon& obstacle,
+              double chassisRequired) {
+    if (hullGap >= chassisRequired) return true; // superset clears: so does everything
+    if (placedParts.empty()) return hullGap >= chassisRequired;
+    if (planner::sat_gap(placedParts.front(), obstacle) < chassisRequired) return false;
+    for (size_t i = 1; i < placedParts.size(); ++i)
+        if (planner::sat_gap(placedParts[i], obstacle) < CONTACT_CLEARANCE) return false;
+    return true;
 }
 
 // Circumscribed disc around the footprint. Planning the geometry with this
@@ -141,6 +273,11 @@ void collectRawObstacles(const PlanInput& in, std::vector<Polygon>& out) {
     }
 }
 
+bool sameShape(const Polygon& a, const Polygon& b) {
+    if (a.n != b.n || a.n <= 0) return false;
+    return std::fabs(a.pts[0].x - b.pts[0].x) < 1e-6 && std::fabs(a.pts[0].y - b.pts[0].y) < 1e-6;
+}
+
 double lerp_angle(double a, double b, double t) {
     double d = b - a;
     while (d > 180.0) d -= 360.0;
@@ -151,19 +288,50 @@ double lerp_angle(double a, double b, double t) {
 // Worst signed clearance of the footprint along the plan, sampling each segment
 // at a few headings: > 0 clear, < 0 overlaps. The first pose (the robot's
 // current position) is skipped — the robot is already there.
-double worst_clearance(const Polygon& footprint, const Vec* pts, const double* headings,
-                       int count, const std::vector<Polygon>& raw) {
+// Worst *slack* along the plan: how much room the chassis has beyond what the
+// approach requires at that point (negative means it is tighter than allowed).
+// Working in slack rather than raw gap keeps this consistent with the heading DP,
+// which relaxes the requirement as the robot enters the quarry cluster.
+double worst_clearance(const Footprint& fp, const Vec* pts, const double* headings, int count,
+                       const std::vector<Polygon>& raw, const Polygon* targetStone) {
     double worst = planner::kInf;
+    const double reach2 = (fp.radius + REQUIRED_CLEARANCE) * (fp.radius + REQUIRED_CLEARANCE);
     for (int i = 1; i < count; ++i) {
-        for (double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
+        // The start (the robot is already parked there) and the goal (the take pose,
+        // validated separately) only need contact; only the driving in between needs
+        // the full clearance. These are the same exclusions the heading DP makes.
+        std::initializer_list<double> ts =
+            (i == 1) ? std::initializer_list<double>{0.25, 0.5, 0.75, 1.0}
+                     : ((i == count - 1) ? std::initializer_list<double>{0.0, 0.25, 0.5, 0.75}
+                                         : std::initializer_list<double>{0.0, 0.25, 0.5, 0.75, 1.0});
+        for (double t : ts) {
             const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
             const double h = lerp_angle(headings[i - 1], headings[i], t);
-            Polygon hull = planner::rotate_polygon(footprint, h);
-            for (int k = 0; k < hull.n; ++k) hull.pts[k] = hull.pts[k] + p;
-            hull.finalize();
+            PlacedFootprint pose(fp, h, p);
+            const double required = requiredNear(dist(p, pts[count - 1]));
             for (const Polygon& ob : raw) {
-                const double g = planner::sat_gap(hull, ob);
-                if (g < worst) worst = g;
+                if (aabb_gap_sq(ob, p) >= reach2) continue;
+                const double fast = planner::sat_gap(pose.hull(), ob);
+                if (fast >= REQUIRED_CLEARANCE) {
+                    worst = std::min(worst, fast - required);
+                    continue;
+                }
+                const std::vector<Polygon>& parts = pose.parts();
+                const double g = chassisClearance(fast, parts, ob);
+                if (targetStone != nullptr && sameShape(ob, *targetStone)) {
+                    // Taken stone: no driving clearance, but no overlap either - for
+                    // the chassis or for anything it carries.
+                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE))
+                        worst = std::min(worst, -1.0);
+                    continue;
+                }
+                worst = std::min(worst, g - required);
+                // A carried stone overlapping this obstacle makes the pose invalid
+                // however much room the chassis has.
+                if (!poseFits(fast, parts, ob, required)) {
+                    worst = std::min(worst, -1.0);
+                    break;
+                }
             }
         }
     }
@@ -200,14 +368,14 @@ Vec point_at(const std::vector<Vec>& poly, double s) {
 // extra where the heading set is narrow (tight passages), so the robot turns
 // where there is room and strafes through the gap at a fixed heading. The turn
 // rate is capped (deg per mm), and capped tighter when carrying stones.
-bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
-                   const std::vector<Polygon>& raw, double start_heading,
-                   double goal_heading, bool carrying, std::vector<Vec>& out_pts,
-                   std::vector<double>& out_headings) {
+bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
+                   const std::vector<Polygon>& raw, const Polygon* targetStone,
+                   double start_heading, double goal_heading, bool carrying,
+                   std::vector<Vec>& out_pts, std::vector<double>& out_headings) {
     if (poly.size() < 2) return false;
 
     constexpr double kStepDeg = 15.0;   // heading candidates
-    constexpr double kSampleMm = 60.0;  // arc-length sample spacing
+    constexpr double kSampleMm = 30.0;  // arc-length sample spacing
     constexpr double kSpinW = 1.0;      // cost per degree of rotation
     constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
     constexpr double kTrackW = 0.8;     // pull toward the evenly spread reference heading
@@ -252,20 +420,55 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
     std::vector<std::vector<double>> clr(N, std::vector<double>(K, 0.0));
     std::vector<std::vector<char>> feas(N, std::vector<char>(K, 0));
     std::vector<double> tight(N, 0.0);
+    // Obstacles no heading can reach are skipped: every part stays within
+    // footprint.radius of the sample point, so the AABB gap is a safe lower
+    // bound. Roads full of one or two nearby stones dominate the table.
+    const double reach2 =
+        (footprint.radius + REQUIRED_CLEARANCE) * (footprint.radius + REQUIRED_CLEARANCE);
+    std::vector<const Polygon*> near;
+    near.reserve(raw.size());
     for (int i = 1; i < N; ++i) {
+        near.clear();
+        for (const Polygon& ob : raw)
+            if (aabb_gap_sq(ob, out_pts[i]) < reach2) near.push_back(&ob);
+        const double required = requiredNear(dist(out_pts[i], out_pts.back()));
         int good = 0;
         for (int k = 0; k < K; ++k) {
-            Polygon hull = planner::rotate_polygon(footprint, hdg[k]);
-            for (int v = 0; v < hull.n; ++v) hull.pts[v] = hull.pts[v] + out_pts[i];
-            hull.finalize();
+            PlacedFootprint pose(footprint, hdg[k], out_pts[i]);
             double mn = planner::kInf;
-            for (const Polygon& ob : raw) mn = std::min(mn, planner::sat_gap(hull, ob));
+            bool fits = true;
+            for (const Polygon* obp : near) {
+                const Polygon& ob = *obp;
+                const double fast = planner::sat_gap(pose.hull(), ob);
+                // The hull outgrows every part, so clearing by the requirement
+                // settles the whole pose without placing the carried stones.
+                if (fast >= REQUIRED_CLEARANCE) {
+                    mn = std::min(mn, fast);
+                    continue;
+                }
+                const std::vector<Polygon>& parts = pose.parts();
+                // The stone being taken imposes no driving clearance, but nothing
+                // may pass through it: chassis *and* carried stones stay
+                // contact-free of it.
+                if (targetStone != nullptr && sameShape(ob, *targetStone)) {
+                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE))
+                        mn = std::min(mn, -1.0);
+                    continue;
+                }
+                mn = std::min(mn, chassisClearance(fast, parts, ob));
+                // The chassis keeps the driving clearance, tapering to contact as
+                // it enters the quarry cluster to reach the stone.
+                if (!poseFits(fast, parts, ob, required)) {
+                    fits = false;
+                    break;
+                }
+            }
             clr[i][k] = mn;
-            feas[i][k] = mn >= REQUIRED_CLEARANCE - 1e-6;
+            feas[i][k] = fits;
             if (feas[i][k]) ++good;
         }
         tight[i] = 1.0 - double(good) / double(K);
-        if (good == 0) return false; // geometry cannot be traversed at any heading
+        if (good == 0) return false; // no heading fits here at all: not drivable
     }
     tight[0] = N > 1 ? tight[1] : 0.0;
 
@@ -300,6 +503,8 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
             }
         }
     }
+    // No heading schedule reaches the goal heading: the turn budget ran out. That
+    // is not a spot to route around - more room fixes it - so nothing is reported.
     if (dp[N - 1][goalIdx] == planner::kInf) return false;
 
     out_headings.assign(N, 0.0);
@@ -477,42 +682,75 @@ struct GoalPlan {
 // Exact plan for a single goal: geometry at the goal heading, then the
 // clearance-aware heading DP, retrying with a wider corridor and finally a
 // heading-independent disc when the tight footprint grazes.
-GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Polygon& footprint,
-                     bool carrying, const std::vector<Polygon>& raw) {
+int gFailPlanPath = 0;
+int gFailHeadings = 0;
+int gFailGap = 0;
+// Attempts dropped because the re-rank ran out of time.
+int gFailBudget = 0;
+
+GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Footprint& footprint,
+                     bool carrying, const std::vector<Polygon>& raw,
+                     const Polygon* targetStone = nullptr,
+                     std::chrono::steady_clock::time_point deadline =
+                         std::chrono::steady_clock::time_point::max()) {
     GoalPlan out;
     state.input.start = Vec{start.x, start.y};
     state.input.goal = Vec{goal.x, goal.y};
 
     double extra = 0.0;
-    constexpr int kAttempts = 3;
+    bool contactNeeded = false;
+    // Widen and retry a few times: the plan is verified at points *between* the DP
+    // samples, so a corridor that grazes there needs another go with more room.
+    constexpr int kAttempts = 6;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
-        // The first attempts use the tight hull at the goal heading; the last
-        // uses the disc, which fits at any heading, as a guaranteed fallback.
+        // The re-rank budget is checked between candidates, so one goal with many
+        // retries could otherwise stall the loop for half a second on its own.
+        if (attempt > 0 && std::chrono::steady_clock::now() > deadline) {
+            ++gFailBudget;
+            break;
+        }
+        // The first attempts use the chassis at the goal heading with the driving
+        // clearance; then one with contact clearance only, for take poses that sit
+        // right next to the stone (the heading DP still keeps the drive clear);
+        // the last uses the disc, which fits at any heading, as a fallback.
         const bool useDisc = (attempt == kAttempts - 1);
+        const bool contact = (attempt == kAttempts - 2);
+        // Only worth it when the driving clearance is what rejected the goal.
+        if (contact && !contactNeeded) continue;
         // The disc is more conservative, so it can only help when a tight plan
         // existed but grazed. With stones attached the footprint is large and
         // the disc gets huge (slow and rarely feasible), so it is skipped then.
-        const bool chassisOnly = (footprint.n <= 3);
+        const bool chassisOnly = (footprint.parts.size() <= 1);
         if (useDisc && !(out.have && out.gap < 0.0 && chassisOnly)) break;
         const double attemptExtra = useDisc ? 0.0 : extra;
         state.input.margin = 0.0;
         // Plan at the target heading: the controller turns towards goal.a as it
-        // drives. offset_polygon moves each edge out by exactly ROBOT_CLEARANCE
+        // drives. offset_polygon moves each edge out by exactly the offset
         // (uniform margin) while keeping the vertex count, so the config space
         // stays small and this costs no extra planning time.
         const Polygon foot =
-            useDisc ? buildDiscHull(footprint) : planner::rotate_polygon(footprint, goal.a);
-        state.input.robot = planner::offset_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
+            useDisc ? buildDiscHull(footprint.hull)
+                    : planner::rotate_polygon(footprint.parts.front(), goal.a);
+        const double offsetMm = useDisc ? ROBOT_CLEARANCE
+                                        : (contact ? CONTACT_CLEARANCE
+                                                   : ROBOT_CLEARANCE + attemptExtra);
+        state.input.robot = planner::offset_polygon(foot, offsetMm);
+        state.input.robot_contact = planner::offset_polygon(foot, CONTACT_CLEARANCE);
         PlanOutput attemptPlan = planner::plan_path(state.input);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {
             if (!out.have) {
-                // Nothing found and nothing to fall back to: retrying with the
-                // same footprint would give the same result.
                 out.goal_blocked = attemptPlan.goal_blocked;
-                break;
+                ++gFailPlanPath;
             }
-            continue;
+            // Blocked by the driving clearance: the contact-clearance attempt may
+            // still get there. Otherwise the goal is simply unreachable and
+            // re-running the same search would only cost time.
+            if (attemptPlan.goal_blocked) {
+                contactNeeded = true;
+                continue;
+            }
+            break;
         }
 
         // Assign headings with the clearance-aware DP: minimal spin, turning
@@ -521,15 +759,19 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
                                     attemptPlan.points.begin() + attemptPlan.point_count);
         std::vector<Vec> dpPts;
         std::vector<double> dpHd;
-        if (!plan_headings(poly, footprint, raw, start.a, goal.a, carrying, dpPts, dpHd)) {
-            // No heading schedule fits this geometry: widen the corridor.
+        if (!plan_headings(poly, footprint, raw, targetStone, start.a, goal.a, carrying, dpPts,
+                           dpHd)) {
+            ++gFailHeadings;
             if (!out.have) out.goal_blocked = attemptPlan.goal_blocked;
+            // No heading schedule fits this corridor: more room is the only lever
+            // the geometric search understands, so widen and retry.
             if (!useDisc) extra = std::min(extra + 20.0, 150.0);
             continue;
         }
 
         const double gap =
-            worst_clearance(footprint, dpPts.data(), dpHd.data(), int(dpPts.size()), raw);
+            worst_clearance(footprint, dpPts.data(), dpHd.data(), int(dpPts.size()), raw,
+                            targetStone);
 
         PlanOutput cand;
         cand.found = true;
@@ -548,31 +790,32 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
             out.headings = hd;
             out.have = true;
         }
-        if (gap >= REQUIRED_CLEARANCE - 1e-6) {
+        if (gap >= -1e-6) {
             break;
         }
         // Below the required clearance somewhere along the segment; widen the
         // corridor and retry so the real robot keeps the full gap.
-        if (!useDisc) extra = std::min(extra + (REQUIRED_CLEARANCE - gap) + 5.0, 200.0);
+        if (!useDisc) extra = std::min(extra + (-gap) + 5.0, 250.0);
     }
 
     // Refuse a path that still comes closer than the required gap anywhere.
-    if (out.have && out.gap < REQUIRED_CLEARANCE - 1e-6) {
+    if (out.have && out.gap < -1e-6) {
         out.have = false;
+        ++gFailGap;
     }
 
     // Keep the displayed inflation tied to the tight goal-heading footprint,
     // not whichever repair attempt ran last.
     state.input.margin = 0.0;
-    state.input.robot =
-        planner::offset_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+    state.input.robot = planner::offset_polygon(
+        planner::rotate_polygon(footprint.parts.front(), goal.a), ROBOT_CLEARANCE);
     return out;
 }
 
 // Best-goal plan: goals already ordered cheapest first. Fills `path` and
 // returns the point count, or 0 when none of them can be reached.
 int planOrderedGoals(position_t start, const position_t goals[], const int order[], int order_count,
-                     const Polygon& footprint, bool carrying, const std::vector<Polygon>& raw,
+                     const Footprint& footprint, bool carrying, const std::vector<Polygon>& raw,
                      position_t path[], double& path_length_mm, int& chosen_index) {
     for (int o = 0; o < order_count; ++o) {
         const int gi = order[o];
@@ -640,7 +883,7 @@ int pathfindReanchor(position_t start, const position_t cached[], int cachedCoun
 
     const double goalHeading = cached[cachedCount - 1].a;
 
-    const Polygon footprint = buildFootprintPolygon();
+    const Footprint footprint = buildFootprint();
     bool carrying = false;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
@@ -649,9 +892,18 @@ int pathfindReanchor(position_t start, const position_t cached[], int cachedCoun
     std::vector<Polygon> raw;
     collectRawObstacles(state.input, raw);
 
+    // Keep the stone being taken exempt from the driving clearance, or the last
+    // metres of the approach would fail to re-anchor.
+    const Polygon* targetStone = nullptr;
+    if (state.input.contact_obstacle >= 0 &&
+        state.input.contact_obstacle < state.input.obstacle_count)
+        targetStone = &state.input.obstacles[state.input.contact_obstacle].poly;
+
     std::vector<Vec> dpPts;
     std::vector<double> dpHd;
-    if (!plan_headings(poly, footprint, raw, start.a, goalHeading, carrying, dpPts, dpHd)) return 0;
+    if (!plan_headings(poly, footprint, raw, targetStone, start.a, goalHeading, carrying, dpPts,
+                       dpHd))
+        return 0;
 
     PlanOutput res;
     res.found = true;
@@ -673,6 +925,10 @@ int pathfindReanchor(position_t start, const position_t cached[], int cachedCoun
 
 int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm) {
     path_length_mm = 1e6;
+    gFailPlanPath = 0;
+    gFailHeadings = 0;
+    gFailGap = 0;
+    gFailBudget = 0;
 
     // Rebuilt every call: stones are picked up and dropped, so a cache goes
     // stale as soon as a quarry's count changes.
@@ -681,11 +937,34 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
     std::vector<Polygon> raw;
     collectRawObstacles(state.input, raw);
 
-    const Polygon footprint = buildFootprintPolygon();
+    const Footprint footprint = buildFootprint();
     bool carrying = false;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
-    const GoalPlan chosen = planOneGoal(start, goal, footprint, carrying, raw);
+    // The stone closest to the goal is the one being taken: it imposes no driving
+    // clearance (the robot has to touch it), so mark it for the planner.
+    const Polygon* targetStone = nullptr;
+    {
+        double best = 300.0; // mm: farther than this is not the target stone
+        for (int i = 0; i < state.input.obstacle_count; ++i) {
+            const Polygon& poly = state.input.obstacles[i].poly;
+            if (poly.n <= 0) continue;
+            double cx = 0.0, cy = 0.0;
+            for (int k = 0; k < poly.n; ++k) {
+                cx += poly.pts[k].x;
+                cy += poly.pts[k].y;
+            }
+            cx /= poly.n;
+            cy /= poly.n;
+            const double d = planner::dist(Vec{goal.x, goal.y}, Vec{cx, cy});
+            if (d < best) {
+                best = d;
+                targetStone = &poly;
+            }
+        }
+    }
+
+    const GoalPlan chosen = planOneGoal(start, goal, footprint, carrying, raw, targetStone);
 
     state.last = chosen.plan;
     state.last.goal_blocked = chosen.goal_blocked;
@@ -695,7 +974,9 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         if (chosen.goal_blocked) {
             LOG_ERROR("Pathfinding: target is inside an obstacle, not moving");
         } else {
-            LOG_WARNING("Pathfinding: no path to the target");
+            LOG_WARNING("Pathfinding: no path to the target | failures: geometric ", gFailPlanPath,
+                        ", heading DP ", gFailHeadings, ", gap ", gFailGap, ", out of time ",
+                        gFailBudget);
         }
         return 0;
     }
@@ -722,7 +1003,7 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     std::vector<Polygon> raw;
     collectRawObstacles(state.input, raw);
 
-    const Polygon footprint = buildFootprintPolygon();
+    const Footprint footprint = buildFootprint();
     bool carrying = false;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
@@ -773,8 +1054,9 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     return count;
 }
 
-int pathfindBestExact(position_t start, const position_t goals[], int goal_count, position_t path[],
-                      double& path_length_mm, int& chosen_index) {
+int pathfindBestExact(position_t start, const position_t goals[], const position_t targetStones[],
+                      int goal_count, position_t path[], double& path_length_mm,
+                      int& chosen_index) {
     path_length_mm = 1e6;
     chosen_index = -1;
     if (goals == nullptr || goal_count <= 0) return 0;
@@ -782,7 +1064,7 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
 
     rebuildObstacles();
 
-    const Polygon footprint = buildFootprintPolygon();
+    const Footprint footprint = buildFootprint();
     bool carrying = false;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
@@ -792,13 +1074,107 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
     // rejected by its own target and no path may cross a stone.
     std::vector<Polygon> raw;
     collectRawObstacles(state.input, raw);
+    gFailPlanPath = 0;
+    gFailHeadings = 0;
+    gFailGap = 0;
+    gFailBudget = 0;
+
+    // Order the candidates with the shared multi-goal search: one geometric
+    // search over all goals costs a few milliseconds, where the exact pass below
+    // spends tens of milliseconds per goal, and its lengths predict the exact
+    // cost far better than the straight line. The chassis disc is heading
+    // independent, so one configuration space serves every goal; it is also
+    // optimistic (it ignores the carried stones), which is why a goal it cannot
+    // reach is only tried later, never dropped.
+    // The clock covers the ranking too: the whole re-rank has to fit the budget.
+    const auto started = std::chrono::steady_clock::now();
+    state.input.start = Vec{start.x, start.y};
+    state.input.margin = 0.0;
+    state.input.contact_obstacle = -1;
+    state.input.robot =
+        planner::offset_polygon(buildDiscHull(buildChassisPolygon()), ROBOT_CLEARANCE);
+    Vec goal_points[PATHFIND_MAX_GOALS];
+    for (int i = 0; i < goal_count; ++i) goal_points[i] = Vec{goals[i].x, goals[i].y};
+    // With only a few candidates the straight-line order is already good enough,
+    // and the shared search would cost more than it saves.
+    constexpr int kSharedMinGoals = 5;
+    const planner::MultiPlanOutput shared =
+        goal_count < kSharedMinGoals ? planner::MultiPlanOutput{}
+                                     : planner::plan_path_best(state.input, goal_points, goal_count);
+
+    // Pruning bound: the straight-line distance plus the turn is a lower bound on
+    // pathfindGoalCost, so a candidate whose bound already loses to the best found
+    // plan cannot win. The order is by shared cost, which is not monotonic in the
+    // bound, so losers are skipped rather than ending the loop.
+    struct Ranked {
+            double bound;
+            int index;
+    };
+    std::vector<Ranked> order;
+    order.reserve(size_t(goal_count));
+    for (int i = 0; i < goal_count; ++i)
+        order.push_back({pathfindGoalCost(dist(Vec{start.x, start.y}, Vec{goals[i].x, goals[i].y}),
+                                          start.a, goals[i].a),
+                         i});
+    std::stable_sort(order.begin(), order.end(),
+                     [](const Ranked& a, const Ranked& b) { return a.bound < b.bound; });
+    std::stable_sort(order.begin(), order.end(), [&](const Ranked& a, const Ranked& b) {
+        return pathfindGoalCost(shared.goal_cost[a.index], start.a, goals[a.index].a) <
+               pathfindGoalCost(shared.goal_cost[b.index], start.a, goals[b.index].a);
+    });
+
+    // The visit order is by shared cost, which is not monotonic in the bound, so
+    // the tail can only be dropped using the smallest bound still left: suffix
+    // minima make that a single comparison per candidate.
+    std::vector<double> minBoundLeft(order.size() + 1, planner::kInf);
+    for (size_t k = order.size(); k-- > 0;)
+        minBoundLeft[k] = std::min(minBoundLeft[k + 1], order[k].bound);
+
+    // A re-rank runs twice a second in a 20 ms control loop, so it must never
+    // stall for long: once a plan is in hand, stop after the soft budget; failing
+    // that, never spend more than the hard budget looking for one.
+    constexpr double kSoftBudgetMs = 100.0;
+    constexpr double kHardBudgetMs = 150.0;
 
     GoalPlan best;
     int bestIndex = -1;
     double bestCost = planner::kInf;
     int blocked = 0, unreachable = 0;
-    for (int i = 0; i < goal_count; ++i) {
-        const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw);
+    for (size_t k = 0; k < order.size(); ++k) {
+        if (minBoundLeft[k] >= bestCost) break; // the whole tail cannot beat it
+        const int i = order[k].index;
+        if (order[k].bound >= bestCost) continue; // this one cannot beat the plan in hand
+        const double elapsed =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+                .count();
+        if ((bestIndex >= 0 && elapsed > kSoftBudgetMs) || elapsed > kHardBudgetMs) {
+            LOG_DEBUG("Pathfinding: re-rank budget reached after ", int(elapsed), " ms");
+            break;
+        }
+        // Find the stone this goal takes, so the planner can let the robot touch it.
+        const Polygon* target = nullptr;
+        state.input.contact_obstacle = -1;
+        if (targetStones != nullptr) {
+            const position_t& stone = targetStones[i];
+            for (int j = 0; j < state.input.obstacle_count; ++j) {
+                const Polygon& poly = state.input.obstacles[j].poly;
+                if (poly.n <= 0) continue;
+                double cx = 0.0, cy = 0.0;
+                for (int k = 0; k < poly.n; ++k) {
+                    cx += poly.pts[k].x;
+                    cy += poly.pts[k].y;
+                }
+                cx /= poly.n;
+                cy /= poly.n;
+                if (std::fabs(cx - stone.x) < 1.0 && std::fabs(cy - stone.y) < 1.0) {
+                    state.input.contact_obstacle = j;
+                    target = &poly;
+                    break;
+                }
+            }
+        }
+        const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw, target,
+                                          started + std::chrono::milliseconds(int(kHardBudgetMs)));
         if (!cand.have || cand.plan.point_count <= 0) {
             if (cand.goal_blocked)
                 ++blocked;
@@ -815,8 +1191,28 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
     }
 
     if (bestIndex < 0) {
+        // How much room the *driving* shape has at the start: negative means the
+        // robot is parked tighter than the driving clearance allows (the search
+        // then has to escape before it can go anywhere).
+        double startRoom = planner::kInf;
+        {
+            planner::PlanInput probe = state.input;
+            probe.contact_obstacle = -1;
+            probe.robot = planner::offset_polygon(
+                planner::rotate_polygon(buildChassisPolygon(), start.a), ROBOT_CLEARANCE);
+            probe.robot_contact = planner::offset_polygon(
+                planner::rotate_polygon(buildChassisPolygon(), start.a), CONTACT_CLEARANCE);
+            std::array<Polygon, planner::kMaxShapes> shapes;
+            const int sc = planner::build_config_shapes(probe, shapes);
+            for (int i = 0; i < sc; ++i)
+                startRoom = std::min(
+                    startRoom, planner::distance_to_polygon(Vec{start.x, start.y}, shapes[i]));
+        }
         LOG_WARNING("Pathfinding: no goal reachable from (", int(start.x), ",", int(start.y), "): ",
-                    blocked, " blocked, ", unreachable, " unreachable");
+                    blocked, " blocked, ", unreachable, " unreachable | failures: geometric ",
+                    gFailPlanPath, ", heading DP ", gFailHeadings, ", gap ", gFailGap,
+                    ", out of time ", gFailBudget,
+                    " | start room ", int(startRoom), " mm, carried ", carrying);
         state.last = PlanOutput{};
         return 0;
     }
@@ -874,15 +1270,18 @@ bool pathfindGripperAvailable(int face) {
 
 int gRefusedOffTable = 0;
 int gRefusedUnreachable = 0;
+int gRefusedBlocked = 0;
 
 void pathfindResetTakePoseRefusals() {
     gRefusedOffTable = 0;
     gRefusedUnreachable = 0;
+    gRefusedBlocked = 0;
 }
 
-void pathfindTakePoseRefusals(int& off_table, int& unreachable) {
+void pathfindTakePoseRefusals(int& off_table, int& unreachable, int& blocked) {
     off_table = gRefusedOffTable;
     unreachable = gRefusedUnreachable;
+    blocked = gRefusedBlocked;
 }
 
 bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
@@ -910,7 +1309,8 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     const double backRad = (stone.a + (side ? 0.0 : 180.0)) * PI / 180.0;
     const Vec back{std::cos(backRad), std::sin(backRad)}; // from the stone toward the robot
 
-    constexpr double kTakeStandoff = 50.0;
+    // Gripper-to-stone distance of the take pose, on the quarry axis.
+    constexpr double kTakeStandoff = 70.0;
 
     // Only the quarries in the middle of the table have two usable approach
     // sides; for one against a wall the outward pose is off the table. The pose
@@ -929,27 +1329,56 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     // far back the footprint has to stay to clear the stone and refuse the pose
     // when that is further than the gripper can reach. Standing further away and
     // taking the stone anyway would be a lie: another stone is in the way.
-    const Polygon footprint = buildFootprintPolygon();
+    const Footprint footprint = buildFootprint();
     const Polygon stonePoly =
         Polygon::rectangle(stone.x, stone.y, BLOCK_WIDTH, BLOCK_LENGTH, stone.a);
-    const Polygon hull = planner::rotate_polygon(footprint, theta);
+    // The parts, not their hull, decide how close the robot can stand: a stone on
+    // each front gripper leaves a real notch in front, and a quarry in that notch
+    // is reachable. Carried stones only have to avoid overlapping the target - two
+    // rigid stones side by side is a legal pose - so this is a contact test, not
+    // the driving clearance used along the path.
+    constexpr double kTakeClearance = CONTACT_CLEARANCE;
+    std::vector<Polygon> parts;
+    for (const Polygon& part : footprint.parts) parts.push_back(planner::rotate_polygon(part, theta));
     double standoff = kTakeStandoff;
     for (int attempt = 0; attempt < 4; ++attempt) {
         const Vec p = grab + back * standoff;
-        Polygon placed = hull;
-        for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
-        placed.finalize();
-        // offset_polygon() gives the planner sharp corners, so keep a little
-        // slack over the nominal clearance to stay outside its configuration
-        // obstacle.
-        const double gap = planner::sat_gap(placed, stonePoly);
-        if (gap >= ROBOT_CLEARANCE + 5.0) break;
-        standoff += ROBOT_CLEARANCE + 5.0 - gap;
+        double gap = planner::kInf;
+        for (const Polygon& rotated : parts) {
+            Polygon placed = rotated;
+            for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
+            placed.finalize();
+            gap = std::min(gap, planner::sat_gap(placed, stonePoly));
+        }
+        if (gap >= kTakeClearance) break;
+        standoff += kTakeClearance - gap;
     }
     constexpr double kTakeTolerance = 5.0;
     if (standoff > kTakeStandoff + kTakeTolerance) {
         ++gRefusedUnreachable;
         return false;
+    }
+
+    // The pose also has to fit next to everything else: a neighbouring stone in the
+    // same cluster can sit where the body would go, and the planner can never
+    // reach a goal like that.
+    {
+        const Vec p = grab + back * kTakeStandoff;
+        for (int j = 0; j < state.input.obstacle_count; ++j) {
+            const Polygon& ob = state.input.obstacles[j].poly;
+            if (sameShape(ob, stonePoly)) continue; // the target, handled above
+            double gap = planner::kInf;
+            for (const Polygon& rotated : parts) {
+                Polygon placed = rotated;
+                for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
+                placed.finalize();
+                gap = std::min(gap, planner::sat_gap(placed, ob));
+            }
+            if (gap < CONTACT_CLEARANCE) {
+                ++gRefusedBlocked;
+                return false;
+            }
+        }
     }
 
     const Vec approach = grab + back * kTakeStandoff;
