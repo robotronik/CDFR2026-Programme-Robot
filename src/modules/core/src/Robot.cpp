@@ -566,9 +566,11 @@ bool pickupStone(TableState& table) {
     stone.stone_count = 0;
     simGrippers[face] = true;
     pathfindSetGrippers(simGrippers);
-    LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face, " | grippers=",
-             int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]),
-             int(simGrippers[4]), int(simGrippers[5]));
+    const position_t& at = planCache.chosenGoal;
+    LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face, " at (", int(at.x),
+             ",", int(at.y), ",", int(at.a), ") | grippers=", int(simGrippers[0]),
+             int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]), int(simGrippers[4]),
+             int(simGrippers[5]));
     return true;
 }
 
@@ -749,6 +751,10 @@ void Robot::runTests() {
     // next best target in the same world (no re-roll). Checked before the
     // failure branch so arriving right at the goal still counts.
     if (arrivedAtTarget()) {
+        // The sim drives loosely along the path, so land it exactly on the pose
+        // the plan picked: the pickup happens at that take position and the next
+        // plan starts from it, rather than from wherever the drift left the robot.
+        drive.setCoordinates(planCache.chosenGoal);
         pickupStone(table);
         lastFullPlanMs = now;
         recoveryStartMs = 0;
