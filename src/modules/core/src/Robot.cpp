@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <ctime>
 
 #include "actions/MainActionFSM.hpp"
 #include "SensorControl.hpp"
@@ -372,6 +373,8 @@ struct PlanCache {
         int chosen = -1;
         int chosenQuarry = -1;
         int chosenFace = -1;
+        int chosenSide = -1;
+        double cost = 0.0; // pathfindGoalCost of the current target, in mm
         position_t chosenGoal{};
         position_t path[PATHFIND_MAX_POINTS];
         int count = 0;
@@ -381,6 +384,8 @@ struct PlanCache {
 PlanCache planCache;
 unsigned long lastFullPlanMs = 0;
 bool firstPlan = true;
+// Set when the last full plan had no candidate at all (every gripper loaded).
+bool noCandidates = false;
 // Which gripper faces currently hold a stone (kept in sync with the planner).
 bool simGrippers[PATHFIND_GRIPPER_COUNT] = {};
 
@@ -388,6 +393,14 @@ bool simGrippers[PATHFIND_GRIPPER_COUNT] = {};
 // any quarry for a bounded time, then give up and start a fresh scenario.
 constexpr unsigned long kRecoveryRetryMs = 250;
 constexpr unsigned long kRecoveryGiveUpMs = 2000;
+
+// How often the whole candidate set is re-ranked from where the robot now is.
+// Each re-rank re-plans every candidate, so this trades CPU for reacting to the
+// opponent, to a freed gripper and to a new best opportunity.
+constexpr unsigned long kRerankPeriodMs = 500;
+// A periodic re-rank only abandons the target in hand when the best alternative
+// is cheaper by this much, so near-equal candidates do not make it flip-flop.
+constexpr double kSwitchMarginMm = 100.0;
 unsigned long lastRecoveryMs = 0;
 unsigned long recoveryStartMs = 0;
 
@@ -451,6 +464,13 @@ void projectOntoPath(const position_t path[], int count, position_t p, position_
 // Randomise the world (quarries, loose stone, opponent, grippers) and return a
 // fresh home start. Does not plan; the caller decides when to plan.
 position_t randomizeWorld(TableState& table) {
+    // Seed once, or every run would replay the same sequence of tables.
+    static const bool seeded = [] {
+        std::srand(static_cast<unsigned>(std::time(nullptr)));
+        return true;
+    }();
+    (void)seeded;
+
     // Quarries sit at their fixed game positions; randomise which ones have
     // already been taken (empty) and which still hold stones, so the obstacle
     // layout varies table to table.
@@ -559,10 +579,22 @@ bool pickupStone(TableState& table) {
 
 // One full multi-goal calculation from `start`, cached for the per-step
 // re-anchor. Sets planCache.have = false when no goal is reachable.
-void fullMultiPlan(const TableState& table, DriveControl& drive, position_t start) {
+//
+// `keepCurrentUnlessBetter` is for the periodic re-rank: it keeps the cached
+// path when the best alternative is not clearly cheaper than the target in hand.
+void fullMultiPlan(const TableState& table, DriveControl& drive, position_t start,
+                   bool keepCurrentUnlessBetter = false) {
+    const int prevQuarry = planCache.chosenQuarry;
+    const int prevFace = planCache.chosenFace;
+    const int prevSide = planCache.chosenSide;
+    const double prevCost = planCache.cost;
+    const bool hadPlan = planCache.have;
+    noCandidates = false;
+
     planCache.simStart = start; // remember the retry position on failure
     planCache.chosenQuarry = -1;
     planCache.chosenFace = -1;
+    planCache.chosenSide = -1;
     position_t goals[PATHFIND_MAX_GOALS];
     int goalQuarry[PATHFIND_MAX_GOALS];
     int goalFace[PATHFIND_MAX_GOALS];
@@ -577,26 +609,46 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     int chosen = -1;
     const int count = pathfindBestExact(start, goals, goalStones, goalCount, path, length, chosen);
     if (count > 0) {
+        const double cost = pathfindGoalCost(length, start.a, goals[chosen].a);
+        const bool sameTarget = hadPlan && goalQuarry[chosen] == prevQuarry &&
+                                goalFace[chosen] == prevFace && goalSide[chosen] == prevSide;
+        if (keepCurrentUnlessBetter && hadPlan && !sameTarget && cost + kSwitchMarginMm >= prevCost) {
+            // The alternative is not clearly better: stay on the path in hand.
+            planCache.chosenQuarry = prevQuarry;
+            planCache.chosenFace = prevFace;
+            planCache.chosenSide = prevSide;
+            return;
+        }
         for (int i = 0; i < count; ++i) planCache.path[i] = path[i];
         planCache.count = count;
         planCache.chosen = chosen;
         planCache.chosenQuarry = goalQuarry[chosen];
         planCache.chosenFace = goalFace[chosen];
+        planCache.chosenSide = goalSide[chosen];
+        planCache.cost = cost;
         planCache.chosenGoal = goals[chosen];
         planCache.simStart = path[0];
         planCache.have = count >= 2;
         drive.target = planCache.chosenGoal;
-        LOG_INFO("Test: full ", goalCount, "-goal plan -> quarry ", planCache.chosenQuarry,
-                 " face ", planCache.chosenFace, " side ", goalSide[chosen], " with ",
-                 int(length), " mm");
+        // A periodic re-rank is silent unless it actually changes the target.
+        if (!keepCurrentUnlessBetter) {
+            LOG_INFO("Test: full ", goalCount, "-goal plan -> quarry ", planCache.chosenQuarry,
+                     " face ", planCache.chosenFace, " side ", planCache.chosenSide, " with ",
+                     int(length), " mm");
+        } else if (!sameTarget) {
+            LOG_INFO("Test: re-ranked to quarry ", planCache.chosenQuarry, " face ",
+                     planCache.chosenFace, " side ", planCache.chosenSide, " (was quarry ",
+                     prevQuarry, " face ", prevFace, ")");
+        }
     } else {
         planCache.have = false;
         // Do not keep pointing at the goal we could not plan to, or the arrival
         // check would immediately re-fire and spin instead of recovering.
         planCache.chosen = -1;
-        if (goalCount == 0)
+        if (goalCount == 0) {
+            noCandidates = true;
             LOG_INFO("Test: no free gripper left");
-        else
+        } else
             LOG_WARNING("Test: no path to any of ", goalCount, " goals");
     }
 }
@@ -712,6 +764,18 @@ void Robot::runTests() {
         return;
     }
 
+    if (noCandidates) {
+        // Every gripper is loaded: this scenario has nothing left to do.
+        LOG_INFO("Test: all grippers loaded, new scenario");
+        noCandidates = false;
+        recoveryStartMs = 0;
+        lastFullPlanMs = now;
+        const position_t home = randomizeWorld(table);
+        drive.setCoordinates(home);
+        fullMultiPlan(table, drive, home);
+        return;
+    }
+
     if (!planCache.have) {
         // The current path was lost (e.g. the opponent moved into it). Try to
         // re-plan the best path to any quarry from where we are, in the same
@@ -740,12 +804,13 @@ void Robot::runTests() {
         return;
     }
 
-    // Between full plans: cheap per-step nudge + recalc. Every 5 s, recompute
-    // the full multi-goal plan from wherever the robot now is (same world).
-    if (now - lastFullPlanMs >= 5000) {
+    // Between full plans: cheap per-step nudge + recalc. Every kRerankPeriodMs,
+    // re-rank every candidate from where the robot now is, keeping the target in
+    // hand unless another quarry/gripper is clearly cheaper.
+    if (now - lastFullPlanMs >= kRerankPeriodMs) {
         lastFullPlanMs = now;
         recoveryStartMs = 0;
-        fullMultiPlan(table, drive, planCache.simStart);
+        fullMultiPlan(table, drive, drive.position, /*keepCurrentUnlessBetter=*/true);
         return;
     }
     reanchorStep(drive);
