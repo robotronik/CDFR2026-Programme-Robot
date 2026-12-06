@@ -185,6 +185,7 @@ int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>&
     }
 
     for (int i = 0; i < input.obstacle_count && n < kMaxShapes; ++i) {
+        if (i == input.ignore_obstacle) continue;
         const ObstacleInput& ob = input.obstacles[i];
         Polygon c = ob.kind == ObstacleKind::Circle
                         ? config_circle(ob.center, ob.radius, input.robot)

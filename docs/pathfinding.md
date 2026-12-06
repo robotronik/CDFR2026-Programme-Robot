@@ -173,9 +173,10 @@ display shows continuous motion:
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
   represent poses that sit ~8 cm from a stone, so it would skip them. The
   chosen pose leaves the gripper about 8 cm short of the stone (the take
-  position), backing off further when the stones already carried would
-  otherwise put the pose inside the target stone's obstacle; it becomes the
-  robot's target. On arrival it **takes the
+  position), backing off further when the stones already carried would sweep a
+  neighbouring stone; the stone being taken is also excluded from the obstacles
+  of that candidate, so the approach is not rejected by its own target. It
+  becomes the robot's target. On arrival it **takes the
   stone** (the quarry is emptied and that gripper now carries it) and
   immediately re-plans the next best target in the same world;
 - between full plans, **every loop step** nudges the start onto the cached path
