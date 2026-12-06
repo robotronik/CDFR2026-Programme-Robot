@@ -490,6 +490,10 @@ position_t randomizeWorld(TableState& table) {
         int idx = rand() % PATHFIND_GRIPPER_COUNT;
         for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && grippers[idx]; ++guard)
             idx = (idx + 1) % PATHFIND_GRIPPER_COUNT;
+        // A back gripper can only hold a stone when its front counterpart does
+        // (wall3 needs wall1, wall4 needs wall2), so fill the front first.
+        const int front = idx == 2 ? 0 : idx == 3 ? 1 : -1;
+        if (front >= 0 && !grippers[front]) idx = front;
         grippers[idx] = true;
     }
     pathfindSetGrippers(grippers);
