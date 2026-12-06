@@ -435,7 +435,6 @@ void randomizeTableAndPlan() {
     // footprint reaches ~400 mm from the reference point, so y = 1200 could put
     // a carried stone into the border and make the goal unreachable.
     position_t start = {0.0, 1000.0, 0.0};
-    position_t goal = {0.0, -1000.0, 0.0};
 
     // Quarries sit at their fixed game positions; randomise which ones have
     // already been taken (empty) and which still hold stones, so the obstacle
@@ -485,22 +484,50 @@ void randomizeTableAndPlan() {
     }
     pathfindSetGrippers(grippers);
 
-    // Start and goal headings are random so the heading distribution gets
-    // exercised. The x range stays clear of the corner protection zones
-    // (|x| >= 450 at the table ends).
+    // Start heading is random so the heading distribution gets exercised. The x
+    // range stays clear of the corner protection zones (|x| >= 450 at the ends).
     start.x = randomRange(-380.0, 380.0);
     start.a = randomRange(-180.0, 180.0);
-    goal.x = randomRange(-380.0, 380.0);
-    goal.a = randomRange(-180.0, 180.0);
     robot.drive.setCoordinates(start);
-    robot.drive.target = goal;
+
+    // Gather up to PATHFIND_MAX_GOALS candidate destinations to feed the shared
+    // multi-goal search: an approach point next to each quarry still holding
+    // stones, then the loose stones. The goal is offset from the target so it is
+    // not buried inside the (inflated) stone, and its heading is random.
+    auto approach_point = [](position_t target) {
+        const double len = std::sqrt(target.x * target.x + target.y * target.y);
+        if (len > 1e-6) {
+            target.x -= target.x / len * 350.0;
+            target.y -= target.y / len * 350.0;
+        }
+        target.a = randomRange(-180.0, 180.0);
+        return target;
+    };
+
+    position_t goals[PATHFIND_MAX_GOALS];
+    int goalCount = 0;
+    for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < PATHFIND_MAX_GOALS; ++i) {
+        if (tableStatus.quarry[i].nb <= 0) continue;
+        goals[goalCount++] = approach_point(tableStatus.quarry[i].pos);
+    }
+    for (int i = 0; i < tableStatus.looseStoneCount && goalCount < PATHFIND_MAX_GOALS; ++i) {
+        if (tableStatus.looseStones[i].nb <= 0) continue;
+        goals[goalCount++] = approach_point(tableStatus.looseStones[i].pos);
+    }
+    if (goalCount < 2) {
+        // Keep the demo meaningful when few stones are on the table.
+        goals[goalCount++] = {-300.0, -900.0, randomRange(-180.0, 180.0)};
+        goals[goalCount++] = {300.0, 900.0, randomRange(-180.0, 180.0)};
+    }
 
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
-    if (pathfind(start, goal, path, length) > 0) {
-        LOG_INFO("Test: path with ", int(length), " mm");
+    int chosen = -1;
+    if (pathfindBest(start, goals, goalCount, path, length, chosen) > 0) {
+        robot.drive.target = goals[chosen];
+        LOG_INFO("Test: path to goal ", chosen, "/", goalCount, " with ", int(length), " mm");
     } else {
-        LOG_WARNING("Test: no path for this random table");
+        LOG_WARNING("Test: no path to any of ", goalCount, " goals");
     }
 }
 

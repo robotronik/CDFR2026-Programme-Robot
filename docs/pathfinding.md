@@ -61,19 +61,38 @@ each a 320 x 110 mm block placed at a fixed offset in the robot frame (copied
 from `rework_pathfinding`). `pathfindSetGrippers(bool[6])` marks which faces
 carry a stone; the planning footprint becomes the convex hull of the chassis
 plus those stone blocks, so paths account for the real silhouette. Test mode
-randomly fills up to two grippers so the footprint (and path) varies.
+randomly fills up to six grippers so the footprint (and path) varies.
 
 The six face offsets and stone size are constants in `pathfind.cpp`. With stones
 attached the footprint is much larger, so many random test tables are genuinely
 unreachable — that is the geometry, not a planner bug.
+
+## Multiple goals
+
+`pathfindBest(start, goals[], n, path[], length, chosen)` ranks up to
+`PATHFIND_MAX_GOALS` (20) destinations in **one** search and returns the path to
+the cheapest reachable one, plus its index. Planning each goal separately would
+repeat the expensive visibility search 20 times; instead:
+
+1. `plan_path_best` builds the configuration space once on a **heading-independent
+   disc** (the chassis disc, which fits at any heading), so a single space serves
+   every goal, then runs **one Dijkstra** from the start over the shared visibility
+   graph. The first goal node settled is the cheapest; the cost to every goal is
+   returned for ranking.
+2. The cheapest goal is then re-planned with the exact evidence (`planOneGoal`:
+   tight footprint at the goal heading, heading DP, retries). If that exact plan
+   rejects the goal (tight fit with stones), the next-cheapest is tried.
+
+The cost is therefore near a single plan rather than 20, which is what makes
+weighing many stones/quarries affordable inside one control tick.
 
 ## Code layout
 
 | File | Contents |
 |---|---|
 | `navigation/geom.hpp/.cpp` | Vectors, convex polygons, distances |
-| `navigation/convexPathfind.hpp/.cpp` | Geometry planner (`plan_path`) |
-| `navigation/pathfind.hpp/.cpp` | API, clearance-aware heading DP and fit re-tweak |
+| `navigation/convexPathfind.hpp/.cpp` | Geometry planner (`plan_path`, multi-goal `plan_path_best`) |
+| `navigation/pathfind.hpp/.cpp` | API, clearance-aware heading DP, `pathfindBest`, fit re-tweak |
 
 ## Web display
 

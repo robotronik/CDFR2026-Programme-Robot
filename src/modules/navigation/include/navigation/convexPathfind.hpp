@@ -41,8 +41,30 @@ struct PlanOutput {
         bool goal_blocked = false;
 };
 
+// Upper bound on the goals a single multi-goal search can rank.
+inline constexpr int kMaxGoals = 32;
+
+// Result of a shared multi-goal search.
+struct MultiPlanOutput {
+        bool found = false;
+        // Index of the cheapest reachable goal, or -1 when none is reachable.
+        int goal_index = -1;
+        // Path to the chosen goal (empty unless found).
+        PlanOutput plan{};
+        // Shortest distance from the start to each goal, kInf when unreachable.
+        // Ranking only: the caller re-plans the winner with the exact footprint.
+        std::array<double, kMaxGoals> goal_cost{};
+};
+
 // Plans a path, or found = false when the goal is unreachable.
 PlanOutput plan_path(const PlanInput& input);
+
+// Ranks several goals in one shared search and returns the one with the shortest
+// reachable path, plus its geometric path. `input.goal` is ignored; `input.robot`
+// must be heading independent (e.g. a disc) so one configuration space serves
+// every goal. The distance is measured on that shared, possibly conservative,
+// space, so the caller should re-plan the chosen goal with the exact footprint.
+MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goal_count);
 
 // Configuration obstacles for a scene. Returns the number written to `out`.
 int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>& out);

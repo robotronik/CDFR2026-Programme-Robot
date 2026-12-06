@@ -429,33 +429,27 @@ void rebuildObstacles() {
 
 } // namespace
 
-int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm) {
-    path_length_mm = 1e6;
+namespace {
 
-    // Rebuilt every call: stones are picked up and dropped, so a cache goes
-    // stale as soon as a quarry's count changes.
-    rebuildObstacles();
+// Result of planning one goal with the exact footprint and heading schedule.
+struct GoalPlan {
+        bool have = false;
+        PlanOutput plan{};
+        std::array<double, PATHFIND_MAX_POINTS> headings{};
+        double gap = -planner::kInf;
+        bool goal_blocked = false;
+};
 
+// Exact plan for a single goal: geometry at the goal heading, then the
+// clearance-aware heading DP, retrying with a wider corridor and finally a
+// heading-independent disc when the tight footprint grazes.
+GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Polygon& footprint,
+                     bool carrying, const std::vector<Polygon>& raw) {
+    GoalPlan out;
     state.input.start = Vec{start.x, start.y};
     state.input.goal = Vec{goal.x, goal.y};
 
-    std::vector<Polygon> raw;
-    collectRawObstacles(state.input, raw);
-
-    // Plan the geometry at the goal heading (fast and exact), then spread the
-    // heading smoothly from start.a to goal.a along the path and re-tweak the
-    // clearance until the footprint still fits at those intermediate headings.
-    PlanOutput chosen;
-    std::array<double, PATHFIND_MAX_POINTS> chosenHeadings{};
-    bool have = false;
     double extra = 0.0;
-    double bestGap = -planner::kInf;
-
-    // The footprint is fixed for this call (stones don't change mid-plan).
-    const Polygon footprint = buildFootprintPolygon();
-    bool carrying = false;
-    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
-
     constexpr int kAttempts = 3;
     for (int attempt = 0; attempt < kAttempts; ++attempt) {
         // The first attempts use the tight hull at the goal heading; the last
@@ -465,7 +459,7 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         // existed but grazed. With stones attached the footprint is large and
         // the disc gets huge (slow and rarely feasible), so it is skipped then.
         const bool chassisOnly = (footprint.n <= 3);
-        if (useDisc && !(have && bestGap < 0.0 && chassisOnly)) break;
+        if (useDisc && !(out.have && out.gap < 0.0 && chassisOnly)) break;
         const double attemptExtra = useDisc ? 0.0 : extra;
         state.input.margin = 0.0;
         // Plan at the target heading: the controller turns towards goal.a as it
@@ -477,10 +471,10 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         PlanOutput attemptPlan = planner::plan_path(state.input);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {
-            if (!have) {
+            if (!out.have) {
                 // Nothing found and nothing to fall back to: retrying with the
                 // same footprint would give the same result.
-                state.last = attemptPlan; // for the goal_blocked report
+                out.goal_blocked = attemptPlan.goal_blocked;
                 break;
             }
             continue;
@@ -494,7 +488,7 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         std::vector<double> dpHd;
         if (!plan_headings(poly, footprint, raw, start.a, goal.a, carrying, dpPts, dpHd)) {
             // No heading schedule fits this geometry: widen the corridor.
-            if (!have) state.last = attemptPlan;
+            if (!out.have) out.goal_blocked = attemptPlan.goal_blocked;
             if (!useDisc) extra = std::min(extra + 20.0, 150.0);
             continue;
         }
@@ -513,11 +507,11 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
             if (k > 0) cand.length += dist(dpPts[k - 1], dpPts[k]);
         }
 
-        if (!have || gap > bestGap) {
-            bestGap = gap;
-            chosen = cand;
-            chosenHeadings = hd;
-            have = true;
+        if (!out.have || gap > out.gap) {
+            out.gap = gap;
+            out.plan = cand;
+            out.headings = hd;
+            out.have = true;
         }
         if (gap >= 0.0) {
             break;
@@ -526,28 +520,72 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
         if (!useDisc) extra = std::min(extra + (-gap) + 5.0, 150.0);
     }
 
-    state.last = chosen;
-    state.lastHeadings = chosenHeadings;
-
     // Keep the displayed inflation tied to the tight goal-heading footprint,
     // not whichever repair attempt ran last.
     state.input.margin = 0.0;
-    state.input.robot = planner::inflate_polygon(
-        planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+    state.input.robot =
+        planner::inflate_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+    return out;
+}
 
-    if (!have || chosen.point_count <= 0) {
-        if (state.last.goal_blocked) {
+// Best-goal plan: goals already ordered cheapest first. Fills `path` and
+// returns the point count, or 0 when none of them can be reached.
+int planOrderedGoals(position_t start, const position_t goals[], const int order[], int order_count,
+                     const Polygon& footprint, bool carrying, const std::vector<Polygon>& raw,
+                     position_t path[], double& path_length_mm, int& chosen_index) {
+    for (int o = 0; o < order_count; ++o) {
+        const int gi = order[o];
+        const GoalPlan chosen = planOneGoal(start, goals[gi], footprint, carrying, raw);
+        if (!chosen.have || chosen.plan.point_count <= 0 ||
+            chosen.plan.point_count > PATHFIND_MAX_POINTS) {
+            continue;
+        }
+        state.last = chosen.plan;
+        state.lastHeadings = chosen.headings;
+        if (chosen.gap < 0.0) {
+            LOG_WARNING("Pathfinding: best path still grazes an obstacle after re-tweak");
+        }
+        for (int i = 0; i < state.last.point_count; ++i) {
+            path[i] = {state.last.points[i].x, state.last.points[i].y, state.lastHeadings[i]};
+        }
+        path_length_mm = state.last.length;
+        chosen_index = gi;
+        return state.last.point_count;
+    }
+    return 0;
+}
+
+} // namespace
+
+int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm) {
+    path_length_mm = 1e6;
+
+    // Rebuilt every call: stones are picked up and dropped, so a cache goes
+    // stale as soon as a quarry's count changes.
+    rebuildObstacles();
+
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
+
+    const Polygon footprint = buildFootprintPolygon();
+    bool carrying = false;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
+
+    const GoalPlan chosen = planOneGoal(start, goal, footprint, carrying, raw);
+
+    state.last = chosen.plan;
+    state.last.goal_blocked = chosen.goal_blocked;
+    state.lastHeadings = chosen.headings;
+
+    if (!chosen.have || chosen.plan.point_count <= 0) {
+        if (chosen.goal_blocked) {
             LOG_ERROR("Pathfinding: target is inside an obstacle, not moving");
         } else {
             LOG_WARNING("Pathfinding: no path to the target");
         }
         return 0;
     }
-    if (chosen.point_count > PATHFIND_MAX_POINTS) {
-        LOG_WARNING("Pathfinding: path has ", chosen.point_count, " points, too many");
-        return 0;
-    }
-    if (bestGap < 0.0) {
+    if (chosen.gap < 0.0) {
         LOG_WARNING("Pathfinding: best path still grazes an obstacle after re-tweak");
     }
 
@@ -556,6 +594,64 @@ int pathfind(position_t start, position_t goal, position_t path[], double& path_
     }
     path_length_mm = state.last.length;
     return state.last.point_count;
+}
+
+int pathfindBest(position_t start, const position_t goals[], int goal_count, position_t path[],
+                 double& path_length_mm, int& chosen_index) {
+    path_length_mm = 1e6;
+    chosen_index = -1;
+    if (goals == nullptr || goal_count <= 0) return 0;
+    goal_count = std::min(goal_count, PATHFIND_MAX_GOALS);
+
+    rebuildObstacles();
+
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
+
+    const Polygon footprint = buildFootprintPolygon();
+    bool carrying = false;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
+
+    // Rank every goal with ONE shared search on a heading-independent footprint.
+    // The chassis disc does not depend on heading, so a single configuration
+    // space serves all goals. It is optimistic (ignores carried stones), which
+    // only affects the ranking; the chosen goal is re-planned exactly below.
+    state.input.start = Vec{start.x, start.y};
+    state.input.margin = 0.0;
+    state.input.robot =
+        planner::inflate_polygon(buildDiscHull(buildChassisPolygon()), ROBOT_CLEARANCE);
+
+    Vec ranked_goals[PATHFIND_MAX_GOALS];
+    for (int i = 0; i < goal_count; ++i) ranked_goals[i] = Vec{goals[i].x, goals[i].y};
+    const planner::MultiPlanOutput ranked =
+        planner::plan_path_best(state.input, ranked_goals, goal_count);
+
+    // Order by the shared-search cost, cheapest first; unreachable goals last.
+    int order[PATHFIND_MAX_GOALS];
+    int order_count = 0;
+    std::array<bool, PATHFIND_MAX_GOALS> used{};
+    while (order_count < goal_count) {
+        int pick = -1;
+        double best = planner::kInf;
+        for (int i = 0; i < goal_count; ++i) {
+            if (used[i] || ranked.goal_cost[i] >= best) continue;
+            best = ranked.goal_cost[i];
+            pick = i;
+        }
+        if (pick < 0) break;
+        used[pick] = true;
+        order[order_count++] = pick;
+    }
+    for (int i = 0; i < goal_count; ++i)
+        if (!used[i]) order[order_count++] = i;
+
+    const int count = planOrderedGoals(start, goals, order, order_count, footprint, carrying, raw,
+                                       path, path_length_mm, chosen_index);
+    if (count <= 0) {
+        state.last = PlanOutput{};
+        LOG_WARNING("Pathfinding: no reachable goal among ", goal_count);
+    }
+    return count;
 }
 
 void pathfindSetup(const TableState& tableState) {

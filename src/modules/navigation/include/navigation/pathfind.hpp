@@ -23,6 +23,25 @@ void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]);
 /// @return number of points written, or 0 when the goal is unreachable
 int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm);
 
+/// Upper bound on the goals pathfindBest() can consider in one call.
+constexpr int PATHFIND_MAX_GOALS = 20;
+
+/// Plans to the cheapest reachable of several goals using one shared search.
+///
+/// All goals are ranked in a single geometric search (one configuration space,
+/// one Dijkstra), then only the cheapest goal is refined with the exact
+/// footprint and heading schedule. This keeps the cost near a single plan
+/// instead of one per goal, which matters when weighing many stones at once.
+///
+/// @param goals          candidate goals (heading `a` is honoured)
+/// @param goal_count     number considered, clamped to PATHFIND_MAX_GOALS
+/// @param path           buffer of at least PATHFIND_MAX_POINTS entries
+/// @param path_length_mm polyline length in millimetres
+/// @param chosen_index   set to the index of the chosen goal, or -1
+/// @return number of points written, or 0 when no goal is reachable
+int pathfindBest(position_t start, const position_t goals[], int goal_count, position_t path[],
+                 double& path_length_mm, int& chosen_index);
+
 /// Remembers the table the obstacles are rebuilt from on every pathfind().
 void pathfindSetup(const TableState& tableState);
 

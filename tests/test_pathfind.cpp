@@ -60,6 +60,63 @@ bool test_pathfind() {
         }
     }
 
+    // Multi-goal: one shared search returns the cheapest reachable goal.
+    {
+        const Vec start{-600, -600};
+        const Vec goals[] = {{-700, -700}, {-800, 0}, {900, 900}};
+        PlanInput in = scene(start, {0, 0});
+        const MultiPlanOutput r = plan_path_best(in, goals, 3);
+        if (!r.found || r.goal_index != 0) {
+            LOG_ERROR("Pathfind test: multi-goal picked goal ", r.goal_index, " not the nearest");
+            ok = false;
+        } else if (!(r.goal_cost[0] < r.goal_cost[1] && r.goal_cost[1] < r.goal_cost[2])) {
+            LOG_ERROR("Pathfind test: multi-goal costs are not ordered");
+            ok = false;
+        } else if (r.plan.point_count < 2 ||
+                   !near(r.plan.points[r.plan.point_count - 1], goals[0])) {
+            LOG_ERROR("Pathfind test: multi-goal path misses the chosen goal");
+            ok = false;
+        }
+    }
+
+    // Multi-goal: a goal buried in an obstacle is ranked unreachable, and the
+    // next reachable goal wins even when the buried one is listed first.
+    {
+        const Vec start{-600, -600};
+        const Vec goals[] = {{300, 0}, {-700, -700}};
+        PlanInput in = scene(start, {0, 0});
+        const MultiPlanOutput r = plan_path_best(in, goals, 2);
+        if (!r.found || r.goal_index != 1) {
+            LOG_ERROR("Pathfind test: multi-goal picked a buried goal");
+            ok = false;
+        } else if (r.goal_cost[0] != kInf) {
+            LOG_ERROR("Pathfind test: buried goal cost is not infinite");
+            ok = false;
+        }
+    }
+
+    // Multi-goal: the winner does not depend on the goal order.
+    {
+        const Vec start{-600, -600};
+        const Vec goals[] = {{900, 900}, {-800, 0}, {-700, -700}};
+        PlanInput in = scene(start, {0, 0});
+        const MultiPlanOutput r = plan_path_best(in, goals, 3);
+        if (!r.found || r.goal_index != 2) {
+            LOG_ERROR("Pathfind test: multi-goal result depends on goal order");
+            ok = false;
+        }
+    }
+
+    // Multi-goal: no goals (or a null list) is simply not found.
+    {
+        PlanInput in = scene({-600, -600}, {0, 0});
+        const MultiPlanOutput empty = plan_path_best(in, nullptr, 0);
+        if (empty.found || empty.goal_index != -1) {
+            LOG_ERROR("Pathfind test: empty multi-goal search reported a path");
+            ok = false;
+        }
+    }
+
     if (ok) LOG_INFO("Pathfind test - all planning invariants hold");
     return ok;
 }

@@ -195,63 +195,64 @@ int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>&
     return n;
 }
 
+// A point inside a configuration obstacle cannot start a path, since every
+// segment leaving it reads as blocked. Walk it out along the nearest edge
+// normal that leads somewhere free and drivable; the boundary itself is still
+// "inside", so the walk steps past it. Corner zones sit flush with the table,
+// so their outward normal leads off the field: try every edge.
+Vec escape_from_obstacles(Vec p, const std::array<Polygon, kMaxShapes>& shapes, int shape_count,
+                          const PlanInput& input) {
+    if (distance_to_set(p, shapes, shape_count) > 1e-6) return p;
+
+    constexpr double kEscapeStep = 1.0; // mm
+    constexpr int kEscapeTries = 256;
+
+    Vec best = p;
+    double best_d = kInf;
+    for (int s = 0; s < shape_count; ++s) {
+        for (int i = 0; i < shapes[s].n; ++i) {
+            const Vec a = shapes[s].pts[i];
+            const Vec b = shapes[s].pts[(i + 1) % shapes[s].n];
+            const Vec ab = b - a;
+            const double den = ab.dot(ab);
+            const double t = den < 1e-9 ? 0.0 : std::clamp((p - a).dot(ab) / den, 0.0, 1.0);
+            const Vec q = a + ab * t;
+            const double d = dist(p, q);
+            if (d >= best_d) continue;
+
+            const Vec n = shapes[s].normals[i];
+            Vec out = q;
+            bool escaped = false;
+            for (int k = 0; k < kEscapeTries; ++k) {
+                out = out + n * kEscapeStep;
+                if (distance_to_set(out, shapes, shape_count) > 1e-6) {
+                    escaped = true;
+                    break;
+                }
+            }
+            if (!escaped) continue;
+            const bool off_table = input.use_border && (std::fabs(out.x) > input.table_half_x ||
+                                                        std::fabs(out.y) > input.table_half_y);
+            if (off_table) continue;
+            if (d < best_d) {
+                best_d = d;
+                best = out;
+            }
+        }
+    }
+    return best;
+}
+
 PlanOutput plan_path(const PlanInput& input) {
     PlanOutput result;
 
     std::array<Polygon, kMaxShapes> shapes{};
     const int shape_count = build_config_shapes(input, shapes);
 
-    // A point inside a configuration obstacle cannot start a path, since every
-    // segment leaving it reads as blocked. Walk it out along the nearest edge
-    // normal that leads somewhere free and drivable; the boundary itself is
-    // still "inside", so the walk steps past it. Corner zones sit flush with
-    // the table, so their outward normal leads off the field: try every edge.
-    constexpr double kEscapeStep = 1.0; // mm
-    constexpr int kEscapeTries = 256;
-    auto escape_if_blocked = [&](Vec p) {
-        if (distance_to_set(p, shapes, shape_count) > 1e-6) return p;
-
-        Vec best = p;
-        double best_d = kInf;
-        for (int s = 0; s < shape_count; ++s) {
-            for (int i = 0; i < shapes[s].n; ++i) {
-                const Vec a = shapes[s].pts[i];
-                const Vec b = shapes[s].pts[(i + 1) % shapes[s].n];
-                const Vec ab = b - a;
-                const double den = ab.dot(ab);
-                const double t = den < 1e-9 ? 0.0 : std::clamp((p - a).dot(ab) / den, 0.0, 1.0);
-                const Vec q = a + ab * t;
-                const double d = dist(p, q);
-                if (d >= best_d) continue;
-
-                const Vec n = shapes[s].normals[i];
-                Vec out = q;
-                bool escaped = false;
-                for (int k = 0; k < kEscapeTries; ++k) {
-                    out = out + n * kEscapeStep;
-                    if (distance_to_set(out, shapes, shape_count) > 1e-6) {
-                        escaped = true;
-                        break;
-                    }
-                }
-                if (!escaped) continue;
-                const bool off_table = input.use_border &&
-                                       (std::fabs(out.x) > input.table_half_x ||
-                                        std::fabs(out.y) > input.table_half_y);
-                if (off_table) continue;
-                if (d < best_d) {
-                    best_d = d;
-                    best = out;
-                }
-            }
-        }
-        return best;
-    };
-
     // Only the start is escaped. Moving the goal would let the search succeed
     // elsewhere and report Done at the wrong place; a blocked goal is simply
     // unreachable, which the search below reports as no path.
-    const Vec start = escape_if_blocked(input.start);
+    const Vec start = escape_from_obstacles(input.start, shapes, shape_count, input);
     const Vec goal = input.goal;
     result.goal_blocked = distance_to_set(goal, shapes, shape_count) <= 1e-6;
 
@@ -378,6 +379,147 @@ PlanOutput plan_path(const PlanInput& input) {
         if (i > 0) result.length += dist(simplified.pts[i - 1], simplified.pts[i]);
     }
     return result;
+}
+
+MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goal_count) {
+    MultiPlanOutput out{};
+    for (double& c : out.goal_cost) c = kInf;
+    if (goals == nullptr || goal_count <= 0) return out;
+    goal_count = std::min(goal_count, kMaxGoals);
+
+    std::array<Polygon, kMaxShapes> shapes{};
+    const int shape_count = build_config_shapes(input, shapes);
+
+    const Vec start = escape_from_obstacles(input.start, shapes, shape_count, input);
+
+    // One node set for the whole search: start, every goal, and the routing
+    // vertices of the configuration space.
+    NodeBuffer candidates;
+    candidates.add(start);
+    for (int i = 0; i < goal_count; ++i) candidates.add(goals[i]);
+    collect_union_nodes(shapes, shape_count, candidates);
+
+    NodeBuffer nodes;
+    for (int i = 0; i < candidates.n; ++i) {
+        if (!inside_any_strict(candidates.pts[i], shapes, shape_count)) nodes.add(candidates.pts[i]);
+    }
+    nodes.add(start);
+    for (int i = 0; i < goal_count; ++i) nodes.add(goals[i]);
+    const int n = nodes.n;
+
+    // Dijkstra from the start (no heuristic: one search serves every goal). Each
+    // goal node maps back to its user index so we can rank them.
+    std::array<double, kMaxNodes> g{};
+    std::array<int, kMaxNodes> parent{};
+    std::array<uint8_t, kMaxNodes> closed{};
+    for (int i = 0; i < n; ++i) {
+        g[i] = kInf;
+        parent[i] = -1;
+        closed[i] = 0;
+    }
+
+    auto index_of = [&](Vec p) {
+        for (int i = 0; i < n; ++i)
+            if (dist(nodes.pts[i], p) < 1e-6) return i;
+        return -1;
+    };
+
+    // A goal node's index -> user goal index (or -1 for routing nodes).
+    std::array<int, kMaxNodes> goal_of{};
+    for (int i = 0; i < n; ++i) goal_of[i] = -1;
+    const int si = index_of(start);
+    if (si < 0) return out;
+    for (int i = 0; i < goal_count; ++i) {
+        const int gi = index_of(goals[i]);
+        if (gi >= 0 && goal_of[gi] < 0) goal_of[gi] = i;
+    }
+
+    static thread_local std::array<uint64_t, (kMaxNodes * kMaxNodes + 63) / 64> tested_bits{};
+    tested_bits.fill(0);
+    auto pair_key = [&](int a, int b) -> size_t {
+        if (a > b) std::swap(a, b);
+        return size_t(a) * kMaxNodes + b;
+    };
+    auto visible = [&](int a, int b) {
+        const size_t k = pair_key(a, b);
+        const uint64_t bit = uint64_t(1) << (k & 63);
+        if ((tested_bits[k >> 6] >> (k & 63)) & 1u) return false;
+        tested_bits[k >> 6] |= bit;
+        return !segment_blocked(nodes.pts[a], nodes.pts[b], shapes, shape_count);
+    };
+
+    struct HeapItem {
+            double f;
+            int node;
+    };
+    struct HeapCompare {
+            bool operator()(const HeapItem& a, const HeapItem& b) const {
+                return a.f != b.f ? a.f > b.f : a.node > b.node;
+            }
+    };
+    std::priority_queue<HeapItem, std::vector<HeapItem>, HeapCompare> heap;
+
+    int remaining_goals = 0;
+    for (int i = 0; i < goal_count; ++i)
+        if (index_of(goals[i]) >= 0) ++remaining_goals;
+
+    g[si] = 0.0;
+    heap.push({0.0, si});
+    int best_goal_node = -1;
+    while (!heap.empty()) {
+        const HeapItem top = heap.top();
+        heap.pop();
+        const int u = top.node;
+        if (closed[u]) continue;
+        closed[u] = 1;
+        // Dijkstra settles nodes in increasing distance, so the first goal node
+        // popped is the cheapest reachable goal. Settle the rest only to fill
+        // goal_cost for ranking, which the caller may use to try others.
+        if (goal_of[u] >= 0) {
+            if (best_goal_node < 0) best_goal_node = u;
+            if (--remaining_goals == 0) break;
+        }
+        for (int v = 0; v < n; ++v) {
+            if (v == u || closed[v]) continue;
+            const double d_uv = dist(nodes.pts[u], nodes.pts[v]);
+            if (g[u] + d_uv >= g[v]) continue;
+            if (!visible(u, v)) continue;
+            g[v] = g[u] + d_uv;
+            parent[v] = u;
+            heap.push({g[v], v});
+        }
+    }
+
+    for (int i = 0; i < n; ++i) {
+        if (goal_of[i] >= 0) out.goal_cost[goal_of[i]] = g[i];
+    }
+
+    if (best_goal_node < 0) return out;
+
+    NodeBuffer raw;
+    for (int c = best_goal_node; c != -1; c = parent[c]) {
+        if (raw.n < kMaxNodes) raw.pts[raw.n++] = nodes.pts[c];
+    }
+    std::reverse(raw.pts.begin(), raw.pts.begin() + raw.n);
+
+    NodeBuffer simplified;
+    simplify(raw, shapes, shape_count, simplified);
+
+    const Vec goal = goals[goal_of[best_goal_node]];
+    if (simplified.n == 0 || dist(simplified.pts[simplified.n - 1], goal) > 1e-6) {
+        if (simplified.n < kMaxPathPoints) simplified.add(goal);
+    }
+
+    out.found = true;
+    out.goal_index = goal_of[best_goal_node];
+    out.plan.found = true;
+    out.plan.length = 0.0;
+    for (int i = 0; i < simplified.n && i < kMaxPathPoints; ++i) {
+        out.plan.points[i] = simplified.pts[i];
+        ++out.plan.point_count;
+        if (i > 0) out.plan.length += dist(simplified.pts[i - 1], simplified.pts[i]);
+    }
+    return out;
 }
 
 } // namespace planner
