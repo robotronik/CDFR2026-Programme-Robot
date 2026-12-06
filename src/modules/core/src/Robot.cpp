@@ -485,28 +485,10 @@ position_t randomizeWorld(TableState& table) {
                   table.wallZone, WALL_ZONE_COUNT);
     pathfindSetOpponent(table.opponentPos);
 
-    // Vary which grippers carry a stone so the footprint (and the planned path)
-    // changes from table to table: mostly none, sometimes several, occasionally
-    // all six.
+    // Start empty: the robot only gains stones by picking them up, so it never
+    // spawns already holding a (rear) stone. The footprint and planned path grow
+    // as it collects stones during the run.
     for (bool& g : simGrippers) g = false;
-    int wantStones;
-    const int roll = rand() % 100;
-    if (roll < 40) wantStones = 0;
-    else if (roll < 65) wantStones = 1;
-    else if (roll < 80) wantStones = 2;
-    else if (roll < 90) wantStones = 3;
-    else if (roll < 96) wantStones = 4;
-    else wantStones = 5; // leave at least one face free so a stone can be taken
-    for (int n = 0; n < wantStones; ++n) {
-        int idx = rand() % PATHFIND_GRIPPER_COUNT;
-        for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && simGrippers[idx]; ++guard)
-            idx = (idx + 1) % PATHFIND_GRIPPER_COUNT;
-        // A back gripper can only hold a stone when its front counterpart does
-        // (wall3 needs wall1, wall4 needs wall2), so fill the front first.
-        const int front = idx == 2 ? 0 : idx == 3 ? 1 : -1;
-        if (front >= 0 && !simGrippers[front]) idx = front;
-        simGrippers[idx] = true;
-    }
     pathfindSetGrippers(simGrippers);
 
     // Home start clear of the side walls (a carried stone reaches ~400 mm from
@@ -552,7 +534,9 @@ bool pickupStone(TableState& table) {
     stone.stone_count = 0;
     simGrippers[face] = true;
     pathfindSetGrippers(simGrippers);
-    LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face);
+    LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face, " | grippers=",
+             int(simGrippers[0]), int(simGrippers[1]), int(simGrippers[2]), int(simGrippers[3]),
+             int(simGrippers[4]), int(simGrippers[5]));
     return true;
 }
 
