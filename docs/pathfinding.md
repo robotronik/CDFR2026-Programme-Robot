@@ -72,7 +72,8 @@ each a 320 x 110 mm block placed at a fixed offset in the robot frame (copied
 from `rework_pathfinding`). `pathfindSetGrippers(bool[6])` marks which faces
 carry a stone; the planning footprint becomes the convex hull of the chassis
 plus those stone blocks, so paths account for the real silhouette. Test mode
-randomly fills up to six grippers so the footprint (and path) varies.
+randomly fills up to five grippers (leaving at least one free to take a stone),
+so the footprint (and path) varies.
 
 The six face offsets and stone size are constants in `pathfind.cpp`. With stones
 attached the footprint is much larger, so many random test tables are genuinely
@@ -158,7 +159,10 @@ display shows continuous motion:
 
 - a **full** multi-goal calculation (`pathfindBest`) at the start, then every 5 s
   (and immediately whenever the robot reaches its target); a failed plan is
-  retried one second later;
+  retried one second later. The candidates are, for every **free gripper face**,
+  the pose that takes each quarry stone still on the table (then each loose
+  stone), so the search chooses the best quarry *and* gripper together, like the
+  actions do;
 - between full plans, **every loop step** nudges the start onto the cached path
   and recalculates only the remainder with `pathfindReanchor` (heading DP, no
   visibility search). The simulated robot advances along the path and turns

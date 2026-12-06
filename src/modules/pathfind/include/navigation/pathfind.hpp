@@ -13,6 +13,14 @@ constexpr int PATHFIND_GRIPPER_COUNT = 6;
 /// the held stones, so planning and the display follow the real silhouette.
 void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]);
 
+/// True when gripper face `face` is free (not holding a stone).
+bool pathfindGripperAvailable(int face);
+
+/// Poses the robot so gripper face `face` lines up with `stone`, kept a standoff
+/// in front of it so the goal is drivable. The heading aligns the face with the
+/// stone. Returns false for an invalid or occupied face.
+bool pathfindTakePose(int face, position_t stone, position_t& out);
+
 /// Plans a path around the stones, wall areas and opponent.
 ///
 /// @param path           buffer of at least PATHFIND_MAX_POINTS entries
