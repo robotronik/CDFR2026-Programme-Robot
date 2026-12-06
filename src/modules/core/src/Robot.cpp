@@ -547,11 +547,12 @@ bool pickupStone(TableState& table) {
     if (q < 0 || q >= QUARRY_ZONE_COUNT || face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
     quarry_t& stone = table.quarry[q];
     if (stone.stone_count <= 0 || simGrippers[face]) return false;
-    stone.stone_count -= 1;
+    // Remove the stone from the table: the quarry is now empty, so it stops
+    // being an obstacle and its ring shows as taken.
+    stone.stone_count = 0;
     simGrippers[face] = true;
     pathfindSetGrippers(simGrippers);
-    LOG_INFO("Test: took a stone from quarry ", q, " with gripper ", face, " (", stone.stone_count,
-             " left)");
+    LOG_INFO("Test: took the stone from quarry ", q, " with gripper ", face);
     return true;
 }
 
