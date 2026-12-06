@@ -528,7 +528,7 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
     int chosen = -1;
-    const int count = pathfindBest(start, goals, goalCount, path, length, chosen);
+    const int count = pathfindBestExact(start, goals, goalCount, path, length, chosen);
     if (count > 0) {
         for (int i = 0; i < count; ++i) planCache.path[i] = path[i];
         planCache.count = count;

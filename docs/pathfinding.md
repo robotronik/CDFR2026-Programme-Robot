@@ -157,14 +157,17 @@ the planner treats it as an obstacle.
 In `./build.sh run` the table is planned with an incremental cadence so the
 display shows continuous motion:
 
-- a **full** multi-goal calculation (`pathfindBest`) at the start, then every 5 s
+- a **full** multi-goal calculation at the start, then every 5 s
   (and immediately whenever the robot reaches its target); a failed plan is
   retried one second later. The candidates are, for every **free gripper face**,
-  the pose that takes each quarry stone still on the table, so the search
-  chooses the best quarry *and* gripper together, like the actions do (a loose
-  stone lying on the table is just an obstacle, never a target). The chosen pose
-  leaves the gripper about 8 cm short of the stone (the take position), which
-  becomes the robot's target;
+  the pose that takes each quarry stone still on the table, so it chooses the
+  best quarry *and* gripper together, like the actions do (a loose stone lying
+  on the table is just an obstacle, never a target). Each candidate is planned
+  exactly and compared with `pathfindGoalCost` (path **+ turn**, 300 mm per
+  180°) via `pathfindBestExact` — the shared-disc ranking of `pathfindBest`
+  cannot represent poses that sit ~8 cm from a stone, so it would skip them. The
+  chosen pose leaves the gripper about 8 cm short of the stone (the take
+  position), which becomes the robot's target;
 - between full plans, **every loop step** nudges the start onto the cached path
   and recalculates only the remainder with `pathfindReanchor` (heading DP, no
   visibility search). The simulated robot advances along the path and turns
