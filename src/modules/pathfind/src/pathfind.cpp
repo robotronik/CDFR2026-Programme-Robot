@@ -795,9 +795,16 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
     GoalPlan best;
     int bestIndex = -1;
     double bestCost = planner::kInf;
+    int blocked = 0, unreachable = 0;
     for (int i = 0; i < goal_count; ++i) {
         const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw);
-        if (!cand.have || cand.plan.point_count <= 0) continue;
+        if (!cand.have || cand.plan.point_count <= 0) {
+            if (cand.goal_blocked)
+                ++blocked;
+            else
+                ++unreachable;
+            continue;
+        }
         const double cost = pathfindGoalCost(cand.plan.length, start.a, goals[i].a);
         if (cost < bestCost) {
             bestCost = cost;
@@ -807,6 +814,8 @@ int pathfindBestExact(position_t start, const position_t goals[], int goal_count
     }
 
     if (bestIndex < 0) {
+        LOG_WARNING("Pathfinding: no goal reachable from (", int(start.x), ",", int(start.y), "): ",
+                    blocked, " blocked, ", unreachable, " unreachable");
         state.last = PlanOutput{};
         return 0;
     }
@@ -880,11 +889,29 @@ bool pathfindTakePose(int face, position_t stone, position_t& out) {
     const Vec grab{stone.x - (c * centre.x - s * centre.y),
                    stone.y - (s * centre.x + c * centre.y)};
 
-    // Stop with the gripper about 80 mm short of the stone (the take position),
-    // not a far approach; the multi-goal search falls back to another face or
-    // stone when this one is too tight to reach.
+    const Vec stonePos{stone.x, stone.y};
+    const Vec back = (grab - stonePos).unit();   // from the stone toward the robot
+    const double grabDist = (grab - stonePos).norm();
+
+    // Stop with the gripper ~80 mm short of the stone, but back off further when
+    // the stones already carried stick out toward the target: otherwise the goal
+    // sits inside the target stone's configuration obstacle and the plan is
+    // rejected even though a path exists.
     constexpr double kTakeStandoff = 80.0;
-    const Vec approach = grab + (grab - Vec{stone.x, stone.y}).unit() * kTakeStandoff;
+    double standoff = kTakeStandoff;
+    const Polygon footprint = buildFootprintPolygon();
+    if (footprint.n > 0) {
+        // Robot-frame direction that maps to world `back` at this heading.
+        const Vec dRobot = planner::rotate(back, -theta);
+        double minProj = 0.0; // the reference point is at the origin
+        for (int k = 0; k < footprint.n; ++k)
+            minProj = std::min(minProj, footprint.pts[k].dot(dRobot));
+        const double reach = -minProj; // furthest the footprint reaches toward the stone
+        const double need = reach + BLOCK_WIDTH / 2.0 + ROBOT_CLEARANCE;
+        if (need > grabDist + standoff) standoff = need - grabDist;
+    }
+
+    const Vec approach = grab + back * standoff;
 
     out.x = approach.x;
     out.y = approach.y;
