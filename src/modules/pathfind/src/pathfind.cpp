@@ -810,15 +810,14 @@ void pathfindToJson(json& out) {
 
     json obstacles = json::array();
     for (int i = 0; i < state.input.obstacle_count; i++) {
-        // Only stones and the opponent are exported: the wall elements and the
-        // protected corner zones are still planned around but not drawn.
-        if (state.obstacleType[i] == ObstacleType::Wall ||
-            state.obstacleType[i] == ObstacleType::Corner)
-            continue;
+        // Wall elements are exported as part of the table construction, not as
+        // obstacles; the protected corner zones stay visible as colliders.
+        if (state.obstacleType[i] == ObstacleType::Wall) continue;
         const ObstacleInput& ob = state.input.obstacles[i];
-        const bool isOpponent = (state.obstacleType[i] == ObstacleType::Opponent);
-        obstacles.push_back({{"kind", isOpponent ? "opponent" : "stone"},
-                             {"corners", polygonToJson(ob.poly)}});
+        const char* kind = state.obstacleType[i] == ObstacleType::Opponent ? "opponent"
+                           : state.obstacleType[i] == ObstacleType::Corner ? "corner"
+                                                                          : "stone";
+        obstacles.push_back({{"kind", kind}, {"corners", polygonToJson(ob.poly)}});
     }
     out["obstacles"] = obstacles;
 
