@@ -33,9 +33,8 @@ constexpr double CORNER_SIZE_X = 300.0;
 constexpr double CORNER_SIZE_Y = 200.0;
 
 // Hard minimum gap the real robot footprint must keep from every collider
-// (stones, walls, opponent). 50 mm covers sensor uncertainty on the robot and
-// object positions. Paths that cannot achieve it are refused.
-constexpr double REQUIRED_CLEARANCE = 50.0;
+// (stones, walls, opponent). Paths that cannot achieve it are refused.
+constexpr double REQUIRED_CLEARANCE = 30.0;
 // The search footprint is offset a little beyond the requirement so the goal
 // heading is comfortably feasible; the heading DP then enforces the exact gap.
 constexpr double ROBOT_CLEARANCE = REQUIRED_CLEARANCE + 5.0;
@@ -928,8 +927,8 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         // slack over the nominal clearance to stay outside its configuration
         // obstacle.
         const double gap = planner::sat_gap(placed, stonePoly);
-        if (gap >= ROBOT_CLEARANCE + 10.0) break;
-        standoff += ROBOT_CLEARANCE + 10.0 - gap;
+        if (gap >= ROBOT_CLEARANCE + 5.0) break;
+        standoff += ROBOT_CLEARANCE + 5.0 - gap;
     }
 
     const Vec approach = grab + back * standoff;
