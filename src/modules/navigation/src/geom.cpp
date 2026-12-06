@@ -287,11 +287,10 @@ Polygon config_circle(Vec center, double radius, const Polygon& robot) {
 }
 
 Polygon grow_polygon(const Polygon& poly, double margin) {
-    // Minkowski sum with an 8-gon disc circumscribed at r = margin / cos(pi/8),
-    // so the result never dips below `margin`. Kept coarse (8 sides): growing the
-    // robot footprint feeds config_obstacle, and every extra vertex there
-    // multiplies the visibility-graph node count.
-    constexpr int kDiscSides = 8;
+    // Minkowski sum with a 16-gon disc circumscribed at r = margin / cos(pi/16),
+    // so the result never dips below `margin`. Adds vertices, so prefer
+    // offset_polygon when the polygon feeds the pathfinder's config space.
+    constexpr int kDiscSides = 16;
     const double step = M_PI / kDiscSides;
     const double r = margin / std::cos(step);
 
@@ -333,6 +332,26 @@ Polygon inflate_polygon(const Polygon& poly, double margin) {
         const Vec v = poly.pts[i];
         const double len = v.norm();
         out.pts[out.n++] = len < kEps ? v : v + v * (margin / len);
+    }
+    out.finalize();
+    return out;
+}
+
+Polygon offset_polygon(const Polygon& poly, double margin) {
+    if (poly.n < 3 || margin == 0.0) return poly;
+    // Each vertex sits between two edges; shift both edges out by `margin` and
+    // take their intersection. v' = v + margin * (n_prev + n) / (1 + n_prev.n),
+    // which displaces each edge by exactly `margin` with the vertex count intact.
+    Polygon out;
+    for (int i = 0; i < poly.n; ++i) {
+        const Vec nprev = poly.normals[(i + poly.n - 1) % poly.n];
+        const Vec n = poly.normals[i];
+        const double denom = 1.0 + nprev.dot(n);
+        if (denom < 1e-6) {
+            out.pts[out.n++] = poly.pts[i] + n * margin; // ~180 deg corner
+        } else {
+            out.pts[out.n++] = poly.pts[i] + (nprev + n) * (margin / denom);
+        }
     }
     out.finalize();
     return out;

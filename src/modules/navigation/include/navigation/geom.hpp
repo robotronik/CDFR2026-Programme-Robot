@@ -94,4 +94,12 @@ Polygon rotate_polygon(const Polygon& poly, double deg);
 // Pushes each vertex out along its own direction, keeping the vertex count.
 Polygon inflate_polygon(const Polygon& poly, double margin);
 
+// Offsets every edge outward by exactly `margin` (moving each edge along its
+// normal and re-intersecting neighbours), keeping the SAME vertex count. This is
+// a cheap way to add a uniform clearance: unlike inflate_polygon (radial vertex
+// push, ~half the margin at edge midpoints) each edge ends up `margin` away,
+// and unlike grow_polygon it adds no vertices, so the config-obstacle and
+// visibility-graph sizes are unchanged.
+Polygon offset_polygon(const Polygon& poly, double margin);
+
 } // namespace planner

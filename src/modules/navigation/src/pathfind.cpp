@@ -29,7 +29,7 @@ constexpr double CORNER_SIZE_Y = 200.0;
 
 // Safety margin kept between the robot footprint and every collider (stones,
 // walls, opponent). 20 mm ~= 2 cm so planned paths never hug an obstacle.
-constexpr double ROBOT_CLEARANCE = 20.0;
+constexpr double ROBOT_CLEARANCE = 30.0;
 
 constexpr double PI = 3.14159265358979323846;
 
@@ -205,8 +205,8 @@ bool plan_headings(const std::vector<Vec>& poly, const Polygon& footprint,
     // Hard floor the footprint must keep from any collider at every sample, so
     // a heading choice can never make the body hug a stone. Soft target above
     // it (kSafeClearance) still pulls toward more room.
-    constexpr double kMinClearance = 8.0;
-    constexpr double kSafeClearance = 20.0;
+    constexpr double kMinClearance = 20.0;
+    constexpr double kSafeClearance = 35.0;
     const double rate = carrying ? 0.3 : 0.5; // deg per mm
 
     double total = 0.0;
@@ -473,12 +473,12 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
         const double attemptExtra = useDisc ? 0.0 : extra;
         state.input.margin = 0.0;
         // Plan at the target heading: the controller turns towards goal.a as it
-        // drives. grow_polygon (true Minkowski offset) so ROBOT_CLEARANCE is a
-        // real margin around every collider, not a radial vertex push that only
-        // reaches ~half the value at edge midpoints.
+        // drives. offset_polygon moves each edge out by exactly ROBOT_CLEARANCE
+        // (uniform margin) while keeping the vertex count, so the config space
+        // stays small and this costs no extra planning time.
         const Polygon foot =
             useDisc ? buildDiscHull(footprint) : planner::rotate_polygon(footprint, goal.a);
-        state.input.robot = planner::grow_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
+        state.input.robot = planner::offset_polygon(foot, ROBOT_CLEARANCE + attemptExtra);
         PlanOutput attemptPlan = planner::plan_path(state.input);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {
@@ -535,7 +535,7 @@ GoalPlan planOneGoal(const position_t& start, const position_t& goal, const Poly
     // not whichever repair attempt ran last.
     state.input.margin = 0.0;
     state.input.robot =
-        planner::grow_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
+        planner::offset_polygon(planner::rotate_polygon(footprint, goal.a), ROBOT_CLEARANCE);
     return out;
 }
 
@@ -703,7 +703,7 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     state.input.start = Vec{start.x, start.y};
     state.input.margin = 0.0;
     state.input.robot =
-        planner::inflate_polygon(buildDiscHull(buildChassisPolygon()), ROBOT_CLEARANCE);
+        planner::offset_polygon(buildDiscHull(buildChassisPolygon()), ROBOT_CLEARANCE);
 
     Vec ranked_goals[PATHFIND_MAX_GOALS];
     for (int i = 0; i < goal_count; ++i) ranked_goals[i] = Vec{goals[i].x, goals[i].y};
