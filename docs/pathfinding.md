@@ -174,7 +174,7 @@ display shows continuous motion:
   represent poses that sit ~8 cm from a stone, so it would skip them. The
   chosen pose leaves the gripper about 8 cm short of the stone (the take
   position), which becomes the robot's target. On arrival it **takes the
-  stone** (the quarry's count drops by one and that gripper now carries it) and
+  stone** (the quarry is emptied and that gripper now carries it) and
   immediately re-plans the next best target in the same world;
 - between full plans, **every loop step** nudges the start onto the cached path
   and recalculates only the remainder with `pathfindReanchor` (heading DP, no
