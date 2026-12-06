@@ -772,6 +772,59 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     return count;
 }
 
+int pathfindBestExact(position_t start, const position_t goals[], int goal_count,
+                      position_t path[], double& path_length_mm, int& chosen_index) {
+    path_length_mm = 1e6;
+    chosen_index = -1;
+    if (goals == nullptr || goal_count <= 0) return 0;
+    goal_count = std::min(goal_count, PATHFIND_MAX_GOALS);
+
+    rebuildObstacles();
+
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
+
+    const Polygon footprint = buildFootprintPolygon();
+    bool carrying = false;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
+
+    // Plan every candidate exactly and compare length + turn, like the actions.
+    // The shared-disc ranking of pathfindBest() marks take poses that sit close
+    // to a stone as unreachable (the disc is far more conservative than the real
+    // footprint), so it would skip exactly the low-turn gripper poses we want.
+    GoalPlan best;
+    int bestIndex = -1;
+    double bestCost = planner::kInf;
+    for (int i = 0; i < goal_count; ++i) {
+        const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw);
+        if (!cand.have || cand.plan.point_count <= 0) continue;
+        const double cost = pathfindGoalCost(cand.plan.length, start.a, goals[i].a);
+        if (cost < bestCost) {
+            bestCost = cost;
+            best = cand;
+            bestIndex = i;
+        }
+    }
+
+    if (bestIndex < 0) {
+        state.last = PlanOutput{};
+        return 0;
+    }
+
+    state.last = best.plan;
+    state.last.goal_blocked = best.goal_blocked;
+    state.lastHeadings = best.headings;
+    if (best.gap < 0.0) {
+        LOG_WARNING("Pathfinding: best path still grazes an obstacle after re-tweak");
+    }
+    for (int i = 0; i < state.last.point_count; ++i) {
+        path[i] = {state.last.points[i].x, state.last.points[i].y, state.lastHeadings[i]};
+    }
+    path_length_mm = state.last.length;
+    chosen_index = bestIndex;
+    return state.last.point_count;
+}
+
 void pathfindSetup(const quarry_t* quarry, int quarryCount, const quarry_t* looseStones,
                    int looseCount, const wallZone_t* wallZone, int wallZoneCount) {
     state.quarry = quarry;
