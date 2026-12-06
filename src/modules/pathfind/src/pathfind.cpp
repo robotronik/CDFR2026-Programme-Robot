@@ -789,6 +789,40 @@ void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) gGripperActive[i] = active[i];
 }
 
+bool pathfindGripperAvailable(int face) {
+    if (face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
+    return !gGripperActive[face];
+}
+
+bool pathfindTakePose(int face, position_t stone, position_t& out) {
+    if (!pathfindGripperAvailable(face)) return false;
+
+    const GripperPose& g = kGrippers[face];
+    // Heading that rotates the face normal onto the stone's own axis.
+    const double theta = stone.a - g.a;
+    const double tr = theta * PI / 180.0;
+    const double c = std::cos(tr), s = std::sin(tr);
+
+    // Centre of the stone this face would hold, in the robot frame.
+    const double ar = g.a * PI / 180.0;
+    const Vec normal{std::cos(ar), std::sin(ar)};
+    const Vec centre{g.x + FACE_CLEARANCE_MM * normal.x, g.y + FACE_CLEARANCE_MM * normal.y};
+
+    // Robot centre that would put that held stone exactly on the table stone.
+    const Vec grab{stone.x - (c * centre.x - s * centre.y),
+                   stone.y - (s * centre.x + c * centre.y)};
+
+    // Back off along the approach line so the goal is in front of the stone and
+    // clear of its configuration obstacle.
+    constexpr double kTakeStandoff = 350.0;
+    const Vec approach = grab + (grab - Vec{stone.x, stone.y}).unit() * kTakeStandoff;
+
+    out.x = approach.x;
+    out.y = approach.y;
+    out.a = theta;
+    return true;
+}
+
 void pathfindSetOpponent(position_t pos) {
     const bool known = pos.x < 2000.0; // OPPONENT_POS_UNKNOWN is (3000, 0)
 
