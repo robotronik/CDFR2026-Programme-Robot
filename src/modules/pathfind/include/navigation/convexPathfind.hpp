@@ -1,0 +1,72 @@
+// Grid-free path planning for a holonomic convex robot, exact in continuous space.
+#pragma once
+
+#include <array>
+
+#include "navigation/geom.hpp"
+
+namespace planner {
+
+enum class ObstacleKind : uint8_t { Poly,
+                                    Circle };
+
+struct ObstacleInput {
+        ObstacleKind kind = ObstacleKind::Poly;
+        // Poly uses `poly`; Circle uses `center` and `radius`.
+        Polygon poly{};
+        Vec center{};
+        double radius = 0.0;
+};
+
+struct PlanInput {
+        Vec start{};
+        Vec goal{};
+        Polygon robot{};
+        int obstacle_count = 0;
+        std::array<ObstacleInput, kMaxShapes> obstacles{};
+        double margin = 0.0;
+
+        // Set use_border = false to plan on an unbounded plane.
+        bool use_border = true;
+        double table_half_x = 1000.0;
+        double table_half_y = 1500.0;
+};
+
+struct PlanOutput {
+        bool found = false;
+        int point_count = 0;
+        std::array<Vec, kMaxPathPoints> points{};
+        double length = kInf;
+        // The goal lies inside a configuration obstacle, so it cannot be reached.
+        bool goal_blocked = false;
+};
+
+// Upper bound on the goals a single multi-goal search can rank.
+inline constexpr int kMaxGoals = 32;
+
+// Result of a shared multi-goal search.
+struct MultiPlanOutput {
+        bool found = false;
+        // Index of the cheapest reachable goal, or -1 when none is reachable.
+        int goal_index = -1;
+        // Path to the chosen goal (empty unless found).
+        PlanOutput plan{};
+        // Shortest distance from the start to each goal, kInf when unreachable.
+        // Ranking only: the caller re-plans the winner with the exact footprint.
+        std::array<double, kMaxGoals> goal_cost{};
+};
+
+// Plans a path, or found = false when the goal is unreachable.
+PlanOutput plan_path(const PlanInput& input);
+
+// Ranks several goals in one shared search and returns the one with the shortest
+// reachable path, plus its geometric path. `input.goal` is ignored; `input.robot`
+// must be heading independent (e.g. a disc) so one configuration space serves
+// every goal. The distance is measured on that shared, possibly conservative,
+// space, so the caller should re-plan the chosen goal with the exact footprint.
+MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goal_count);
+
+// Configuration obstacles for a scene. Returns the number written to `out`.
+int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>& out);
+
+} // namespace planner
