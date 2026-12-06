@@ -15,6 +15,7 @@ TableState::~TableState() {}
 void TableState::reset() {
     /* reset of specific The legend of Camelot */
     elements.clear();
+    looseStoneCount = 0;
     initQuarry();
     initConstructionZones();
 }
@@ -113,6 +114,25 @@ void to_json(json& j, const TableState& ts) {
     j = json{
         {"opponentPos", ts.opponentPos},
         {"startTime", ts.startTime}};
+
+// Quarry zones: fixed table position and whether the stone has been taken.
+    json quarries = json::array();
+    for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
+        const quarry_t& q = ts.quarry[i];
+        quarries.push_back({{"x", q.pos.x},
+                            {"y", q.pos.y},
+                            {"a", q.pos.a},
+                        {"nb", q.stone_count},
+                        {"taken", q.stone_count <= 0}});
+    }
+    j["quarry"] = quarries;
+
+    json loose = json::array();
+    for (int i = 0; i < ts.looseStoneCount && i < 4; ++i) {
+        const quarry_t& q = ts.looseStones[i];
+    loose.push_back({{"x", q.pos.x}, {"y", q.pos.y}, {"a", q.pos.a}, {"nb", q.stone_count}});
+    }
+    j["looseStones"] = loose;
 }
 
 void TableState::updateMapStatus(const MatTableData& data) {
