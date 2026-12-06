@@ -162,7 +162,8 @@ display shows continuous motion:
   retried one second later. The candidates are, for every **free gripper face**,
   the pose that takes each quarry stone still on the table (then each loose
   stone), so the search chooses the best quarry *and* gripper together, like the
-  actions do;
+  actions do. The chosen pose leaves the gripper about 8 cm short of the stone
+  (the take position), which becomes the robot's target;
 - between full plans, **every loop step** nudges the start onto the cached path
   and recalculates only the remainder with `pathfindReanchor` (heading DP, no
   visibility search). The simulated robot advances along the path and turns
