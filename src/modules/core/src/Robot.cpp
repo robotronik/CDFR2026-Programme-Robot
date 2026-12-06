@@ -491,31 +491,48 @@ position_t randomizeWorld(TableState& table) {
     for (bool& g : simGrippers) g = false;
     pathfindSetGrippers(simGrippers);
 
-    // Home start clear of the side walls (a carried stone reaches ~400 mm from
-    // the reference point) and of the corner zones (|x| >= 450 at the ends).
-    position_t home = {randomRange(-380.0, 380.0), 1000.0, randomRange(-180.0, 180.0)};
+    // Home start on the yellow (-y) side, clear of the side walls (a carried
+    // stone reaches ~400 mm from the reference point) and of the corner zones
+    // (|x| >= 450 at the ends).
+    position_t home = {randomRange(-380.0, 380.0), -1000.0, randomRange(-180.0, 180.0)};
     return home;
 }
 
-// Candidate destinations: for every free gripper face, the pose that takes each
-// quarry stone still on the table. Fills goalQuarry[]/goalFace[] so the caller
-// knows which quarry and gripper the chosen goal uses. Ranking all of them picks
-// the best quarry and gripper to use, mirroring the actions. Faces are the outer
-// loop so a capacity cut still covers every quarry. Loose stones are
-// deliberately ignored: the simulation only targets quarries.
+// Candidate destinations: for every free gripper face and both approach sides,
+// the pose that takes each quarry stone still on the table. Fills
+// goalQuarry[]/goalFace[]/goalSide[] so the caller knows which quarry, gripper
+// and side the chosen goal uses. Ranking all of them picks the best quarry and
+// gripper to use, mirroring the actions. Loose stones are deliberately ignored:
+// the simulation only targets quarries.
 int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], int goalFace[],
-               int maxGoals) {
+               int goalSide[], int maxGoals) {
+    // A stone can be gripped from either of its two faces, and which side is free
+    // depends on what surrounds it, so both are offered to the planner. The cap
+    // is split evenly across the face/side pairs and each pair sweeps the
+    // quarries from a different offset, so a small cap never drops a face or a
+    // quarry from the ranking.
+    int pairCount = 0;
+    for (int face = 0; face < PATHFIND_GRIPPER_COUNT; ++face)
+        if (pathfindGripperAvailable(face)) pairCount += 2;
+    if (pairCount == 0) return 0;
+    const int perPair = std::max(1, maxGoals / pairCount);
+
     int goalCount = 0;
+    int pair = 0;
     for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
         if (!pathfindGripperAvailable(face)) continue;
-        for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++i) {
-            if (table.quarry[i].stone_count <= 0) continue;
-            position_t pose;
-            if (!pathfindTakePose(face, table.quarry[i].pos, pose)) continue;
-            goals[goalCount] = pose;
-            goalQuarry[goalCount] = i;
-            goalFace[goalCount] = face;
-            ++goalCount;
+        for (int side = 0; side < 2 && goalCount < maxGoals; ++side, ++pair) {
+            for (int k = 0; k < perPair && goalCount < maxGoals; ++k) {
+                const int i = (k + pair * perPair) % QUARRY_ZONE_COUNT;
+                if (table.quarry[i].stone_count <= 0) continue;
+                position_t pose;
+                if (!pathfindTakePose(face, table.quarry[i].pos, side, pose)) continue;
+                goals[goalCount] = pose;
+                goalQuarry[goalCount] = i;
+                goalFace[goalCount] = face;
+                goalSide[goalCount] = side;
+                ++goalCount;
+            }
         }
     }
     return goalCount;
@@ -549,7 +566,9 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     position_t goals[PATHFIND_MAX_GOALS];
     int goalQuarry[PATHFIND_MAX_GOALS];
     int goalFace[PATHFIND_MAX_GOALS];
-    const int goalCount = buildGoals(table, goals, goalQuarry, goalFace, PATHFIND_MAX_GOALS);
+    int goalSide[PATHFIND_MAX_GOALS];
+    const int goalCount =
+        buildGoals(table, goals, goalQuarry, goalFace, goalSide, PATHFIND_MAX_GOALS);
     position_t goalStones[PATHFIND_MAX_GOALS];
     for (int i = 0; i < goalCount; ++i) goalStones[i] = table.quarry[goalQuarry[i]].pos;
 
@@ -567,14 +586,18 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
         planCache.simStart = path[0];
         planCache.have = count >= 2;
         drive.target = planCache.chosenGoal;
-        LOG_INFO("Test: full 20-goal plan -> quarry ", planCache.chosenQuarry, " face ",
-                 planCache.chosenFace, " with ", int(length), " mm");
+        LOG_INFO("Test: full ", goalCount, "-goal plan -> quarry ", planCache.chosenQuarry,
+                 " face ", planCache.chosenFace, " side ", goalSide[chosen], " with ",
+                 int(length), " mm");
     } else {
         planCache.have = false;
         // Do not keep pointing at the goal we could not plan to, or the arrival
         // check would immediately re-fire and spin instead of recovering.
         planCache.chosen = -1;
-        LOG_WARNING("Test: no path to any of ", goalCount, " goals");
+        if (goalCount == 0)
+            LOG_INFO("Test: no free gripper left");
+        else
+            LOG_WARNING("Test: no path to any of ", goalCount, " goals");
     }
 }
 
