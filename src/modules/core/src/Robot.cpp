@@ -526,24 +526,19 @@ position_t randomizeWorld(TableState& table) {
 // the simulation only targets quarries.
 int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], int goalFace[],
                int goalSide[], int maxGoals) {
-    // A stone can be gripped from either of its two faces, and which side is free
-    // depends on what surrounds it, so both are offered to the planner. The cap
-    // is split evenly across the face/side pairs and each pair sweeps the
-    // quarries from a different offset, so a small cap never drops a face or a
-    // quarry from the ranking.
-    int pairCount = 0;
-    for (int face = 0; face < PATHFIND_GRIPPER_COUNT; ++face)
-        if (pathfindGripperAvailable(face)) pairCount += 2;
-    if (pairCount == 0) return 0;
-    const int perPair = std::max(1, maxGoals / pairCount);
-
+    // A stone can be gripped from either of its two faces, and both sides are
+    // offered to the planner: pathfindTakePose rejects the side that would put
+    // the robot off the table (the outward side of a quarry against a wall), so
+    // it costs no candidate slot. One goal per face/side pair per round, with the
+    // quarry order rotated per pair, so the cap is spread evenly and neither a
+    // pair nor a quarry is starved.
     int goalCount = 0;
-    int pair = 0;
-    for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
-        if (!pathfindGripperAvailable(face)) continue;
-        for (int side = 0; side < 2 && goalCount < maxGoals; ++side, ++pair) {
-            for (int k = 0; k < perPair && goalCount < maxGoals; ++k) {
-                const int i = (k + pair * perPair) % QUARRY_ZONE_COUNT;
+    for (int round = 0; round < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++round) {
+        int pair = 0;
+        for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
+            if (!pathfindGripperAvailable(face)) continue;
+            for (int side = 0; side < 2 && goalCount < maxGoals; ++side, ++pair) {
+                const int i = (round + pair) % QUARRY_ZONE_COUNT;
                 if (table.quarry[i].stone_count <= 0) continue;
                 position_t pose;
                 if (!pathfindTakePose(face, table.quarry[i].pos, side, pose)) continue;
