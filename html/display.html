@@ -125,26 +125,31 @@
             // Dont draw the grid
             //ctx.drawImage(svgGrid, topLeftX, topLeftY, 3000, 2000);
 
-            if (data["costmap"]) {
-                drawCostmap(data["costmap"]);
+            if (data["pathfinding"]) {
+                drawPathfinding(data["pathfinding"]);
+            }
+
+            // Quarry zones: green = still holds a stone, grey = already taken.
+            if (data["table"] && data["table"]["quarry"]) {
+                drawQuarries(data["table"]["quarry"]);
             }
 
             // Draw robot
             ctx.lineWidth = 4;
             ctx.strokeStyle = 'white';
-            drawRobot(ctx, data["pos"]["y"], 
+            const pf = data["pathfinding"] || {};
+            const hull = pf["robot"] || null;
+            const stones = pf["stones"] || [];
+            const grippers = pf["grippers"] || [];
+            drawHeadingMargin(ctx, data["pos"]["y"], data["pos"]["x"],
+                              data["target_pos"]["a"], hull);
+            drawRobot(ctx, data["pos"]["y"],
                             data["pos"]["x"],
-                            data["pos"]["a"]);
+                            data["pos"]["a"],
+                            hull, stones, grippers);
 
             //Draws an arrow of the target position
             drawArrow(ctx, data["target_pos"]["y"], data["target_pos"]["x"], data["target_pos"]["a"]);
-
-            // Draw opponent
-            ctx.strokeStyle = 'white';
-            ctx.beginPath();
-            ctx.arc(data["table"]["opponentPos"]["y"] + centerX, data["table"]["opponentPos"]["x"] + centerY, 150, 0, Math.PI * 2);
-            ctx.closePath();
-            ctx.stroke();
 
             // Draw yellow beacons
             ctx.fillStyle = 'gold';
@@ -181,38 +186,127 @@
         }
 
         //Screen coords, relative to center
-        function drawRobot(ctx, x, y, angleDeg) {
-            // Convert angle from degrees to radians
-            const angleRad = angleDeg * Math.PI / 180;
-
-            // Calculate corner points relative to the center of the square
-            const points = [
-                { x: -200, y: -115 },
-                { x: 0, y: 231 },
-                { x: 200, y: -115 },
-                { x: -200, y: -115 },
-                { x: 0, y: -50 },
-                { x: 200, y: -115 }
+        // Draws the robot hull at (x, y) rotated by angleDeg. The hull comes
+        // from the API (`pathfinding.robot`) so the drawing matches what the
+        // planner actually inflates; the hardcoded shape is only a fallback
+        // for an older backend.
+        //
+        // The canvas swaps the axes (screen x = table y, screen y = table x),
+        // and the hull's forward is its local +x (the flat side). So a local
+        // point (lx, ly) at heading a maps to:
+        //   screenX = x + centerX + lx*sin(a) + ly*cos(a)
+        //   screenY = y + centerY + lx*cos(a) - ly*sin(a)
+        // This is the same convention as the red target arrow: a=0 points
+        // down, a=90 points right.
+        function drawRobot(ctx, x, y, angleDeg, hull, stones, grippers) {
+            const a = angleDeg * Math.PI / 180;
+            const cos = Math.cos(a), sin = Math.sin(a);
+            const fallback = [
+                { x: 115.47, y: 200 }, { x: 115.47, y: -200 }, { x: -230.94, y: 0 }
+            ];
+            const local = (hull && hull.length >= 3) ? hull : fallback;
+            const toScreen = (lx, ly) => [
+                x + centerX + lx * sin + ly * cos,
+                y + centerY + lx * cos - ly * sin
             ];
 
-            // Rotate points around the center
-            const rotatedPoints = points.map(point => {
-                return {
-                    x: x + centerX + point.x * Math.cos(angleRad) - point.y * Math.sin(angleRad),
-                    y: y + centerY - point.x * Math.sin(angleRad) - point.y * Math.cos(angleRad)
-                };
-            });
-
-            // Set line width
-            // Draw the rotated square
             ctx.beginPath();
-            for (let i = 0; i < rotatedPoints.length; i++) {
-                ctx.lineTo(rotatedPoints[i].x, rotatedPoints[i].y);
-            }
+            local.forEach((point, i) => {
+                const [px, py] = toScreen(point.x, point.y);
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
             ctx.closePath();
             ctx.stroke();
+
+            // Stones held by the grippers, drawn as filled blocks.
+            if (stones && stones.length) {
+                ctx.save();
+                ctx.fillStyle = 'rgba(210, 170, 90, 0.65)';
+                ctx.strokeStyle = 'rgba(230, 200, 120, 0.95)';
+                ctx.lineWidth = 2;
+                stones.forEach((stone) => {
+                    ctx.beginPath();
+                    stone.forEach((pt, i) => {
+                        const [sx, sy] = toScreen(pt.x, pt.y);
+                        if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+                    });
+                    ctx.closePath();
+                    ctx.fill();
+                    ctx.stroke();
+                });
+                ctx.restore();
+            }
+
+            // Each gripper as a short tick along its face normal: green when it
+            // holds a stone, dim grey when empty.
+            if (grippers && grippers.length) {
+                ctx.save();
+                ctx.lineWidth = 3;
+                grippers.forEach((g) => {
+                    const gr = (g["a"] || 0) * Math.PI / 180;
+                    const nx = Math.cos(gr), ny = Math.sin(gr);
+                    const [ax, ay] = toScreen(g.x, g.y);
+                    const [bx, by] = toScreen(g.x + nx * 22, g.y + ny * 22);
+                    ctx.strokeStyle = g["active"] ? 'rgba(80, 230, 120, 0.95)'
+                                                  : 'rgba(160, 160, 160, 0.6)';
+                    ctx.beginPath();
+                    ctx.moveTo(ax, ay);
+                    ctx.lineTo(bx, by);
+                    ctx.stroke();
+                });
+                ctx.restore();
+            }
+
+            // Forward: the middle of the flat front side (the +x extent along
+            // the robot's own x axis). Draw centre-to-front plus an arrowhead.
+            let frontX = local[0].x;
+            for (const point of local) if (point.x > frontX) frontX = point.x;
+            const [cx, cy] = toScreen(0, 0);
+            const [fx, fy] = toScreen(frontX, 0);
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(fx, fy);
+            ctx.stroke();
+
+            const barb = 22;
+            const [b1x, b1y] = toScreen(frontX - barb, barb * 0.6);
+            const [b2x, b2y] = toScreen(frontX - barb, -barb * 0.6);
+            ctx.beginPath();
+            ctx.moveTo(b1x, b1y);
+            ctx.lineTo(fx, fy);
+            ctx.lineTo(b2x, b2y);
+            ctx.stroke();
         }
-        
+
+        // The planner rotates the hull to the goal heading and adds a small
+        // clearance. Outline it around the robot so the drawn body matches what
+        // was actually planned.
+        function drawHeadingMargin(ctx, x, y, angleDeg, hull) {
+            const local = (hull && hull.length >= 3) ? hull : null;
+            if (!local) return;
+            const margin = 5; // mm, matches ROBOT_CLEARANCE
+            const a = angleDeg * Math.PI / 180;
+            const cos = Math.cos(a), sin = Math.sin(a);
+
+            ctx.save();
+            ctx.setLineDash([5, 5]);
+            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = 'rgba(120, 220, 255, 0.45)';
+            ctx.beginPath();
+            local.forEach((point, i) => {
+                // Push each hull vertex outwards along its own direction.
+                const len = Math.hypot(point.x, point.y) || 1;
+                const px0 = point.x + (point.x / len) * margin;
+                const py0 = point.y + (point.y / len) * margin;
+                const px = x + centerX + px0 * sin + py0 * cos;
+                const py = y + centerY + px0 * cos - py0 * sin;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            ctx.closePath();
+            ctx.stroke();
+            ctx.restore();
+        }
+
         //Screen coords, relative to center
         function drawSegment(ctx, ax, ay, bx, by) {
             ctx.beginPath();
@@ -258,6 +352,21 @@
             //ctx.closePath();
             ctx.stroke();
         }
+        // Quarry zones from the table state: green ring = still holds a stone,
+        // grey = already taken. Canvas maps table.x->screen y, table.y->screen x.
+        function drawQuarries(quarries) {
+            quarries.forEach((q) => {
+                const px = q["y"] + centerX;
+                const py = q["x"] + centerY;
+                const taken = !!q["taken"];
+                ctx.beginPath();
+                ctx.arc(px, py, 26, 0, Math.PI * 2);
+                ctx.lineWidth = taken ? 2 : 4;
+                ctx.strokeStyle = taken ? 'rgba(140, 140, 140, 0.55)' : 'rgba(80, 230, 120, 0.95)';
+                if (!taken) { ctx.fillStyle = 'rgba(80, 230, 120, 0.18)'; ctx.fill(); }
+                ctx.stroke();
+            });
+        }
         //draws a point from lidar data
         function drawPoint(ctx, x, y) {
             let p_x = centerX + x;
@@ -274,13 +383,62 @@
             canvas.style.height = (window.innerWidth * ratio) + 'px';
         }
 
-        function drawCostmap(costmap) {
-            const scale = 25;
+        // Obstacles and the planned path, in table millimetres.
+        // The canvas uses (0, 0) at its centre with the two axes swapped, and
+        // one millimetre is one pixel, so every point maps as (y, x).
+        function drawPathfinding(pathfinding) {
+            const obstacles = pathfinding["obstacles"] || [];
 
-            costmap.forEach(cell => {
-                const { x, y, cost } = cell;
-                ctx.fillStyle = `rgba(100, 0, 0, ${cost / 300})`;
-                ctx.fillRect(145 + x * scale, 145 + y * scale, scale, scale);
+            // Outline only, so the path on top stays readable.
+            ctx.strokeStyle = 'red';
+            ctx.lineWidth = 6;
+            obstacles.forEach(ob => {
+                ctx.beginPath();
+                ob["corners"].forEach((c, i) => {
+                    const px = c["y"] + centerX;
+                    const py = c["x"] + centerY;
+                    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+                });
+                ctx.closePath();
+                ctx.stroke();
+            });
+
+            // Planned path, drawn on top of the obstacles.
+            const path = pathfinding["path"] || [];
+            const hull = pathfinding["robot"];
+            const stones = pathfinding["stones"] || [];
+
+            // Footprint at every pose, so the heading chosen along the path is
+            // visible (the robot visibly turns to fit a tight passage).
+            if (hull && hull.length >= 3 && path.length >= 1) {
+                ctx.save();
+                ctx.lineWidth = 3.5;
+                ctx.strokeStyle = pathfinding["found"] ? 'rgba(30, 100, 255, 0.5)'
+                                                       : 'rgba(150, 150, 150, 0.5)';
+                path.forEach((p) => {
+                    const a = (typeof p["a"] === 'number') ? p["a"] : 0;
+                    drawRobot(ctx, p["y"], p["x"], a, hull, stones);
+                });
+                ctx.restore();
+            }
+
+            if (path.length < 2) return;
+            ctx.strokeStyle = pathfinding["found"] ? 'rgba(30, 100, 255, 0.9)' : 'rgba(150, 150, 150, 0.9)';
+            ctx.lineWidth = 8;
+            ctx.beginPath();
+            path.forEach((p, i) => {
+                const px = p["y"] + centerX;
+                const py = p["x"] + centerY;
+                if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            });
+            ctx.stroke();
+
+            // A dot on each waypoint, including the rotate-in-place ones.
+            ctx.fillStyle = pathfinding["found"] ? 'rgba(30, 100, 255, 0.9)' : 'rgba(150, 150, 150, 0.9)';
+            path.forEach((p) => {
+                ctx.beginPath();
+                ctx.arc(p["y"] + centerX, p["x"] + centerY, 5, 0, Math.PI * 2);
+                ctx.fill();
             });
         }
 
