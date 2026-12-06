@@ -601,13 +601,10 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     int goalSide[PATHFIND_MAX_GOALS];
     const int goalCount =
         buildGoals(table, goals, goalQuarry, goalFace, goalSide, PATHFIND_MAX_GOALS);
-    position_t goalStones[PATHFIND_MAX_GOALS];
-    for (int i = 0; i < goalCount; ++i) goalStones[i] = table.quarry[goalQuarry[i]].pos;
-
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
     int chosen = -1;
-    const int count = pathfindBestExact(start, goals, goalStones, goalCount, path, length, chosen);
+    const int count = pathfindBestExact(start, goals, goalCount, path, length, chosen);
     if (count > 0) {
         const double cost = pathfindGoalCost(length, start.a, goals[chosen].a);
         const bool sameTarget = hadPlan && goalQuarry[chosen] == prevQuarry &&

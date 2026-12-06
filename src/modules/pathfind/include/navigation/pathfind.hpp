@@ -67,13 +67,8 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
 /// length + turn cost (like the actions). Use this when candidates sit close to
 /// obstacles, where the shared-disc ranking of pathfindBest() is too
 /// conservative and would skip them.
-///
-/// `targetStones[i]`, when non-null, is the stone goal `i` is taking: it is
-/// ignored as an obstacle for that goal, so the robot may drive right up to it
-/// instead of keeping the full clearance from the stone it is grabbing.
-int pathfindBestExact(position_t start, const position_t goals[], const position_t targetStones[],
-                      int goal_count, position_t path[], double& path_length_mm,
-                      int& chosen_index);
+int pathfindBestExact(position_t start, const position_t goals[], int goal_count, position_t path[],
+                      double& path_length_mm, int& chosen_index);
 
 /// Re-anchors a cached path to a new start, without any visibility search.
 ///
