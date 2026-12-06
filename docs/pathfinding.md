@@ -64,6 +64,14 @@ Turning is never instant: `path[i].a` changes by a bounded amount per unit
 distance, which is what stopped the robot spinning 180° over 20 cm, and the DP
 keeps the total spin down to roughly the net rotation that is actually needed.
 
+The rotation is also spent **early**: the reference heading the DP tracks moves
+towards `goal.a` at 75% of the allowed turn rate, so the spin happens where the
+corridor is wide instead of in the last metres in front of the quarry cluster.
+Tracking a linear ramp instead put the median rotation at 85% of the path; this
+brings the median to 25% (and 9% at the first quartile). The reference is
+rate-limited on purpose — asking for more turn than the robot can physically make
+only pushes the DP into grazing between samples.
+
 The table border is four walls inflated by the robot, and the four corners carry
 protected zones (300 mm along x, 200 mm along y) the robot may never touch.
 
