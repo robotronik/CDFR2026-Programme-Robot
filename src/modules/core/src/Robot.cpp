@@ -380,6 +380,13 @@ PlanCache planCache;
 unsigned long lastFullPlanMs = 0;
 bool firstPlan = true;
 
+// When the current path is lost (e.g. the opponent moved into it), re-plan to
+// any quarry for a bounded time, then give up and start a fresh scenario.
+constexpr unsigned long kRecoveryRetryMs = 250;
+constexpr unsigned long kRecoveryGiveUpMs = 2000;
+unsigned long lastRecoveryMs = 0;
+unsigned long recoveryStartMs = 0;
+
 // Test-mode opponent motion: constant velocity, bouncing off the side walls so
 // the display shows the opponent moving (and the robot replanning around it).
 struct OpponentMotion {
@@ -642,6 +649,7 @@ void Robot::runTests() {
         // First scenario: fresh world, plan from home.
         firstPlan = false;
         lastFullPlanMs = now;
+        recoveryStartMs = 0;
         const position_t home = randomizeWorld(table);
         drive.setCoordinates(home);
         fullMultiPlan(table, drive, home);
@@ -653,6 +661,7 @@ void Robot::runTests() {
     // counts even if the last re-anchor had dropped the path.
     if (arrivedAtTarget()) {
         lastFullPlanMs = now;
+        recoveryStartMs = 0;
         const position_t home = randomizeWorld(table);
         drive.setCoordinates(home);
         fullMultiPlan(table, drive, home);
@@ -660,9 +669,25 @@ void Robot::runTests() {
     }
 
     if (!planCache.have) {
-        // Last multi-goal plan failed (or the re-anchor lost the path): retry
-        // after one second, on a fresh world so the retry is not identical.
-        if (now - lastFullPlanMs >= 1000) {
+        // The current path was lost (e.g. the opponent moved into it). Try to
+        // re-plan the best path to any quarry from where we are, in the same
+        // world, for up to kRecoveryGiveUpMs before abandoning the scenario.
+        if (recoveryStartMs == 0) {
+            recoveryStartMs = now;
+            LOG_INFO("Test: path lost, re-planning to any quarry");
+        }
+        if (now - lastRecoveryMs >= kRecoveryRetryMs) {
+            lastRecoveryMs = now;
+            fullMultiPlan(table, drive, drive.position);
+        }
+        if (planCache.have) {
+            recoveryStartMs = 0;
+            return;
+        }
+        if (now - recoveryStartMs >= kRecoveryGiveUpMs) {
+            // Could not recover (e.g. a stone spawned on the robot): new world.
+            LOG_INFO("Test: still blocked after ", int(kRecoveryGiveUpMs), " ms, new scenario");
+            recoveryStartMs = 0;
             lastFullPlanMs = now;
             const position_t home = randomizeWorld(table);
             drive.setCoordinates(home);
@@ -675,6 +700,7 @@ void Robot::runTests() {
     // the full multi-goal plan from wherever the robot now is (same world).
     if (now - lastFullPlanMs >= 5000) {
         lastFullPlanMs = now;
+        recoveryStartMs = 0;
         fullMultiPlan(table, drive, planCache.simStart);
         return;
     }
