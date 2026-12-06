@@ -36,10 +36,10 @@ Then heading is assigned afterwards, so the plan is drivable and smooth:
    tighter when a stone is carried. The **last sample is pinned to `goal.a`**, so
    the robot arrives already facing the target — no arrive-then-spin. Feasibility
    needs the exact footprint to keep the required gap (`REQUIRED_CLEARANCE`,
-   50 mm) from every collider at every sample, so it never picks a heading that
+   30 mm) from every collider at every sample, so it never picks a heading that
    hugs a stone; it also pulls toward a little more room. The final path is
-   re-checked at five points per segment and any segment under 50 mm is
-   widened and re-planned; a path that still cannot reach 50 mm is refused
+   re-checked at five points per segment and any segment under 30 mm is
+   widened and re-planned; a path that still cannot reach 30 mm is refused
    (returns no path) rather than hugging an object. If any sample has no
    feasible heading, the
    geometry is impossible and the planner falls back (widen clearance / disc).
