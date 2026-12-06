@@ -566,6 +566,75 @@ double pathfindGoalCost(double length_mm, double start_heading, double goal_head
     return length_mm + TURN_MM_PER_DEG * std::fabs(wrap180(goal_heading - start_heading));
 }
 
+int pathfindReanchor(position_t start, const position_t cached[], int cachedCount, position_t out[],
+                     double& path_length_mm) {
+    path_length_mm = 1e6;
+    if (cached == nullptr || cachedCount < 2) return 0;
+
+    // Project the current position onto the cached polyline: nudge the start
+    // back onto the path (the robot has drifted a little since the last plan).
+    const Vec p{start.x, start.y};
+    int bestSeg = 1;
+    double bestT = 0.0;
+    double bestD = 1e18;
+    for (int i = 1; i < cachedCount; ++i) {
+        const Vec a{cached[i - 1].x, cached[i - 1].y};
+        const Vec b{cached[i].x, cached[i].y};
+        const Vec ab = b - a;
+        const double den = ab.dot(ab);
+        double t = den < 1e-9 ? 0.0 : (p - a).dot(ab) / den;
+        t = std::max(0.0, std::min(1.0, t));
+        const Vec q = a + ab * t;
+        const double d = (p - q).norm();
+        if (d < bestD) {
+            bestD = d;
+            bestSeg = i;
+            bestT = t;
+        }
+    }
+    const Vec a0{cached[bestSeg - 1].x, cached[bestSeg - 1].y};
+    const Vec b0{cached[bestSeg].x, cached[bestSeg].y};
+    const Vec proj = a0 + (b0 - a0) * bestT;
+
+    // Remaining geometry: the projection, then the cached points after it.
+    std::vector<Vec> poly;
+    poly.reserve(size_t(cachedCount - bestSeg + 1));
+    poly.push_back(proj);
+    for (int i = bestSeg; i < cachedCount; ++i) poly.push_back(Vec{cached[i].x, cached[i].y});
+
+    const double goalHeading = cached[cachedCount - 1].a;
+
+    const Polygon footprint = buildFootprintPolygon();
+    bool carrying = false;
+    for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
+
+    // Obstacles are unchanged since the last full plan (rebuilt then), so the
+    // raw set can be reused without rebuilding the search.
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
+
+    std::vector<Vec> dpPts;
+    std::vector<double> dpHd;
+    if (!plan_headings(poly, footprint, raw, start.a, goalHeading, carrying, dpPts, dpHd)) return 0;
+
+    PlanOutput res;
+    res.found = true;
+    res.point_count = int(std::min<size_t>(dpPts.size(), size_t(PATHFIND_MAX_POINTS)));
+    res.length = 0.0;
+    for (int i = 0; i < res.point_count; ++i) {
+        res.points[i] = dpPts[i];
+        state.lastHeadings[i] = dpHd[i];
+        if (i > 0) res.length += dist(dpPts[i - 1], dpPts[i]);
+    }
+    state.last = res;
+
+    for (int i = 0; i < res.point_count; ++i) {
+        out[i] = {res.points[i].x, res.points[i].y, state.lastHeadings[i]};
+    }
+    path_length_mm = res.length;
+    return res.point_count;
+}
+
 int pathfind(position_t start, position_t goal, position_t path[], double& path_length_mm) {
     path_length_mm = 1e6;
 

@@ -98,7 +98,7 @@ robot no longer prefers a close target that would force a big spin.
 |---|---|
 | `navigation/geom.hpp/.cpp` | Vectors, convex polygons, distances |
 | `navigation/convexPathfind.hpp/.cpp` | Geometry planner (`plan_path`, multi-goal `plan_path_best`) |
-| `navigation/pathfind.hpp/.cpp` | API, clearance-aware heading DP, `pathfindBest`, fit re-tweak |
+| `navigation/pathfind.hpp/.cpp` | API, clearance-aware heading DP, `pathfindBest`, `pathfindReanchor`, fit re-tweak |
 
 ## Web display
 
@@ -140,6 +140,18 @@ the planner treats it as an obstacle.
 ./build.sh run     # test mode: re-randomises the table and plans every 500 ms
 ./build.sh test    # planner invariants, multi-goal selection, and the benchmark
 ```
+
+In `./build.sh run` the table is planned with an incremental cadence so the
+display shows continuous motion:
+
+- a **full** multi-goal calculation (`pathfindBest`) at the start, then every 5 s
+  (and immediately whenever the robot reaches its target); a failed plan is
+  retried one second later;
+- between full plans, **every loop step** nudges the start onto the cached path
+  and recalculates only the remainder with `pathfindReanchor` (heading DP, no
+  visibility search). The simulated robot advances along the path and turns
+  toward its heading target, so the display shows it driving and rotating until
+  it arrives.
 
 The `pathfind_bench` group is a testbench for the shared multi-goal search: it
 generates random tables, cross-checks the chosen goal against a per-goal naive

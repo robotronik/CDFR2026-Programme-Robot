@@ -149,6 +149,35 @@ bool test_pathfind() {
         }
     }
 
+    // Re-anchor: trim a cached straight path back to the new start (nudging an
+    // off-path start onto it) and still end on the goal. No visibility search.
+    {
+        position_t cached[3] = {{0.0, 0.0, 0.0}, {100.0, 0.0, 0.0}, {200.0, 0.0, 0.0}};
+        position_t start = {50.0, 5.0, 10.0};
+        position_t out[PATHFIND_MAX_POINTS];
+        double len = 0.0;
+        const int n = pathfindReanchor(start, cached, 3, out, len);
+        if (n < 2) {
+            LOG_ERROR("Pathfind test: re-anchor produced no path");
+            ok = false;
+        } else {
+            if (std::fabs(out[0].x - 50.0) > 1.0 || std::fabs(out[0].y) > 1.0) {
+                LOG_ERROR("Pathfind test: re-anchor did not nudge the start onto the path (",
+                          out[0].x, ",", out[0].y, ")");
+                ok = false;
+            }
+            if (out[n - 1].x < 199.0) {
+                LOG_ERROR("Pathfind test: re-anchor did not end on the goal");
+                ok = false;
+            }
+        }
+        // A single-point cached path is too short to re-anchor.
+        if (pathfindReanchor(start, cached, 1, out, len) != 0) {
+            LOG_ERROR("Pathfind test: re-anchor accepted a single-point path");
+            ok = false;
+        }
+    }
+
     if (ok) LOG_INFO("Pathfind test - all planning invariants hold");
     return ok;
 }

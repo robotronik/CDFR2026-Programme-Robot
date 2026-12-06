@@ -49,6 +49,20 @@ double pathfindGoalCost(double length_mm, double start_heading, double goal_head
 int pathfindBest(position_t start, const position_t goals[], int goal_count, position_t path[],
                  double& path_length_mm, int& chosen_index);
 
+/// Re-anchors a cached path to a new start, without any visibility search.
+///
+/// Projects `start` onto the cached polyline (nudging the start onto the path),
+/// drops the already-traversed prefix, then re-assigns headings from the
+/// current heading to the cached goal heading with the clearance-aware DP. This
+/// is the cheap per-step update to use between full multi-goal plans.
+///
+/// @param cached       the previously planned path (x, y, a), count >= 2
+/// @param cachedCount  number of cached points
+/// @param out          buffer of at least PATHFIND_MAX_POINTS entries
+/// @return number of points written, or 0 when the remainder cannot be re-anchored
+int pathfindReanchor(position_t start, const position_t cached[], int cachedCount, position_t out[],
+                     double& path_length_mm);
+
 /// Remembers the table the obstacles are rebuilt from on every pathfind().
 void pathfindSetup(const TableState& tableState);
 
