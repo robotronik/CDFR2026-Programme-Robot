@@ -173,8 +173,11 @@ display shows continuous motion:
   **both approach sides** of a stone, the pose that takes each quarry stone
   still on the table, so it chooses the best quarry *and* gripper together,
   like the actions do (a loose stone lying on the table is just an obstacle,
-  never a target). The candidate cap is split evenly across the face/side pairs
-  so no gripper and no quarry drops out of the ranking. Each candidate is
+  never a target). Only the quarries in the middle of the table really have two
+  usable approach sides; for one against a wall the outward pose would be off
+  the table and is rejected before any geometry is computed. Candidates are
+  taken one per face/side pair per round, with the quarry order rotated per
+  pair, so the cap is spread evenly and no gripper or quarry drops out. Each candidate is
   planned exactly and compared with
   `pathfindGoalCost` (path **+ turn**, 300 mm per 180°) via
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
