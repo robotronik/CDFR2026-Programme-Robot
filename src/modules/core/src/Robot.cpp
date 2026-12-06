@@ -501,9 +501,10 @@ position_t randomizeWorld(TableState& table) {
 }
 
 // Candidate destinations: for every free gripper face, the pose that takes each
-// quarry stone still on the table (then each loose stone). Ranking all of them
-// in one pathfindBest() picks the best quarry and gripper to use, mirroring the
-// actions. Faces are the outer loop so a capacity cut still covers every stone.
+// quarry stone still on the table. Ranking all of them in one pathfindBest()
+// picks the best quarry and gripper to use, mirroring the actions. Faces are
+// the outer loop so a capacity cut still covers every quarry. Loose stones are
+// deliberately ignored: the simulation only targets quarries.
 int buildGoals(const TableState& table, position_t goals[], int maxGoals) {
     int goalCount = 0;
     for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
@@ -513,16 +514,6 @@ int buildGoals(const TableState& table, position_t goals[], int maxGoals) {
             position_t pose;
             if (pathfindTakePose(face, table.quarry[i].pos, pose)) goals[goalCount++] = pose;
         }
-        for (int i = 0; i < table.looseStoneCount && goalCount < maxGoals; ++i) {
-            if (table.looseStones[i].stone_count <= 0) continue;
-            position_t pose;
-            if (pathfindTakePose(face, table.looseStones[i].pos, pose)) goals[goalCount++] = pose;
-        }
-    }
-    if (goalCount < 2) {
-        // Keep the demo meaningful when no gripper is free or no stone is left.
-        goals[goalCount++] = {-300.0, -900.0, randomRange(-180.0, 180.0)};
-        goals[goalCount++] = {300.0, 900.0, randomRange(-180.0, 180.0)};
     }
     return goalCount;
 }
