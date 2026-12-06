@@ -181,8 +181,8 @@ display shows continuous motion:
   planned exactly and compared with
   `pathfindGoalCost` (path **+ turn**, 300 mm per 180°) via
   `pathfindBestExact` — the shared-disc ranking of `pathfindBest` cannot
-  represent poses that sit ~8 cm from a stone, so it would skip them. The
-  chosen pose leaves the gripper about 8 cm short of the stone, measured on the
+  represent poses that sit ~5 cm from a stone, so it would skip them. The
+  chosen pose leaves the gripper about 5 cm short of the stone, measured on the
   quarry's own axis so the last approach runs straight along the gripper normal,
   and backs off further along that axis until the whole footprint, carried stones
   included, clears the stone by the planner's clearance. Every stone therefore
