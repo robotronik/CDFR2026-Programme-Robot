@@ -840,26 +840,25 @@ void pathfindSetup(const quarry_t* quarry, int quarryCount, const quarry_t* loos
 void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
     if (active == nullptr) return;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) gGripperActive[i] = active[i];
-    // A back gripper can only hold a stone when its front counterpart does:
-    // wall3 (back-right) needs wall1 (right), wall4 (back-left) needs wall2
-    // (left). Enforced here too so no caller can leave an invalid state.
-    if (gGripperActive[2] && !gGripperActive[0]) gGripperActive[2] = false;
-    if (gGripperActive[3] && !gGripperActive[1]) gGripperActive[3] = false;
+    // A back gripper can only hold a stone when the gate on the same side does:
+    // wall3 (back-right, 2) needs gate2 (right, 5), wall4 (back-left, 3) needs
+    // gate1 (left, 4). Enforced here too so no caller can leave an invalid state.
+    if (gGripperActive[2] && !gGripperActive[5]) gGripperActive[2] = false;
+    if (gGripperActive[3] && !gGripperActive[4]) gGripperActive[3] = false;
 }
 
 bool pathfindGripperAvailable(int face) {
     if (face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
     if (gGripperActive[face]) return false;
-    // The back grippers sit behind the front ones: a back face can only be used
-    // when the matching front face is in use. Faces are indexed wall1-4, gate1-2
-    // with y left-positive, so 0/1 are the front right/left and 2/3 the back
-    // right/left.
-    constexpr int kFrontRight = 0;
-    constexpr int kFrontLeft = 1;
+    // A back gripper can only be used after the gate on the same side has picked
+    // up a stone. y is left-positive, so gate1 (4) is the left gate and gate2
+    // (5) the right gate; wall3 (2) is back-right and wall4 (3) back-left.
     constexpr int kBackRight = 2;
     constexpr int kBackLeft = 3;
-    if (face == kBackRight && !gGripperActive[kFrontRight]) return false;
-    if (face == kBackLeft && !gGripperActive[kFrontLeft]) return false;
+    constexpr int kGateLeft = 4;  // gate1
+    constexpr int kGateRight = 5; // gate2
+    if (face == kBackRight && !gGripperActive[kGateRight]) return false;
+    if (face == kBackLeft && !gGripperActive[kGateLeft]) return false;
     return true;
 }
 
