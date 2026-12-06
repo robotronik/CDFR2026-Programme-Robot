@@ -54,6 +54,13 @@ double pathfindGoalCost(double length_mm, double start_heading, double goal_head
 int pathfindBest(position_t start, const position_t goals[], int goal_count, position_t path[],
                  double& path_length_mm, int& chosen_index);
 
+/// Plans each candidate goal exactly and returns the one with the lowest
+/// length + turn cost (like the actions). Use this when candidates sit close to
+/// obstacles, where the shared-disc ranking of pathfindBest() is too
+/// conservative and would skip them.
+int pathfindBestExact(position_t start, const position_t goals[], int goal_count, position_t path[],
+                      double& path_length_mm, int& chosen_index);
+
 /// Re-anchors a cached path to a new start, without any visibility search.
 ///
 /// Projects `start` onto the cached polyline (nudging the start onto the path),
