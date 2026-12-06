@@ -812,9 +812,10 @@ bool pathfindTakePose(int face, position_t stone, position_t& out) {
     const Vec grab{stone.x - (c * centre.x - s * centre.y),
                    stone.y - (s * centre.x + c * centre.y)};
 
-    // Back off along the approach line so the goal is in front of the stone and
-    // clear of its configuration obstacle.
-    constexpr double kTakeStandoff = 350.0;
+    // Stop with the gripper about 80 mm short of the stone (the take position),
+    // not a far approach; the multi-goal search falls back to another face or
+    // stone when this one is too tight to reach.
+    constexpr double kTakeStandoff = 80.0;
     const Vec approach = grab + (grab - Vec{stone.x, stone.y}).unit() * kTakeStandoff;
 
     out.x = approach.x;
