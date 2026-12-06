@@ -72,8 +72,8 @@ each a 320 x 110 mm block placed at a fixed offset in the robot frame (copied
 from `rework_pathfinding`). `pathfindSetGrippers(bool[6])` marks which faces
 carry a stone; the planning footprint becomes the convex hull of the chassis
 plus those stone blocks, so paths account for the real silhouette. Test mode
-randomly fills up to five grippers (leaving at least one free to take a stone),
-so the footprint (and path) varies.
+starts with every gripper empty and fills one face per quarry stone it picks
+up, so the footprint grows and the planned path changes as it collects stones.
 
 The six face offsets and stone size are constants in `pathfind.cpp`. With stones
 attached the footprint is much larger, so many random test tables are genuinely
