@@ -138,7 +138,6 @@ void collectRawObstacles(const PlanInput& in, std::vector<Polygon>& out) {
         out.push_back(Polygon::rectangle(hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
     }
     for (int i = 0; i < in.obstacle_count; ++i) {
-        if (i == in.ignore_obstacle) continue;
         out.push_back(in.obstacles[i].poly);
     }
 }
@@ -775,9 +774,8 @@ int pathfindBest(position_t start, const position_t goals[], int goal_count, pos
     return count;
 }
 
-int pathfindBestExact(position_t start, const position_t goals[], const position_t targetStones[],
-                      int goal_count, position_t path[], double& path_length_mm,
-                      int& chosen_index) {
+int pathfindBestExact(position_t start, const position_t goals[], int goal_count, position_t path[],
+                      double& path_length_mm, int& chosen_index) {
     path_length_mm = 1e6;
     chosen_index = -1;
     if (goals == nullptr || goal_count <= 0) return 0;
@@ -790,37 +788,17 @@ int pathfindBestExact(position_t start, const position_t goals[], const position
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) carrying = carrying || gGripperActive[i];
 
     // Plan every candidate exactly and compare length + turn, like the actions.
-    // For each goal, the stone it is taking is ignored as an obstacle so the
-    // robot may drive right up to it instead of keeping full clearance from it.
+    // Every stone stays an obstacle: the take pose itself is stood off far enough
+    // to clear the stone it targets (see pathfindTakePose), so no goal is
+    // rejected by its own target and no path may cross a stone.
+    std::vector<Polygon> raw;
+    collectRawObstacles(state.input, raw);
+
     GoalPlan best;
     int bestIndex = -1;
-    int bestIgnore = -1;
     double bestCost = planner::kInf;
     int blocked = 0, unreachable = 0;
     for (int i = 0; i < goal_count; ++i) {
-        int ignore = -1;
-        if (targetStones != nullptr) {
-            const position_t& stone = targetStones[i];
-            for (int j = 0; j < state.input.obstacle_count; ++j) {
-                if (state.obstacleType[j] != ObstacleType::Stone) continue;
-                const Polygon& poly = state.input.obstacles[j].poly;
-                if (poly.n <= 0) continue;
-                double cx = 0.0, cy = 0.0;
-                for (int k = 0; k < poly.n; ++k) {
-                    cx += poly.pts[k].x;
-                    cy += poly.pts[k].y;
-                }
-                cx /= poly.n;
-                cy /= poly.n;
-                if (std::fabs(cx - stone.x) < 1.0 && std::fabs(cy - stone.y) < 1.0) {
-                    ignore = j;
-                    break;
-                }
-            }
-        }
-        state.input.ignore_obstacle = ignore;
-        std::vector<Polygon> raw;
-        collectRawObstacles(state.input, raw);
         const GoalPlan cand = planOneGoal(start, goals[i], footprint, carrying, raw);
         if (!cand.have || cand.plan.point_count <= 0) {
             if (cand.goal_blocked)
@@ -834,12 +812,8 @@ int pathfindBestExact(position_t start, const position_t goals[], const position
             bestCost = cost;
             best = cand;
             bestIndex = i;
-            bestIgnore = ignore;
         }
     }
-    // Keep the chosen goal's stone ignored: pathfindReanchor() reuses the current
-    // obstacle set, so the take pose must stay valid on the way there.
-    state.input.ignore_obstacle = bestIndex >= 0 ? bestIgnore : -1;
 
     if (bestIndex < 0) {
         LOG_WARNING("Pathfinding: no goal reachable from (", int(start.x), ",", int(start.y), "): ",
@@ -922,14 +896,13 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     const Vec back = (grab - stonePos).unit();   // from the stone toward the robot
     const double grabDist = (grab - stonePos).norm();
 
-    // Stop with the gripper ~80 mm short of the stone, but back off further when
-    // the stones already carried stick out toward the target. The target stone
-    // itself is ignored while planning (see pathfindBestExact), but a big
-    // footprint still sweeps neighbouring stones' configuration obstacles, so
-    // the pose has to stay clear of them.
+    // Stop with the gripper ~80 mm short of the stone. Already-carried stones can
+    // reach far past the reference point, so first back off by however far the
+    // footprint reaches toward this stone: parking inside the quarry cluster would
+    // just put the pose inside a neighbouring stone's clearance.
     constexpr double kTakeStandoff = 80.0;
-    double standoff = kTakeStandoff;
     const Polygon footprint = buildFootprintPolygon();
+    double standoff = kTakeStandoff;
     if (footprint.n > 0) {
         // Robot-frame direction that maps to world `back` at this heading.
         const Vec dRobot = planner::rotate(back, -theta);
@@ -941,7 +914,32 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         if (need > grabDist + standoff) standoff = need - grabDist;
     }
 
+    // Then refine with the exact gap: the stone stays a planning obstacle, so the
+    // pose must be drivable on its own and no path may be routed through it.
+    const Polygon stonePoly =
+        Polygon::rectangle(stone.x, stone.y, BLOCK_WIDTH, BLOCK_LENGTH, stone.a);
+    const Polygon hull = planner::rotate_polygon(footprint, theta);
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        const Vec p = grab + back * standoff;
+        Polygon placed = hull;
+        for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
+        placed.finalize();
+        // offset_polygon() gives the planner sharp corners, so keep a little
+        // slack over the nominal clearance to stay outside its configuration
+        // obstacle.
+        const double gap = planner::sat_gap(placed, stonePoly);
+        if (gap >= ROBOT_CLEARANCE + 10.0) break;
+        standoff += ROBOT_CLEARANCE + 10.0 - gap;
+    }
+
     const Vec approach = grab + back * standoff;
+
+    // A pose outside the table is not a candidate: this is the common case for
+    // the outward side of a quarry that sits against a wall.
+    constexpr double kEdgeMargin = 25.0; // half the 50 mm border wall
+    if (std::fabs(approach.x) > state.input.table_half_x - kEdgeMargin ||
+        std::fabs(approach.y) > state.input.table_half_y - kEdgeMargin)
+        return false;
 
     out.x = approach.x;
     out.y = approach.y;
