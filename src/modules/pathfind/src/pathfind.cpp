@@ -892,8 +892,12 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
                    stone.y - (s * centre.x + c * centre.y)};
 
     const Vec stonePos{stone.x, stone.y};
-    const Vec back = (grab - stonePos).unit();   // from the stone toward the robot
-    const double grabDist = (grab - stonePos).norm();
+    // The standoff runs along the quarry's own axis, so the last approach is
+    // straight along the robot's heading instead of diagonally out of `grab`.
+    // Side 0 grips the stone's -a face and side 1 its opposite one.
+    const double backRad = (stone.a + (side ? 0.0 : 180.0)) * PI / 180.0;
+    const Vec back{std::cos(backRad), std::sin(backRad)}; // from the stone toward the robot
+    const double alongAxis = (grab - stonePos).dot(back); // grab pose position on that axis
 
     constexpr double kTakeStandoff = 80.0;
 
@@ -908,10 +912,10 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
         std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin)
         return false;
 
-    // Stop with the gripper ~80 mm short of the stone. Already-carried stones can
-    // reach far past the reference point, so first back off by however far the
-    // footprint reaches toward this stone: parking inside the quarry cluster would
-    // just put the pose inside a neighbouring stone's clearance.
+    // Stop with the gripper ~80 mm short of the stone, measured on the axis.
+    // Already-carried stones can reach far past the reference point, so first back
+    // off by however far the footprint reaches toward this stone: parking inside
+    // the quarry cluster would just put the pose inside a neighbour's clearance.
     const Polygon footprint = buildFootprintPolygon();
     double standoff = kTakeStandoff;
     if (footprint.n > 0) {
@@ -922,7 +926,7 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
             minProj = std::min(minProj, footprint.pts[k].dot(dRobot));
         const double reach = -minProj; // furthest the footprint reaches toward the stone
         const double need = reach + BLOCK_WIDTH / 2.0 + ROBOT_CLEARANCE;
-        if (need > grabDist + standoff) standoff = need - grabDist;
+        if (need > alongAxis + standoff) standoff = need - alongAxis;
     }
 
     // Then refine with the exact gap: the stone stays a planning obstacle, so the
