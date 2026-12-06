@@ -895,11 +895,23 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     const Vec back = (grab - stonePos).unit();   // from the stone toward the robot
     const double grabDist = (grab - stonePos).norm();
 
+    constexpr double kTakeStandoff = 80.0;
+
+    // Only the quarries in the middle of the table have two usable approach
+    // sides; for one against a wall the outward pose is off the table. The pose
+    // only ever moves further along `back` from here and the table is convex, so
+    // a ray that already leaves the table never comes back: reject it before
+    // doing any of the footprint work.
+    constexpr double kEdgeMargin = 25.0; // half the 50 mm border wall
+    const Vec closest = grab + back * kTakeStandoff;
+    if (std::fabs(closest.x) > state.input.table_half_x - kEdgeMargin ||
+        std::fabs(closest.y) > state.input.table_half_y - kEdgeMargin)
+        return false;
+
     // Stop with the gripper ~80 mm short of the stone. Already-carried stones can
     // reach far past the reference point, so first back off by however far the
     // footprint reaches toward this stone: parking inside the quarry cluster would
     // just put the pose inside a neighbouring stone's clearance.
-    constexpr double kTakeStandoff = 80.0;
     const Polygon footprint = buildFootprintPolygon();
     double standoff = kTakeStandoff;
     if (footprint.n > 0) {
@@ -932,13 +944,6 @@ bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     }
 
     const Vec approach = grab + back * standoff;
-
-    // A pose outside the table is not a candidate: this is the common case for
-    // the outward side of a quarry that sits against a wall.
-    constexpr double kEdgeMargin = 25.0; // half the 50 mm border wall
-    if (std::fabs(approach.x) > state.input.table_half_x - kEdgeMargin ||
-        std::fabs(approach.y) > state.input.table_half_y - kEdgeMargin)
-        return false;
 
     out.x = approach.x;
     out.y = approach.y;
