@@ -899,12 +899,13 @@ bool pathfindGripperAvailable(int face) {
     return true;
 }
 
-bool pathfindTakePose(int face, position_t stone, position_t& out) {
+bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     if (!pathfindGripperAvailable(face)) return false;
 
     const GripperPose& g = kGrippers[face];
-    // Heading that rotates the face normal onto the stone's own axis.
-    const double theta = stone.a - g.a;
+    // Heading that rotates the face normal onto the stone's own axis, turned
+    // around for side 1 so the same face grips the stone's opposite face.
+    const double theta = stone.a + (side ? 180.0 : 0.0) - g.a;
     const double tr = theta * PI / 180.0;
     const double c = std::cos(tr), s = std::sin(tr);
 
@@ -944,8 +945,12 @@ bool pathfindTakePose(int face, position_t stone, position_t& out) {
 
     out.x = approach.x;
     out.y = approach.y;
-    out.a = theta;
+    out.a = wrap180(theta);
     return true;
+}
+
+bool pathfindTakePose(int face, position_t stone, position_t& out) {
+    return pathfindTakePose(face, stone, 0, out);
 }
 
 void pathfindSetOpponent(position_t pos) {
