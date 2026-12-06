@@ -370,6 +370,8 @@ double randomRange(double lo, double hi) {
 // per tick.
 struct PlanCache {
         int chosen = -1;
+        int chosenQuarry = -1;
+        int chosenFace = -1;
         position_t chosenGoal{};
         position_t path[PATHFIND_MAX_POINTS];
         int count = 0;
@@ -379,6 +381,8 @@ struct PlanCache {
 PlanCache planCache;
 unsigned long lastFullPlanMs = 0;
 bool firstPlan = true;
+// Which gripper faces currently hold a stone (kept in sync with the planner).
+bool simGrippers[PATHFIND_GRIPPER_COUNT] = {};
 
 // When the current path is lost (e.g. the opponent moved into it), re-plan to
 // any quarry for a bounded time, then give up and start a fresh scenario.
@@ -484,7 +488,7 @@ position_t randomizeWorld(TableState& table) {
     // Vary which grippers carry a stone so the footprint (and the planned path)
     // changes from table to table: mostly none, sometimes several, occasionally
     // all six.
-    bool grippers[PATHFIND_GRIPPER_COUNT] = {};
+    for (bool& g : simGrippers) g = false;
     int wantStones;
     const int roll = rand() % 100;
     if (roll < 40) wantStones = 0;
@@ -495,15 +499,15 @@ position_t randomizeWorld(TableState& table) {
     else wantStones = 5; // leave at least one face free so a stone can be taken
     for (int n = 0; n < wantStones; ++n) {
         int idx = rand() % PATHFIND_GRIPPER_COUNT;
-        for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && grippers[idx]; ++guard)
+        for (int guard = 0; guard < PATHFIND_GRIPPER_COUNT && simGrippers[idx]; ++guard)
             idx = (idx + 1) % PATHFIND_GRIPPER_COUNT;
         // A back gripper can only hold a stone when its front counterpart does
         // (wall3 needs wall1, wall4 needs wall2), so fill the front first.
         const int front = idx == 2 ? 0 : idx == 3 ? 1 : -1;
-        if (front >= 0 && !grippers[front]) idx = front;
-        grippers[idx] = true;
+        if (front >= 0 && !simGrippers[front]) idx = front;
+        simGrippers[idx] = true;
     }
-    pathfindSetGrippers(grippers);
+    pathfindSetGrippers(simGrippers);
 
     // Home start clear of the side walls (a carried stone reaches ~400 mm from
     // the reference point) and of the corner zones (|x| >= 450 at the ends).
@@ -512,29 +516,55 @@ position_t randomizeWorld(TableState& table) {
 }
 
 // Candidate destinations: for every free gripper face, the pose that takes each
-// quarry stone still on the table. Ranking all of them in one pathfindBest()
-// picks the best quarry and gripper to use, mirroring the actions. Faces are
-// the outer loop so a capacity cut still covers every quarry. Loose stones are
+// quarry stone still on the table. Fills goalQuarry[]/goalFace[] so the caller
+// knows which quarry and gripper the chosen goal uses. Ranking all of them picks
+// the best quarry and gripper to use, mirroring the actions. Faces are the outer
+// loop so a capacity cut still covers every quarry. Loose stones are
 // deliberately ignored: the simulation only targets quarries.
-int buildGoals(const TableState& table, position_t goals[], int maxGoals) {
+int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], int goalFace[],
+               int maxGoals) {
     int goalCount = 0;
     for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
         if (!pathfindGripperAvailable(face)) continue;
         for (int i = 0; i < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++i) {
             if (table.quarry[i].stone_count <= 0) continue;
             position_t pose;
-            if (pathfindTakePose(face, table.quarry[i].pos, pose)) goals[goalCount++] = pose;
+            if (!pathfindTakePose(face, table.quarry[i].pos, pose)) continue;
+            goals[goalCount] = pose;
+            goalQuarry[goalCount] = i;
+            goalFace[goalCount] = face;
+            ++goalCount;
         }
     }
     return goalCount;
+}
+
+// Take one stone from the quarry we just reached, using the gripper face whose
+// take pose we arrived at. Keeps simGrippers and the planner in sync.
+bool pickupStone(TableState& table) {
+    const int q = planCache.chosenQuarry;
+    const int face = planCache.chosenFace;
+    if (q < 0 || q >= QUARRY_ZONE_COUNT || face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
+    quarry_t& stone = table.quarry[q];
+    if (stone.stone_count <= 0 || simGrippers[face]) return false;
+    stone.stone_count -= 1;
+    simGrippers[face] = true;
+    pathfindSetGrippers(simGrippers);
+    LOG_INFO("Test: took a stone from quarry ", q, " with gripper ", face, " (", stone.stone_count,
+             " left)");
+    return true;
 }
 
 // One full multi-goal calculation from `start`, cached for the per-step
 // re-anchor. Sets planCache.have = false when no goal is reachable.
 void fullMultiPlan(const TableState& table, DriveControl& drive, position_t start) {
     planCache.simStart = start; // remember the retry position on failure
+    planCache.chosenQuarry = -1;
+    planCache.chosenFace = -1;
     position_t goals[PATHFIND_MAX_GOALS];
-    const int goalCount = buildGoals(table, goals, PATHFIND_MAX_GOALS);
+    int goalQuarry[PATHFIND_MAX_GOALS];
+    int goalFace[PATHFIND_MAX_GOALS];
+    const int goalCount = buildGoals(table, goals, goalQuarry, goalFace, PATHFIND_MAX_GOALS);
 
     position_t path[PATHFIND_MAX_POINTS];
     double length = 0.0;
@@ -544,14 +574,19 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
         for (int i = 0; i < count; ++i) planCache.path[i] = path[i];
         planCache.count = count;
         planCache.chosen = chosen;
+        planCache.chosenQuarry = goalQuarry[chosen];
+        planCache.chosenFace = goalFace[chosen];
         planCache.chosenGoal = goals[chosen];
         planCache.simStart = path[0];
         planCache.have = count >= 2;
         drive.target = planCache.chosenGoal;
-        LOG_INFO("Test: full 20-goal plan -> goal ", chosen, "/", goalCount, " with ", int(length),
-                 " mm");
+        LOG_INFO("Test: full 20-goal plan -> quarry ", planCache.chosenQuarry, " face ",
+                 planCache.chosenFace, " with ", int(length), " mm");
     } else {
         planCache.have = false;
+        // Do not keep pointing at the goal we could not plan to, or the arrival
+        // check would immediately re-fire and spin instead of recovering.
+        planCache.chosen = -1;
         LOG_WARNING("Test: no path to any of ", goalCount, " goals");
     }
 }
@@ -656,15 +691,14 @@ void Robot::runTests() {
         return;
     }
 
-    // Arrived: recalculate the multi-goal selection immediately (new scenario).
-    // Checked before the failure branch so arriving right at the goal still
-    // counts even if the last re-anchor had dropped the path.
+    // Arrived at the take pose: pick up that quarry's stone, then choose the
+    // next best target in the same world (no re-roll). Checked before the
+    // failure branch so arriving right at the goal still counts.
     if (arrivedAtTarget()) {
+        pickupStone(table);
         lastFullPlanMs = now;
         recoveryStartMs = 0;
-        const position_t home = randomizeWorld(table);
-        drive.setCoordinates(home);
-        fullMultiPlan(table, drive, home);
+        fullMultiPlan(table, drive, drive.position);
         return;
     }
 
