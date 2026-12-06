@@ -384,8 +384,9 @@ struct PlanCache {
 PlanCache planCache;
 unsigned long lastFullPlanMs = 0;
 bool firstPlan = true;
-// Set when the last full plan had no candidate at all (every gripper loaded).
-bool noCandidates = false;
+// Set when the last full plan found nothing left to do in this scenario: every
+// gripper loaded, or no stone left in the quarries.
+bool scenarioFinished = false;
 // Which gripper faces currently hold a stone (kept in sync with the planner).
 bool simGrippers[PATHFIND_GRIPPER_COUNT] = {};
 
@@ -533,6 +534,7 @@ int buildGoals(const TableState& table, position_t goals[], int goalQuarry[], in
     // quarry order rotated per pair, so the cap is spread evenly and neither a
     // pair nor a quarry is starved.
     int goalCount = 0;
+    pathfindResetTakePoseRefusals();
     for (int round = 0; round < QUARRY_ZONE_COUNT && goalCount < maxGoals; ++round) {
         int pair = 0;
         for (int face = 0; face < PATHFIND_GRIPPER_COUNT && goalCount < maxGoals; ++face) {
@@ -589,7 +591,7 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
     const int prevSide = planCache.chosenSide;
     const double prevCost = planCache.cost;
     const bool hadPlan = planCache.have;
-    noCandidates = false;
+    scenarioFinished = false;
 
     planCache.simStart = start; // remember the retry position on failure
     planCache.chosenQuarry = -1;
@@ -642,11 +644,29 @@ void fullMultiPlan(const TableState& table, DriveControl& drive, position_t star
         // Do not keep pointing at the goal we could not plan to, or the arrival
         // check would immediately re-fire and spin instead of recovering.
         planCache.chosen = -1;
-        if (goalCount == 0) {
-            noCandidates = true;
-            LOG_INFO("Test: no free gripper left");
-        } else
-            LOG_WARNING("Test: no path to any of ", goalCount, " goals");
+        // No candidate at all has three very different causes; only two of them
+        // mean the scenario is over.
+        int freeFaces = 0;
+        for (int f = 0; f < PATHFIND_GRIPPER_COUNT; ++f) freeFaces += pathfindGripperAvailable(f);
+        int stonesLeft = 0;
+        for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) stonesLeft += table.quarry[i].stone_count > 0;
+        if (freeFaces == 0) {
+            scenarioFinished = true;
+            LOG_INFO("Test: all grippers loaded");
+        } else if (stonesLeft == 0) {
+            scenarioFinished = true;
+            LOG_INFO("Test: no stone left in the quarries");
+        } else {
+            // Stones and free grippers remain, but no face can reach one right now
+            // (blocked by a stone or the opponent). Retry, then roll the world.
+            int offTable = 0, unreachable = 0;
+            pathfindTakePoseRefusals(offTable, unreachable);
+            LOG_WARNING("Test: no reachable take pose (", freeFaces, " free grippers, ", stonesLeft,
+                        " stones left, ", offTable, " off-table, ", unreachable,
+                        " out-of-reach poses, held ", int(simGrippers[0]), int(simGrippers[1]),
+                        int(simGrippers[2]), int(simGrippers[3]), int(simGrippers[4]),
+                        int(simGrippers[5]), ")");
+        }
     }
 }
 
@@ -780,10 +800,10 @@ void Robot::runTests() {
         return;
     }
 
-    if (noCandidates) {
-        // Every gripper is loaded: this scenario has nothing left to do.
-        LOG_INFO("Test: all grippers loaded, new scenario");
-        noCandidates = false;
+    if (scenarioFinished) {
+        // Every gripper is loaded or every quarry is empty: nothing left to do.
+        LOG_INFO("Test: scenario finished, new scenario");
+        scenarioFinished = false;
         recoveryStartMs = 0;
         lastFullPlanMs = now;
         const position_t home = randomizeWorld(table);
