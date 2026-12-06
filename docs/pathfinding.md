@@ -79,6 +79,11 @@ The six face offsets and stone size are constants in `pathfind.cpp`. With stones
 attached the footprint is much larger, so many random test tables are genuinely
 unreachable — that is the geometry, not a planner bug.
 
+A **back** face (wall 3/4) can only be used when the matching **front** face on
+the same side (wall 1/2) is already in use: `pathfindGripperAvailable()` rejects
+the back-right gripper unless the right gripper holds a stone, and likewise on
+the left.
+
 ## Multiple goals
 
 `pathfindBest(start, goals[], n, path[], length, chosen)` ranks up to
