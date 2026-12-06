@@ -186,10 +186,12 @@ display shows continuous motion:
   position) and backs off further until the whole footprint, carried stones
   included, clears that stone by the planner's clearance. Every stone therefore
   stays a planning obstacle: the path is never routed through a stone, and the
-  pose has to be drivable on its own. It becomes the robot's target. On arrival
-  it **takes the
-  stone** (the quarry is emptied and that gripper now carries it) and
-  immediately re-plans the next best target in the same world;
+  pose has to be drivable on its own. It becomes the robot's target. Inside the
+  last 80 mm the sim stops re-anchoring (a near-zero remainder is infeasible for
+  the heading DP) and drives straight onto the pose until it sits exactly on it,
+  position and heading. Then it **takes the stone** (the quarry is emptied and
+  that gripper now carries it) and immediately re-plans the next best target in
+  the same world;
 - between full plans, **every loop step** nudges the start onto the cached path
   and recalculates only the remainder with `pathfindReanchor` (heading DP, no
   visibility search). The simulated robot advances along the path and turns
