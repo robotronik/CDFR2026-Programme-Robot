@@ -178,6 +178,49 @@ bool test_pathfind() {
         }
     }
 
+    // A stone can be gripped from either of its two faces: side 1 mirrors the
+    // approach to the opposite side and turns the heading around so the face
+    // still looks at the stone.
+    {
+        position_t stone = {400.0, 200.0, 30.0};
+        position_t a{}, b{}, c{};
+        const bool haveA = pathfindTakePose(0, stone, 0, a);
+        const bool haveB = pathfindTakePose(0, stone, 1, b);
+        if (!haveA || !haveB) {
+            LOG_ERROR("Pathfind test: a free front gripper found no take pose");
+            ok = false;
+        } else {
+            const double da = std::hypot(a.x - stone.x, a.y - stone.y);
+            const double db = std::hypot(b.x - stone.x, b.y - stone.y);
+            if (da < 70.0 || db < 70.0) {
+                LOG_ERROR("Pathfind test: take pose is too close to the stone (", da, ",", db, ")");
+                ok = false;
+            }
+            // Opposite sides of the stone, same standoff, headings 180 deg apart.
+            const double dot = (a.x - stone.x) * (b.x - stone.x) + (a.y - stone.y) * (b.y - stone.y);
+            if (dot > 0.0) {
+                LOG_ERROR("Pathfind test: take pose side 1 is not on the opposite side");
+                ok = false;
+            }
+            if (std::fabs(da - db) > 1.0) {
+                LOG_ERROR("Pathfind test: the two take sides stand off differently (", da, ",", db,
+                          ")");
+                ok = false;
+            }
+            if (std::fabs(std::fabs(std::remainder(a.a - b.a, 360.0)) - 180.0) > 1e-6) {
+                LOG_ERROR("Pathfind test: take pose sides are not 180 deg apart (", a.a, ",", b.a,
+                          ")");
+                ok = false;
+            }
+            // The short form of the call is side 0.
+            if (!pathfindTakePose(0, stone, c) || std::fabs(c.x - a.x) > 1e-9 ||
+                std::fabs(c.y - a.y) > 1e-9 || std::fabs(c.a - a.a) > 1e-9) {
+                LOG_ERROR("Pathfind test: pathfindTakePose(face, stone, out) is not side 0");
+                ok = false;
+            }
+        }
+    }
+
     if (ok) LOG_INFO("Pathfind test - all planning invariants hold");
     return ok;
 }
