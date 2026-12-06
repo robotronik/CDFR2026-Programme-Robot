@@ -840,6 +840,11 @@ void pathfindSetup(const quarry_t* quarry, int quarryCount, const quarry_t* loos
 void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
     if (active == nullptr) return;
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) gGripperActive[i] = active[i];
+    // A back gripper can only hold a stone when its front counterpart does:
+    // wall3 (back-right) needs wall1 (right), wall4 (back-left) needs wall2
+    // (left). Enforced here too so no caller can leave an invalid state.
+    if (gGripperActive[2] && !gGripperActive[0]) gGripperActive[2] = false;
+    if (gGripperActive[3] && !gGripperActive[1]) gGripperActive[3] = false;
 }
 
 bool pathfindGripperAvailable(int face) {
