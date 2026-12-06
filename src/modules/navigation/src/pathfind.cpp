@@ -27,8 +27,9 @@ constexpr double BLOCK_WIDTH = 110.0;
 constexpr double CORNER_SIZE_X = 300.0;
 constexpr double CORNER_SIZE_Y = 200.0;
 
-// Keeps the path off a hairline contact so the controller has room to correct.
-constexpr double ROBOT_CLEARANCE = 5.0;
+// Safety margin kept between the robot footprint and every collider (stones,
+// walls, opponent). 20 mm ~= 2 cm so planned paths never hug an obstacle.
+constexpr double ROBOT_CLEARANCE = 20.0;
 
 constexpr double PI = 3.14159265358979323846;
 
