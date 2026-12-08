@@ -219,7 +219,7 @@ bool TakeStoneAction::movementBlock() {
 
 
 
-
+/** 
 bool TakeStoneAction::BestTake(const position_t& from) {
     if (getBestQuarry(from) != -1){
         return true;
@@ -260,7 +260,7 @@ bool TakeStoneAction::BestTake(const position_t& from) {
     return 0;
     
 }
-
+**/
 
 //TODO verifier si la trigo est bien
 void TakeStoneAction::TakePos(position_t target,const bool face, position_t* posprepa, position_t* posprise) {
