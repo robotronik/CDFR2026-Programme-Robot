@@ -85,5 +85,5 @@ class Gate : public ActuatorFace {
             : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
         bool flipBlock(int position);
-        bool elevateArm(bool position);
+        bool MinPositionArmTower(int position);
 };

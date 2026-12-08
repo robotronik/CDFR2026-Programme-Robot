@@ -227,7 +227,7 @@ ReturnFSM BuildAction::runGate() {
     switch (step) {
     case 0: {
         const bool rotationDone = gate->rotate(1);
-        const bool armDone = gate->elevateArm(false);
+        const bool armDone = gate->MinPositionArmTower(0);
         if (!rotationDone || !armDone) return ReturnFSM::Working;
 
         const double faceAngle = (robot.drive.position.a + gate->offset.a) * DEG_TO_RAD;

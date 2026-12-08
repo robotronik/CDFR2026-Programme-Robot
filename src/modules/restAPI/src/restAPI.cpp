@@ -610,10 +610,12 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.gate1.rotate(1); };
         else if (req_value == "TowerGate")
             manual_currentFunc = [this] { return robot.gate1.rotate(2); };
-        else if (req_value == "ArmElevate")
-            manual_currentFunc = [this] { return robot.gate1.elevateArm(true); };
-        else if (req_value == "ArmLower")
-            manual_currentFunc = [this] { return robot.gate1.elevateArm(false); };
+        else if (req_value == "ArmMiddle" || req_value == "ArmElevate")
+            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(1); };
+        else if (req_value == "ArmMin" || req_value == "ArmLower")
+            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(0); };
+        else if (req_value == "ArmMax")
+            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(2); };
         else if (req_value == "BlockInitial")
             manual_currentFunc = [this] { return robot.gate1.flipBlock(0); };
         else if (req_value == "BlockGate")

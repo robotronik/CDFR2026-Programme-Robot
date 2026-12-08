@@ -217,6 +217,15 @@ bool Gate::flipBlock(int position) {
     return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
 }
 
-bool Gate::elevateArm(bool position) {
-    return actuator.moveServoAndWait(idx.servoIdx[2], position ? 0 : 180, 360);
+bool Gate::MinPositionArmTower(int position) {
+    constexpr int POSITIONS[3] = {0,  // Position 0 : Min position
+                                  90, // Position 1 : Middle Position
+                                  180}; // Position 2 : Max Position
+    
+    if (position < 0 || position > 2) {
+        LOG_ERROR("Invalid gate arm position: ", position);
+        return false;
+    }
+
+    return actuator.moveServoAndWait(idx.servoIdx[2], POSITIONS[position], 360);
 }
