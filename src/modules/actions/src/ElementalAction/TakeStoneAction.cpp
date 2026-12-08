@@ -255,14 +255,14 @@ bool TakeStoneAction::BestTake(const position_t& from) {
         position_t stone = best->pos;
         if (bestApproach == 1) stone.a -= 180;
         posprise = RobotPosSuctionCupOffset(RobotTakeOffset(stone));
-        return (float)minDistance;
+        return 1;
     }
-    return -1;
+    return 0;
     
 }
 
 
-//TODO verifier sila trigo est bien
+//TODO verifier si la trigo est bien
 void TakeStoneAction::TakePos(position_t target,const bool face, position_t* posprepa, position_t* posprise) {
     position_t TakePos[2];
     //Offset Face
