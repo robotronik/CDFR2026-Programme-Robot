@@ -57,12 +57,16 @@ class ActuatorFace {
         bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool rotate(int position);
+        bool MinPositionArmTower(int position);
 
         virtual bool home() = 0;
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
+
+    private:
+        int rotateSequenceStep = 0;
 };
 
 class Wall : public ActuatorFace {
@@ -85,5 +89,4 @@ class Gate : public ActuatorFace {
             : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
         bool flipBlock(int position);
-        bool MinPositionArmTower(int position);
 };

@@ -180,16 +180,46 @@ bool ActuatorFace::dropStone(int index) {
 }
 
 bool ActuatorFace::rotate(int position) {
+    constexpr int ROTATION_SPEED = 50;
     constexpr int ANGLES[3] = {180, // Position 0 : Initial position
-                               80,  // Position 1 : Tower Position
-                               0};  // Position 2 : Gate Position
+                               90,  // Position 1 : Tower Position
+                               0};  // Position 2 : Graal Position
 
     if (position < 0 || position > 2) {
         LOG_ERROR("Invalid tower position: ", position);
         return false;
     }
 
-    return actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[position], 50);
+    if (position == 0) {
+        rotateSequenceStep = 0;
+        const bool armDone = MinPositionArmTower(0);
+        const bool rotationDone = actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[0], ROTATION_SPEED);
+        return armDone && rotationDone;
+    }
+
+    if (position == 2) {
+        rotateSequenceStep = 0;
+        return actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[2], ROTATION_SPEED);
+    }
+
+    switch (rotateSequenceStep) {
+    case 0:
+        if (!MinPositionArmTower(2)) return false;
+        rotateSequenceStep = 1;
+        return false;
+    case 1:
+        if (!actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[1], ROTATION_SPEED)) return false;
+        rotateSequenceStep = 2;
+        return false;
+    case 2:
+        if (!MinPositionArmTower(0)) return false;
+        rotateSequenceStep = 0;
+        return true;
+    default:
+        LOG_ERROR("Invalid rotation sequence step: ", rotateSequenceStep);
+        rotateSequenceStep = 0;
+        return false;
+    }
 }
 
 // ------------------------------------------------------
@@ -217,8 +247,8 @@ bool Gate::flipBlock(int position) {
     return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
 }
 
-bool Gate::MinPositionArmTower(int position) {
-    constexpr int POSITIONS[3] = {0,  // Position 0 : Min position
+bool ActuatorFace::MinPositionArmTower(int position) {
+    constexpr int POSITIONS[3] = {10,  // Position 0 : Min position
                                   90, // Position 1 : Middle Position
                                   180}; // Position 2 : Max Position
     

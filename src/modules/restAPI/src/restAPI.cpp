@@ -608,7 +608,7 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.gate1.rotate(0); };
         else if (req_value == "TowerPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(1); };
-        else if (req_value == "TowerGate")
+        else if (req_value == "GraalPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(2); };
         else if (req_value == "ArmMiddle" || req_value == "ArmElevate")
             manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(1); };
