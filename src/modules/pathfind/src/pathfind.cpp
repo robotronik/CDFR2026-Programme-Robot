@@ -58,13 +58,10 @@ double requiredNear(double d) {
 
 constexpr double PI = 3.14159265358979323846;
 
-// Chassis: 400 mm equilateral triangle, flat front side facing +x, apex at the
-// back, with every corner cut. Copied from rework_pathfinding (RobotShape.hpp).
-constexpr double CHASSIS_BASE_HALF_MM = 200.0;
-constexpr double CHASSIS_FRONT_MM = 115.0;
-constexpr double CHASSIS_APEX_MM = 231.0;
+// Chassis: equilateral triangle
+constexpr double CHASSIS_RADIUS_MM = 235;
 // The real body is not a sharp triangle: its corners are trimmed by this much.
-constexpr double CHASSIS_CORNER_CUT_MM = 80.0;
+constexpr double CHASSIS_CORNER_CUT_MM = 75.0;
 
 // A held stone is 320 mm wide along the face and 110 mm deep, its inner edge
 // FACE_CLEARANCE_MM from the robot centre along the face normal.
@@ -110,10 +107,14 @@ Polygon chamferPolygon(const Polygon& poly, double cut) {
 }
 
 Polygon buildChassisPolygon() {
+    const double r = CHASSIS_RADIUS_MM;
+    // Corners sit at 60/180/300 deg: the two front ones share the flat front
+    // side, the third is the apex pointing back.
+    const double halfSide = r * 0.8660254037844386; // (sqrt(3)/2) * r
     const Vec hull[] = {
-        {CHASSIS_FRONT_MM, CHASSIS_BASE_HALF_MM},
-        {CHASSIS_FRONT_MM, -CHASSIS_BASE_HALF_MM},
-        {-CHASSIS_APEX_MM, 0.0},
+        {0.5 * r, halfSide},
+        {0.5 * r, -halfSide},
+        {-r, 0.0},
     };
     return chamferPolygon(Polygon::from_points(hull, 3), CHASSIS_CORNER_CUT_MM);
 }
