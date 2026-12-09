@@ -68,7 +68,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 // TODO add the 5.5 cm offset of the stone
 
 position_t TakeStoneAction::robotTakeOffset(const position_t stone, const position_t& from) const {
-    const int offsetStone = -150; // offset to tune
+    const int offsetStone = -70; // offset to tune
     position_t stonePos;
     double angle;
     if (stone.y == 0) {
@@ -97,24 +97,16 @@ ActuatorFace* TakeStoneAction::getBestPossibleFace() {
 }
 
 int TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targets[2]) const {
-    const position_t face = robotPosSuctionCupOffset(stone);
-
-    targets[0] = face;
-    if (stone.x == 950) {
-        targets[0].x -= OFFSET_TARGET.x;
-        return 1;
+    for (int side = 0; side < 2; ++side) {
+        position_t s = stone;
+        if (side) s.a -= 180;
+        const position_t face = robotPosSuctionCupOffset(s);
+        const double back = (s.a + 180.0) * DEG_TO_RAD;
+        targets[side] = face;
+        targets[side].x += OFFSET_TARGET * cos(back);
+        targets[side].y += OFFSET_TARGET * sin(back);
     }
-    if (stone.x == -950) {
-        targets[0].x += OFFSET_TARGET.x;
-        return 1;
-    } else {
-        targets[0].y += OFFSET_TARGET.y;
-        position_t oppositeStone = stone;
-        oppositeStone.a -= 180;
-        targets[1] = robotPosSuctionCupOffset(oppositeStone);
-        targets[1].y -= OFFSET_TARGET.y;
-        return 2;
-    }
+    return 2;
 }
 
 float TakeStoneAction::bestTake(const position_t& from) {
