@@ -4,6 +4,7 @@
 #include "Robot.hpp"
 #include "TableState.hpp"
 #include "defs/constante.h"
+#include "defs/structs.hpp"
 #include "navigation/navigation.hpp"
 #include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
@@ -154,10 +155,14 @@ bool BuildAction::findBestConstructionZone() {
 
 void BuildAction::completeZone() {
     if (selectedZone < 0) return;
-    if (type == ConstructionType::Tower)
-        robot.table.towerZone[selectedZone].stone_count = 3;
-    else
+    if (type == ConstructionType::Tower){
+        robot.table.towerZone[selectedZone].stone_count = 1;
+        robot.table.towerZone[selectedZone].bestConstruction = ConstructionType::Tower;
+    }
+    else{
         robot.table.wallZone[selectedZone].stone_count = 3;
+        robot.table.wallZone[selectedZone].bestConstruction = type;
+    }
 }
 
 bool BuildAction::moveTargetToConstructionPosition() {
