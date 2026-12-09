@@ -284,24 +284,52 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
                        const std::vector<Polygon>& raw, const Polygon* targetStone) {
     double worst = planner::kInf;
     const double reach2 = (fp.radius + REQUIRED_CLEARANCE) * (fp.radius + REQUIRED_CLEARANCE);
+
+    // A start inside an obstacle cannot meet any clearance there. Let the robot
+    // drive out of that obstacle before the clearance starts to be enforced.
+    bool escaping = false;
+    {
+        const PlacedFootprint startPose(fp, headings[0], pts[0]);
+        for (const Polygon& ob : raw) {
+            if (aabb_gap_sq(ob, pts[0]) >= reach2) continue;
+            if (planner::sat_gap(startPose.hull(), ob) < 0.0) {
+                escaping = true;
+                break;
+            }
+        }
+    }
+
     for (int i = 1; i < count; ++i) {
         // The start (the robot is already parked there) and the goal (the take pose,
         // validated separately) only need contact; only the driving in between needs
         // the full clearance. These are the same exclusions the heading DP makes.
-        std::initializer_list<double> ts =
-            (i == 1) ? std::initializer_list<double>{0.25, 0.5, 0.75, 1.0}
-                     : ((i == count - 1) ? std::initializer_list<double>{0.0, 0.25, 0.5, 0.75}
-                                         : std::initializer_list<double>{0.0, 0.25, 0.5, 0.75, 1.0});
-        for (double t : ts) {
+        // Sample fractions along the segment. Kept in a local array: an
+        // std::initializer_list built from a conditional would dangle.
+        std::array<double, 5> ts{};
+        int tn = 0;
+        if (i == 1) {
+            ts = {0.25, 0.5, 0.75, 1.0};
+            tn = 4;
+        } else if (i == count - 1) {
+            ts = {0.0, 0.25, 0.5, 0.75};
+            tn = 4;
+        } else {
+            ts = {0.0, 0.25, 0.5, 0.75, 1.0};
+            tn = 5;
+        }
+        for (int ti = 0; ti < tn; ++ti) {
+            const double t = ts[ti];
             const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
             const double h = lerp_angle(headings[i - 1], headings[i], t);
             PlacedFootprint pose(fp, h, p);
             const double required = requiredNear(dist(p, pts[count - 1]));
+            double sample = planner::kInf;
+            bool overlaps = false;
             for (const Polygon& ob : raw) {
                 if (aabb_gap_sq(ob, p) >= reach2) continue;
                 const double fast = planner::sat_gap(pose.hull(), ob);
                 if (fast >= REQUIRED_CLEARANCE) {
-                    worst = std::min(worst, fast - required);
+                    sample = std::min(sample, fast - required);
                     continue;
                 }
                 const std::vector<Polygon>& parts = pose.parts();
@@ -309,20 +337,27 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
                 if (targetStone != nullptr && sameShape(ob, *targetStone)) {
                     // Taken stone: no driving clearance, but no overlap either - for
                     // the chassis or for anything it carries.
-                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE))
-                        worst = std::min(worst, -1.0);
+                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE)) {
+                        sample = std::min(sample, -1.0);
+                        overlaps = true;
+                    }
                     continue;
                 }
-                worst = std::min(worst, g - required);
+                sample = std::min(sample, g - required);
                 // A carried stone overlapping this obstacle makes the pose invalid
                 // however much room the chassis has.
                 if (!poseFits(fast, parts, ob, required)) {
-                    worst = std::min(worst, -1.0);
+                    sample = std::min(sample, -1.0);
+                    overlaps = true;
                     break;
                 }
             }
+            if (escaping && overlaps) continue; // still driving out of the start obstacle
+            if (!overlaps) escaping = false;
+            worst = std::min(worst, sample);
         }
     }
+    if (escaping) return -1.0; // never got clear of the start obstacle
     return worst;
 }
 
