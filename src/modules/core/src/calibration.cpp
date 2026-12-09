@@ -3,8 +3,44 @@
 #include "navigation/navigation.hpp"
 #include "vision/Cam.hpp"
 #include "utils/logger.hpp"
+#include <fstream>
 #include <numeric>
 #include <vector>
+
+namespace {
+// Measured OTOS scalars, stored next to the other runtime data files and reused
+// when the calibration moves are skipped.
+constexpr const char* kOtosCalibrationFile = "data/otos_calibration.txt";
+
+void saveOtosCalibration(Robot& robot) {
+    std::ofstream file(kOtosCalibrationFile);
+    if (!file.is_open()) {
+        LOG_WARNING("Cannot save OTOS calibration to ", kOtosCalibrationFile);
+        return;
+    }
+    file << robot.drive.getLinearScalar() << ' ' << robot.drive.getAngularScalar() << '\n';
+    LOG_GREEN_INFO("OTOS calibration saved to ", kOtosCalibrationFile);
+}
+
+// Applies the saved scalars to the drive. Does nothing when there is no file.
+void loadOtosCalibration(Robot& robot) {
+    std::ifstream file(kOtosCalibrationFile);
+    if (!file.is_open())
+        return;
+
+    float linear = 0.0f;
+    float angular = 0.0f;
+    if (!(file >> linear >> angular)) {
+        LOG_WARNING("Invalid OTOS calibration file ", kOtosCalibrationFile);
+        return;
+    }
+
+    robot.drive.setLinearScalar(linear);
+    robot.drive.setAngularScalar(angular);
+    LOG_GREEN_INFO("OTOS calibration loaded from ", kOtosCalibrationFile, " (linear=", linear,
+                   ", angular=", angular, ")");
+}
+} // namespace
 
 bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
     Cam& cam = robot.sensor.cam;
@@ -21,6 +57,9 @@ bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
     case 0: {
         // Pick the entry point of this calibration run (1: full, 4: straight home)
         step = skip_calibration ? 4 : 1;
+        // Skipping the moves means reusing the last measured values, if any.
+        if (skip_calibration)
+            loadOtosCalibration(robot);
     } break;
     case 1: {
         // Angle compensation test
@@ -220,6 +259,7 @@ bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
 
         ret = robot.navigation.goTo(pos, false, true, true);
         if (ret == NavReturn::Done) {
+            saveOtosCalibration(robot);
             step++;
             LOG_GREEN_INFO("OTOS calibration done, moving to home position");
         }
