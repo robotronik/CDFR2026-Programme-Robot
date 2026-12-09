@@ -61,9 +61,9 @@ double requiredNear(double d) {
 constexpr double PI = 3.14159265358979323846;
 
 // Chassis: equilateral triangle
-constexpr double CHASSIS_RADIUS_MM = 235;
+constexpr double CHASSIS_RADIUS_MM = 260;
 // The real body is not a sharp triangle: its corners are trimmed by this much.
-constexpr double CHASSIS_CORNER_CUT_MM = 75.0;
+constexpr double CHASSIS_CORNER_CUT_MM = 65.0;
 
 // A held stone is 320 mm wide along the face and 110 mm deep, its inner edge
 // FACE_CLEARANCE_MM from the robot centre along the face normal.
@@ -79,10 +79,10 @@ struct GripperPose {
         double a;
 };
 constexpr GripperPose kGrippers[PATHFIND_GRIPPER_COUNT] = {
-    {118,  -165.0, 0.0},      // wall1
-    {118,  165.0,  0.0},       // wall2
-    {-237, -165.0, 180.0},   // wall3
-    {-237, 165.0,  180.0},    // wall4
+    {142,  -165.0, 0.0},      // wall1
+    {142,  165.0,  0.0},       // wall2
+    {-280, -165.0, 180.0},   // wall3
+    {-280, 165.0,  180.0},    // wall4
     {-70,  120.0,  120.0},    // gate1
     {-70,  -120.0, -120.0},  // gate2
 };
