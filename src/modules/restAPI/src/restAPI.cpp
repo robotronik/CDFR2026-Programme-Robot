@@ -255,11 +255,15 @@ void RestAPI::start() {
         return crow::response(response.dump(4));
     });
 
-    // Lists the ids of all old log files
+    // Lists the ids and last write times of all old log files
     CROW_ROUTE(app, "/get_old_logs")
     ([this]() {
+        json logs = json::array();
+        for (const auto& log : log_main_list_files()) {
+            logs.push_back({{"id", log.id}, {"last_write", log.lastWrite}});
+        }
         json response;
-        response["logs"] = log_main_list_ids();
+        response["logs"] = logs;
         return crow::response(response.dump(4));
     });
 

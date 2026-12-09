@@ -204,8 +204,8 @@ std::string log_main_get_screen() {
     return result.str();
 }
 
-std::vector<int> log_main_list_ids() {
-    std::vector<int> ids;
+std::vector<LogFileInfo> log_main_list_files() {
+    std::vector<LogFileInfo> logs;
     std::error_code ec;
     const std::string prefix = state().baseName + "_";
     const std::string suffix = ".log";
@@ -215,13 +215,24 @@ std::vector<int> log_main_list_ids() {
         const std::string name = entry.path().filename().string();
         if (name.rfind(prefix, 0) != 0 || name.size() <= prefix.size() + suffix.size()) continue;
         if (name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+
+        struct stat st;
+        if (stat(entry.path().c_str(), &st) != 0) continue;
+
+        struct tm date = *localtime(&st.st_mtime);
+        char buffer[32];
+        strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &date);
+
         try {
-            ids.push_back(std::stoi(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size())));
+            const int id = std::stoi(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size()));
+            logs.push_back({id, buffer});
         } catch (const std::exception&) {
         }
     }
-    std::sort(ids.begin(), ids.end());
-    return ids;
+    std::sort(logs.begin(), logs.end(), [](const LogFileInfo& a, const LogFileInfo& b) {
+        return a.lastWrite != b.lastWrite ? a.lastWrite > b.lastWrite : a.id > b.id;
+    });
+    return logs;
 }
 
 std::optional<std::string> log_main_read(int id) {
