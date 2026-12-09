@@ -73,6 +73,8 @@ class Robot {
         // Per-loop sensor polling
         void pollLidar();
         void pollMat();
+        // Mirror the stones held by the six gripper faces into the planner.
+        void syncPathfindGrippers();
         // TODO: detect the opponent's action from its position.
         void opponentInAction(position_t position);
 
