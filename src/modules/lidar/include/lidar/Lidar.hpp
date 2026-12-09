@@ -1,17 +1,17 @@
 #pragma once
 
-#include <unistd.h>
-#include <rplidar.h>
 #include "defs/structs.hpp"
 #include "defs/constante.h"
 #include "i2c/Arduino.hpp"
 
 #define SIZEDATALIDAR 15000
 
-
-// TODO: don't pull the whole `sl` namespace into this public header; qualify
-// the rplidar types or move the using-directive into Lidar.cpp.
-using namespace sl;
+// The RPLIDAR SDK driver type is only needed by the implementation. Forward
+// declaring it keeps <rplidar.h> (and its `using namespace sl`) out of this
+// public header, so hardware-free builds can include it.
+namespace sl {
+class ILidarDriver;
+}
 
 class Lidar {
 public:
@@ -32,15 +32,6 @@ public:
     void Delete();
 private:
     bool isSpinning;
-    ILidarDriver* drv;
+    sl::ILidarDriver* drv;
     Arduino& arduino;
 };
-
-static inline void delay(sl_word_size_t ms){
-    while (ms>=1000){
-        usleep(1000*1000);
-        ms-=1000;
-    };
-    if (ms!=0)
-        usleep(ms*1000);
-}

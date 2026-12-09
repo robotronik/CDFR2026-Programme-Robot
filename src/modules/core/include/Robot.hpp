@@ -101,6 +101,10 @@ class Robot {
         // Run the test loop instead of the match state machine.
         bool isTestMode = false;
         bool isLidarEnabled = true;
+        // Runtime switches so host builds (simulator, tests) can run without a
+        // mat or a camera, the way isLidarEnabled already gates the lidar.
+        bool isMatEnabled = true;
+        bool isCameraEnabled = true;
         bool isEmulatingI2C = false;
 
         // Thread-safe request entry points (called from the API thread) and the
