@@ -4,6 +4,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <vector>
 #include "utils/utils.h"
 
 #ifdef __CROSS_COMPILE_ARM__
@@ -42,6 +43,11 @@ void log_main(std::optional<Color> color, const std::string& message);
 // Logger state helpers for API/UI usage.
 int log_main_get_id();
 std::string log_main_get_screen();
+
+// All log file numbers present on disk, sorted ascending.
+std::vector<int> log_main_list_ids();
+// Contents of the log file for the given number, empty optional if it does not exist.
+std::optional<std::string> log_main_read(int id);
 
 // Base case for message appending: when there are no more arguments.
 inline void appendMessage(std::ostringstream& /*oss*/) {}

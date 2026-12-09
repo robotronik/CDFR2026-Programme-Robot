@@ -111,6 +111,18 @@ void RestAPI::start() {
         return serveFile("html/logs.html");
     });
 
+    // Lists all log files stored on disk
+    CROW_ROUTE(app, "/old_logs")
+    ([this]() {
+        return serveFile("html/old_logs.html");
+    });
+
+    // Shows a single log file
+    CROW_ROUTE(app, "/logs/<int>")
+    ([this](int) {
+        return serveFile("html/old_log.html");
+    });
+
     // Define a simple route for the navbar
     CROW_ROUTE(app, "/navbar.html")
     ([this]() {
@@ -240,6 +252,26 @@ void RestAPI::start() {
         std::string test = log_main_get_screen();
         json response;
         response["log"] = test;
+        return crow::response(response.dump(4));
+    });
+
+    // Lists the ids of all old log files
+    CROW_ROUTE(app, "/get_old_logs")
+    ([this]() {
+        json response;
+        response["logs"] = log_main_list_ids();
+        return crow::response(response.dump(4));
+    });
+
+    // Returns the contents of a single old log file
+    CROW_ROUTE(app, "/get_old_log/<int>")
+    ([this](int id) {
+        std::optional<std::string> content = log_main_read(id);
+        if (!content.has_value()) {
+            return jsonError(404, "Log not found");
+        }
+        json response;
+        response["log"] = *content;
         return crow::response(response.dump(4));
     });
 

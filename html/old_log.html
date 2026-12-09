@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=0.5">
+    <title>Old Log</title>
+    <link href="/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+    <div id="navbar-placeholder"></div>
+
+    <div class="container text-white mt-2 mb-2">
+        <a href="/old_logs" class="btn btn-outline-light btn-sm">Back to Old Logs</a>
+    </div>
+
+    <div style="font-family: monospace; white-space: pre-wrap;" class="console" id="log-id"></div>
+
+    <script src="/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        async function getLog() {
+            const id = window.location.pathname.split('/').pop();
+            try {
+                let response = await fetch('/get_old_log/' + id);
+                if (!response.ok) {
+                    throw new Error('Network response was not ok ' + response.statusText);
+                }
+                let data = await response.json();
+                document.getElementById("log-id").innerHTML = parseANSI(data["log"]);
+            } catch (error) {
+                console.error('Failed to fetch data:', error);
+            }
+        }
+
+        const ANSI_COLORS = {
+            30: 'black',
+            31: 'red',
+            32: 'green',
+            33: 'yellow',
+            34: 'blue',
+            35: 'magenta',
+            36: 'cyan',
+            37: 'white',
+            90: 'gray',
+        };
+
+        function parseANSI(input) {
+            return input.replace(/\x1b\[([0-9;]*)m/g, (_, seq) => {
+                const codes = seq.split(';').map(Number).filter(code => !Number.isNaN(code));
+                if (codes.includes(0) || codes.includes(39)) {
+                    return '</span>';
+                }
+
+                let color = null;
+                codes.forEach(code => {
+                    if (ANSI_COLORS[code]) {
+                        color = ANSI_COLORS[code];
+                    }
+                });
+
+                if (!color) {
+                    return '';
+                }
+
+                return `<span style="color: ${color}">`;
+            });
+        }
+
+        getLog();
+
+        fetch("/navbar.html")
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('navbar-placeholder').innerHTML = data;
+            });
+    </script>
+</body>
+</html>
