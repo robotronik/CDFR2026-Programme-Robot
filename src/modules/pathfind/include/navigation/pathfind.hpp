@@ -16,6 +16,12 @@ void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]);
 /// True when gripper face `face` is free (not holding a stone).
 bool pathfindGripperAvailable(int face);
 
+/// Distance from a gripper face to the centre of the stone block it carries,
+/// measured along the face normal (mm). A face sits flush with the inner edge
+/// of its stone, so this is half the block depth. Used to seat a construction
+/// on its zone instead of on the cup.
+double pathfindStoneCenterOffset();
+
 /// Poses the robot so gripper face `face` lines up with `stone`, kept a standoff
 /// in front of it so the goal is drivable. The heading aligns the face with the
 /// stone. Returns false for an invalid or occupied face.
