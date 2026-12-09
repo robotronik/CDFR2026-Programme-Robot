@@ -56,31 +56,8 @@ ReturnFSM BuildAction::run() {
         default:
             return ReturnFSM::Error;
         }
-    case State::Backoff: {
-        // Step back from the construction, straight, so the next action does
-        // not start clipped into it.
-        NavReturn nav = robot.navigation.goTo(backoffTarget, false, true, false);
-        if (nav == NavReturn::Error || nav == NavReturn::Done) {
-            reset();
-            return ReturnFSM::Done;
-        }
-        return ReturnFSM::Working;
-    }
     }
     return ReturnFSM::Error;
-}
-
-void BuildAction::beginBackoff() {
-    const position_t p = robot.drive.position;
-    // Back off opposite to where the gripper face points (robot heading plus
-    // the face's mounting angle), not just along the robot heading.
-    const double faceDeg = face != nullptr ? p.a + face->offset.a : p.a;
-    const double rad = faceDeg * DEG_TO_RAD;
-    backoffTarget = p;
-    backoffTarget.x -= BACKOFF_DISTANCE_MM * cos(rad);
-    backoffTarget.y -= BACKOFF_DISTANCE_MM * sin(rad);
-    reset();
-    state = State::Backoff;
 }
 
 bool BuildAction::stop() {
@@ -103,6 +80,8 @@ bool BuildAction::available(float& reward) {
         reward = 0.0f;
         return false;
     }
+    // findBestConstructionZone() already set `target` to the offset pose it
+    // planned to, so the path, reward and drive target all agree.
     reward = static_cast<float>(static_cast<int>(type)) / static_cast<float>(bestPathLength);
     return true;
 }
@@ -134,22 +113,26 @@ bool BuildAction::findBestConstructionZone() {
     position_t path[1024];
     selectedZone = -1;
     bestPathLength = INFINITY;
+    // Plan to the pose the robot will actually drive to (the construction
+    // seated on the zone), not the raw zone centre, so the chosen length, the
+    // displayed path and the drive target are all the same pose.
+    position_t bestTarget{0, 0, 0};
 
     if (type == ConstructionType::Tower) {
         for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
             towerZone_t* zone = &robot.table.towerZone[i];
             if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
-            const position_t cand = constructionTarget(zone->pos);
+            const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, cand, path, zonePathLength)) continue;
+            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
 
             const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
                 (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
                 selectedZone = i;
                 bestPathLength = zonePathLength;
-                target = cand;
+                bestTarget = candidate;
             }
         }
     } else {
@@ -157,19 +140,20 @@ bool BuildAction::findBestConstructionZone() {
             wallZone_t* zone = &robot.table.wallZone[i];
             if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
-            const position_t cand = constructionTarget(zone->pos);
+            const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, cand, path, zonePathLength)) continue;
+            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
 
             const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
                 (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
                 selectedZone = i;
                 bestPathLength = zonePathLength;
-                target = cand;
+                bestTarget = candidate;
             }
         }
     }
+    if (selectedZone >= 0) target = bestTarget;
     return selectedZone >= 0;
 }
 
@@ -202,7 +186,7 @@ position_t BuildAction::constructionTarget(const position_t& zone) const {
     const double c = cos(rad);
     const double s = sin(rad);
     const double normalRad = zoneA * DEG_TO_RAD;
-    const double reach = STONE_CENTER_OFFSET_MM;
+    const double reach = pathfindStoneCenterOffset();
 
     position_t out;
     out.a = robotA;
@@ -216,7 +200,8 @@ ReturnFSM BuildAction::runWall() {
     if (face->dropAllStonesAndWait()) {
         completeZone();
         LOG_GREEN_INFO("Build: wall dropped");
-        beginBackoff();
+        reset();
+        return ReturnFSM::Done;
     }
     return ReturnFSM::Working;
 }
@@ -235,7 +220,8 @@ ReturnFSM BuildAction::runTower() {
         if (face->dropAllStonesAndWait()) {
             completeZone();
             LOG_GREEN_INFO("Build: tower dropped");
-            beginBackoff();
+            reset();
+            return ReturnFSM::Done;
         }
         break;
 
@@ -261,7 +247,8 @@ ReturnFSM BuildAction::runGate() {
         if (gate->dropAllStonesAndWait()) {
             completeZone();
             LOG_GREEN_INFO("Build gate: gate built");
-            beginBackoff();
+            reset();
+            return ReturnFSM::Done;
         }
         break;
 
