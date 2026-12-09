@@ -211,6 +211,20 @@ void Robot::update() {
     if (isLidarEnabled)
         pollLidar();
     pollMat();
+
+    // Test mode drives the simulated grippers itself; the real robot mirrors the
+    // stones the actuator faces actually hold so the display shows them.
+    if (!isTestMode)
+        syncPathfindGrippers();
+}
+
+void Robot::syncPathfindGrippers() {
+    // Order matches pathfind's kGrippers: wall1-4 then gate1-2.
+    const bool held[PATHFIND_GRIPPER_COUNT] = {
+        wall1.hasAnyStone(), wall2.hasAnyStone(), wall3.hasAnyStone(),
+        wall4.hasAnyStone(), gate1.hasAnyStone(), gate2.hasAnyStone(),
+    };
+    pathfindSetGrippers(held);
 }
 
 bool Robot::step() {

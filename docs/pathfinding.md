@@ -96,6 +96,9 @@ pre-test. Carrying a stone therefore does not fill the notch between the
 grippers, which is real space the robot can drive into. Test mode
 starts with every gripper empty and fills one face per quarry stone it picks
 up, so the footprint grows and the planned path changes as it collects stones.
+On the real robot `Robot::update()` mirrors the stones each `ActuatorFace`
+reports holding into `pathfindSetGrippers()`, so the planned footprint and the
+stones drawn on the display follow the actual actuators.
 
 The six face offsets and stone size are constants in `pathfind.cpp`. With stones
 attached the footprint is much larger, so many random test tables are genuinely
