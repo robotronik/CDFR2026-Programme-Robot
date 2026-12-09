@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "defs/constante.h" // GRIPPER_POSITION
 #include "navigation/convexPathfind.hpp"
 #include "utils/logger.hpp"
 
@@ -71,22 +72,6 @@ constexpr double STONE_WIDTH_MM = 320.0;
 constexpr double STONE_DEPTH_MM = 110.0;
 constexpr double FACE_CLEARANCE_MM = 55.0;
 
-// The six gripper faces, offsets in the robot frame (x forward, y left, mm, deg).
-// Copied from rework_pathfinding (Robot.cpp).
-struct GripperPose {
-        double x;
-        double y;
-        double a;
-};
-constexpr GripperPose kGrippers[PATHFIND_GRIPPER_COUNT] = {
-    {142,  -165.0, 0.0},      // wall1
-    {142,  165.0,  0.0},       // wall2
-    {-280, -165.0, 180.0},   // wall3
-    {-280, 165.0,  180.0},    // wall4
-    {-70,  120.0,  120.0},    // gate1
-    {-70,  -120.0, -120.0},  // gate2
-};
-
 // Which grippers currently hold a stone (set by pathfindSetGrippers).
 bool gGripperActive[PATHFIND_GRIPPER_COUNT] = {false, false, false, false, false, false};
 
@@ -123,7 +108,7 @@ Polygon buildChassisPolygon() {
 
 // A stone rectangle in the robot frame for gripper `i`.
 Polygon buildStonePolygon(int i) {
-    const GripperPose& g = kGrippers[i];
+    const position_t& g = GRIPPER_POSITION[i];
     const double ar = g.a * PI / 180.0;
     const Vec normal{std::cos(ar), std::sin(ar)};
     const Vec tangent{-normal.y, normal.x};
@@ -1308,7 +1293,7 @@ void pathfindTakePoseRefusals(int& off_table, int& unreachable, int& blocked) {
 bool pathfindTakePose(int face, position_t stone, int side, position_t& out) {
     if (!pathfindGripperAvailable(face)) return false;
 
-    const GripperPose& g = kGrippers[face];
+    const position_t& g = GRIPPER_POSITION[face];
     // Heading that rotates the face normal onto the stone's own axis, turned
     // around for side 1 so the same face grips the stone's opposite face.
     const double theta = stone.a + (side ? 180.0 : 0.0) - g.a;
@@ -1464,9 +1449,9 @@ void pathfindToJson(json& out) {
     // and whether each is holding a stone.
     json grippers = json::array();
     for (int i = 0; i < PATHFIND_GRIPPER_COUNT; ++i) {
-        grippers.push_back({{"x", kGrippers[i].x},
-                            {"y", kGrippers[i].y},
-                            {"a", kGrippers[i].a},
+        grippers.push_back({{"x", GRIPPER_POSITION[i].x},
+                            {"y", GRIPPER_POSITION[i].y},
+                            {"a", GRIPPER_POSITION[i].a},
                             {"active", gGripperActive[i]}});
     }
     out["grippers"] = grippers;

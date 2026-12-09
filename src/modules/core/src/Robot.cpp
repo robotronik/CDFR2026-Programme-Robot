@@ -54,12 +54,12 @@ Robot::Robot()
       sensor(arduino),
       drive(),
       actuators(arduino),
-      wall1(IDX_WALL1, position_t{-70, 120, 120}, actuators),
-      wall2(IDX_WALL2, position_t{0, 0, 0}, actuators),
-      wall3(IDX_WALL3, position_t{0, 0, 0}, actuators),
-      wall4(IDX_WALL4, position_t{0, 0, 0}, actuators),
-      gate1(IDX_GATE1, position_t{-70, 120, 120}, actuators),
-      gate2(IDX_GATE2, position_t{0, 0, 0}, actuators),
+      wall1(IDX_WALL1, GRIPPER_POSITION[0], actuators),
+      wall2(IDX_WALL2, GRIPPER_POSITION[1], actuators),
+      wall3(IDX_WALL3, GRIPPER_POSITION[2], actuators),
+      wall4(IDX_WALL4, GRIPPER_POSITION[3], actuators),
+      gate1(IDX_GATE1, GRIPPER_POSITION[4], actuators),
+      gate2(IDX_GATE2, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
       actions(*this) {
@@ -219,7 +219,7 @@ void Robot::update() {
 }
 
 void Robot::syncPathfindGrippers() {
-    // Order matches pathfind's kGrippers: wall1-4 then gate1-2.
+    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
     const bool held[PATHFIND_GRIPPER_COUNT] = {
         wall1.hasAnyStone(), wall2.hasAnyStone(), wall3.hasAnyStone(),
         wall4.hasAnyStone(), gate1.hasAnyStone(), gate2.hasAnyStone(),
