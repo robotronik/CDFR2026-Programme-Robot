@@ -199,7 +199,7 @@ void TakeStoneAction::reset() {
 bool TakeStoneAction::available(float& reward) {
     if (selected_face->hasAnyStone()) return false;
     if (!robot.table.hasAvailableQuarry()) return false;
-    if (robot.table.countMissingTowers() && robot.table.countMissingWalls() == 0) return false; // TODO: take towers into account
+    if (!robot.table.countMissingWalls()) return false; // TODO: take towers into account
     float dist = bestTake(robot.drive.getPosition());
     if (dist != -1) {
         reward = value / dist;

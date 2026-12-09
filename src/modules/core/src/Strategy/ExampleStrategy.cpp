@@ -80,8 +80,8 @@ void ExampleStrategy::buildPossibleActions() {
     addAction(0.5f, std::make_unique<NavHomeAction>(robot));
     addAction(1.0f, std::make_unique<TakeStoneAction>(robot));
     addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Wall, &robot.gate1));
-    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Tower, &robot.gate1));
-    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Gate, &robot.gate1));
+    //addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Tower, &robot.gate1)); TODO implement towers
+    //addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Gate, &robot.gate1));
 }
 
 VirtualAction* ExampleStrategy::tempAction() {
