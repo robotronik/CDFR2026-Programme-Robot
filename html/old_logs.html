@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Old Logs</title>
+    <link href="css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+    <div id="navbar-placeholder"></div>
+
+    <div class="container text-white mt-4">
+        <h1 class="display-6">Old Logs</h1>
+        <ul class="list-group mt-3" id="log-list"></ul>
+    </div>
+
+    <script src="js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        async function loadLogs() {
+            try {
+                let response = await fetch('/get_old_logs');
+                if (!response.ok) {
+                    throw new Error('Network response was not ok ' + response.statusText);
+                }
+                let data = await response.json();
+
+                const logList = document.getElementById("log-list");
+                if (data["logs"].length === 0) {
+                    logList.innerHTML = '<li class="list-group-item">No logs available</li>';
+                    return;
+                }
+                logList.innerHTML = data["logs"].map(id =>
+                    `<a class="list-group-item list-group-item-action" href="/logs/${id}">mainLog_${id}</a>`
+                ).join('');
+            } catch (error) {
+                console.error('Failed to fetch data:', error);
+            }
+        }
+
+        loadLogs();
+
+        fetch('navbar.html')
+            .then(response => response.text())
+            .then(data => {
+                document.getElementById('navbar-placeholder').innerHTML = data;
+            });
+    </script>
+</body>
+</html>
