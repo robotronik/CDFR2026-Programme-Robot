@@ -307,7 +307,10 @@ bool Robot::step() {
             LOG_GREEN_INFO("MANUAL");
             arduino.RGB_Blinking(255, 0, 255); // Purple blinking
         }
-        navigation.go();
+        // A manual action may drive directly (e.g. the camera calibration):
+        // pause navigation so it does not fight the action's target.
+        if (manual_currentFunc == nullptr)
+            navigation.go();
 
         // Execute the function as long as it returns false
         manual_loop();
