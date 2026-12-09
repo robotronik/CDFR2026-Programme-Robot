@@ -421,6 +421,23 @@ void RestAPI::start() {
         return jsonMessage("Successful");
     });
 
+    // Define a route for a POST request that toggles the OTOS calibration moves.
+    // skip = true (default) reuses the saved scalars, false runs the calibration.
+    CROW_ROUTE(app, "/set_otos_calibration").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
+        json req_data;
+        if (!parseBody(req, req_data))
+            return jsonError(400, "Invalid JSON");
+
+        if (!req_data.contains("skip") || !req_data["skip"].is_boolean())
+            return jsonError(400, "Invalid OTOS calibration request");
+        if (robot.state() == RobotState::Run)
+            return jsonError(400, "Cannot change the calibration in the current state");
+
+        robot.requestOtosCalibration(req_data["skip"].get<bool>());
+
+        return jsonMessage("Successful");
+    });
+
     // Define a route for a POST request that sets the manual control mode
     CROW_ROUTE(app, "/set_manual_control_mode").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
         json req_data;

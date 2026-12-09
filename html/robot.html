@@ -104,6 +104,14 @@
         #strat-container .empty-slot { border: 2px dashed #495057; border-radius: 10px; }
         #strat-container .tbtn.selected { background: var(--fg); color: #1a1a1a; border-color: var(--fg); }
 
+        /* OTOS calibration toggle: selected = run the calibration moves */
+        #otos-cal-btn {
+            font-size: 3.2vh;
+            line-height: 1.1;
+            text-align: center;
+        }
+        #otos-cal-btn.selected { background: #2b8a3e; border-color: #2b8a3e; color: #fff; }
+
         #stop-run-btn {
             border: none;
             background: var(--red);
@@ -166,6 +174,11 @@
                 <button class="tbtn nav-btn" aria-label="Checklist">
                     <img src="assets/card-checklist.svg" alt="">
                 </button>
+                <button id="otos-cal-btn" class="tbtn"
+                        aria-label="OTOS calibration"
+                        title="OTOS calibration (on: run the calibration, off: reuse saved values)">
+                    OTOS<br>CAL
+                </button>
             </div>
 
             <div class="brand">
@@ -201,7 +214,11 @@
             yellow: document.getElementById("yellow-btn"),
             strats: document.getElementById("strat-container"),
             stop:   document.getElementById("stop-run-btn"),
+            otosCal: document.getElementById("otos-cal-btn"),
         };
+
+        // Mirrors Robot::skipOtosCalibration (true: reuse saved values).
+        let otosSkip = true;
 
         // Only touch the DOM when a value actually changes (polled every 100 ms)
         function setText(node, text) {
@@ -250,6 +267,7 @@
 
                 toggleColor(data["robot"]["colorTeam"]);
                 toggleStrat(data["strategy"]);
+                setOtosCalibration(data["robot"]["skipOtosCalibration"]);
             } catch (error) {
                 setText(el.status, "No connection");
                 setState("offline");
@@ -347,6 +365,19 @@
                 btn.classList.toggle("selected", btn.dataset.strat === strat);
             }
         }
+
+        // Selected = calibration runs (skip = false).
+        function setOtosCalibration(skip) {
+            otosSkip = skip;
+            el.otosCal.classList.toggle("selected", !skip);
+        }
+
+        el.otosCal.addEventListener("click", () => {
+            const skip = !otosSkip;
+            postJSON('/set_otos_calibration', { skip: skip })
+                .then(() => setOtosCalibration(skip))
+                .catch(error => console.error('Error:', error));
+        });
     </script>
 </body>
 </html>

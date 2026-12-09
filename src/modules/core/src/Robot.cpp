@@ -126,6 +126,12 @@ void Robot::requestStop() {
     hasStopRequest = true;
 }
 
+void Robot::requestOtosCalibration(bool skip) {
+    std::lock_guard<std::mutex> lock(requestMutex);
+    requestedOtosCalibrationSkip = skip;
+    hasOtosCalibrationRequest = true;
+}
+
 void Robot::updateTeamStrat() {
     TeamColor color = TeamColor::None;
     bool hasColor = false;
@@ -211,6 +217,15 @@ void Robot::update() {
 bool Robot::step() {
     update();
 
+    // Apply a pending OTOS calibration toggle before the state machine runs.
+    {
+        std::lock_guard<std::mutex> lock(requestMutex);
+        if (hasOtosCalibrationRequest) {
+            skipOtosCalibration = requestedOtosCalibrationSkip;
+            hasOtosCalibrationRequest = false;
+        }
+    }
+
     bool shouldExit = false;
 
     switch (currentState) {
@@ -258,7 +273,7 @@ bool Robot::step() {
             navigation.go();
         } else if (!has_calib) {
             // Move to the calibration poses, then back to the strategy starting position
-            if (calibrateOtos(*this, actions.currentStrategy()->startingPosition())) {
+            if (calibrateOtos(*this, actions.currentStrategy()->startingPosition(), skipOtosCalibration)) {
                 LOG_GREEN_INFO("Calibration successful");
                 has_calib = true;
             }
@@ -401,5 +416,6 @@ void to_json(json& j, const Robot& robot) {
         {"state", static_cast<int>(robot.state())},
         {"colorTeam", static_cast<int>(robot.colorTeam)},
         {"mastStatus", robot.mastStatus},
-        {"calibrationAge", robot.calibrationAge}};
+        {"calibrationAge", robot.calibrationAge},
+        {"skipOtosCalibration", robot.skipOtosCalibration}};
 }
