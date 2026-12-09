@@ -389,10 +389,20 @@
         function drawPathfinding(pathfinding) {
             const obstacles = pathfinding["obstacles"] || [];
 
-            // Outline only, so the path on top stays readable.
-            ctx.strokeStyle = 'red';
+            // Outline only, so the path on top stays readable. Built walls,
+            // gates and towers get their own colour; stones and the opponent
+            // stay red and the protected corners are drawn dim.
+            const kindColors = {
+                stone: 'red',
+                opponent: 'red',
+                corner: 'rgba(140, 140, 140, 0.7)',
+                wall: 'rgba(210, 150, 40, 0.95)',
+                gate: 'rgba(30, 180, 200, 0.95)',
+                tower: 'rgba(170, 100, 210, 0.95)',
+            };
             ctx.lineWidth = 6;
             obstacles.forEach(ob => {
+                ctx.strokeStyle = kindColors[ob["kind"]] || 'red';
                 ctx.beginPath();
                 ob["corners"].forEach((c, i) => {
                     const px = c["y"] + centerX;

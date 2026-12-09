@@ -18,10 +18,12 @@ using planner::PlanOutput;
 using planner::Polygon;
 using planner::Vec;
 
-// What an obstacle slot represents, so the JSON export can hide the ones the
-// operator does not need to see (the table frame and the wall elements).
+// What an obstacle slot represents, so the JSON export can name it for the
+// display. The construction kinds mirror the wall zones the obstacles come from.
 enum class ObstacleType { Stone,
                           Wall,
+                          Gate,
+                          Tower,
                           Corner,
                           Opponent };
 
@@ -664,7 +666,16 @@ void rebuildObstacles() {
     for (int i = 0; i < state.wallZoneCount; ++i) {
         const wallZone_t& zone = state.wallZone[i];
         if (zone.stone_count <= 0) continue;
-        addObstacle(zone.pos, BLOCK_WIDTH, BLOCK_LENGTH, zone.pos.a, ObstacleType::Wall);
+        // A zone holding stones is a built construction; remember which one so
+        // the display can draw walls, gates and towers with their own kind.
+        ObstacleType type = ObstacleType::Stone;
+        switch (zone.bestConstruction) {
+            case ConstructionType::Wall: type = ObstacleType::Wall; break;
+            case ConstructionType::Gate: type = ObstacleType::Gate; break;
+            case ConstructionType::Tower: type = ObstacleType::Tower; break;
+            default: break;
+        }
+        addObstacle(zone.pos, BLOCK_WIDTH, BLOCK_LENGTH, zone.pos.a, type);
     }
 
     addCornerZones();
@@ -1420,13 +1431,16 @@ void pathfindToJson(json& out) {
 
     json obstacles = json::array();
     for (int i = 0; i < state.input.obstacle_count; i++) {
-        // Wall elements are exported as part of the table construction, not as
-        // obstacles; the protected corner zones stay visible as colliders.
-        if (state.obstacleType[i] == ObstacleType::Wall) continue;
         const ObstacleInput& ob = state.input.obstacles[i];
-        const char* kind = state.obstacleType[i] == ObstacleType::Opponent ? "opponent"
-                           : state.obstacleType[i] == ObstacleType::Corner ? "corner"
-                                                                          : "stone";
+        const char* kind = "stone";
+        switch (state.obstacleType[i]) {
+            case ObstacleType::Opponent: kind = "opponent"; break;
+            case ObstacleType::Wall: kind = "wall"; break;
+            case ObstacleType::Gate: kind = "gate"; break;
+            case ObstacleType::Tower: kind = "tower"; break;
+            case ObstacleType::Corner: kind = "corner"; break;
+            default: break;
+        }
         obstacles.push_back({{"kind", kind}, {"corners", polygonToJson(ob.poly)}});
     }
     out["obstacles"] = obstacles;
