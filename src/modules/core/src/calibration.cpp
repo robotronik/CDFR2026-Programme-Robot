@@ -261,8 +261,8 @@ const cv::Matx33d kTagToTable(
      1.0,  0.0, 0.0,
      0.0,  0.0, 1.0);
 
-// Number of headings swept between the two colour-side tags.
-constexpr int kSweepSamples = 6;
+// One calibration pose per colour-side tag: the robot turns to face each tag.
+constexpr int kCalibrationPoses = 2;
 
 cv::Matx33d rotationZ(double angleDeg) {
     const double a = angleDeg * DEG_TO_RAD;
@@ -389,15 +389,17 @@ bool calibrateCamera(Robot& robot) {
     Cam& cam = robot.sensor.cam;
 
     // Manual camera-mount calibration, to run only after the camera is moved.
-    // The robot does not translate: it rotates in place so the camera looks at
-    // the two landmark tags on its colour side. Comparing the camera pose (from
-    // the tags) with the raw OTOS pose over the sweep recovers the camera offset
-    // in the robot frame, and the tag poses give the mount's Euler rotation.
-    // Stepped by the main FSM: returns true once the sweep is done and logged.
+    // The robot does not translate: it turns in place to face, in turn, the two
+    // landmark tags on its colour side, and only those tags are read. Comparing
+    // the camera pose (from the tags) with the raw OTOS pose at both headings
+    // recovers the camera offset in the robot frame, and the tag poses give the
+    // mount's Euler rotation.
+    // Stepped by the main FSM: returns true once both poses are done and logged.
 
     static int step = 0;
     static position_t start = {0.0, 0.0, 0.0};
-    static position_t targets[kSweepSamples];
+    static position_t targets[kCalibrationPoses];
+    static std::vector<int> sideTagIds;
     static int targetIndex = 0;
     static std::vector<CameraSample> samples;
     static std::vector<cv::Matx33d> mountRotations;
@@ -412,32 +414,27 @@ bool calibrateCamera(Robot& robot) {
         // The two landmark tags on the team's colour side share the y sign of
         // the team's starting position.
         const double sideSign = (robot.colorTeam == TeamColor::Yellow) ? -1.0 : 1.0;
+        sideTagIds.clear();
         std::vector<cv::Point2d> sideTags;
         for (const auto& entry : vision::ArucoLocalizer::landmarkTags()) {
             if ((entry.second.y > 0.0) == (sideSign > 0.0)) {
+                sideTagIds.push_back(entry.first);
                 sideTags.push_back(entry.second);
             }
         }
-        if (sideTags.size() != 2) {
+        if (sideTags.size() != kCalibrationPoses) {
             LOG_ERROR("Camera calibration found ", sideTags.size(),
-                      " colour-side tags, expected 2");
+                      " colour-side tags, expected ", kCalibrationPoses);
             return true;
         }
 
         start = robot.drive.position;
 
-        // Robot headings that point the camera at each of the two tags.
-        const double headingA = normalize_angle(
-            position_angle(start, {sideTags[0].x, sideTags[0].y, 0.0}) * RAD_TO_DEG);
-        const double headingB = normalize_angle(
-            position_angle(start, {sideTags[1].x, sideTags[1].y, 0.0}) * RAD_TO_DEG);
-        const double sweepSpan = normalize_angle(headingB - headingA);
-
-        for (int i = 0; i < kSweepSamples; ++i) {
-            const double t = (kSweepSamples == 1)
-                                 ? 0.0
-                                 : static_cast<double>(i) / static_cast<double>(kSweepSamples - 1);
-            targets[i] = {start.x, start.y, normalize_angle(headingA + sweepSpan * t)};
+        // Turn in place to face each colour-side tag: only those tags are read.
+        for (int i = 0; i < kCalibrationPoses; ++i) {
+            const double heading = normalize_angle(
+                position_angle(start, {sideTags[i].x, sideTags[i].y, 0.0}) * RAD_TO_DEG);
+            targets[i] = {start.x, start.y, heading};
         }
 
         samples.clear();
@@ -445,8 +442,9 @@ bool calibrateCamera(Robot& robot) {
         targetIndex = 0;
         step = 1;
 
-        LOG_GREEN_INFO("Camera calibration: sweeping ", kSweepSamples, " headings from ", headingA,
-                       " to ", headingB, " deg, robot at (", start.x, ", ", start.y, ")");
+        LOG_GREEN_INFO("Camera calibration: facing the ", kCalibrationPoses,
+                       " colour-side tags, headings ", targets[0].a, " and ", targets[1].a,
+                       " deg, robot at (", start.x, ", ", start.y, ")");
     } break;
     case 1: {
         // Rotate in place through the drive board directly: navigation would
@@ -463,11 +461,12 @@ bool calibrateCamera(Robot& robot) {
                 sample.robot = robotPos;
                 sample.camera = cameraPos;
 
-                // Camera orientation and height in the robot frame, from each
-                // visible tag.
+                // Camera orientation and height in the robot frame, from the
+                // colour-side tags only: those are the tags the robot faces.
                 for (const vision::DetectionResult& detection : cam.getDetections()) {
                     if (!detection.hasPose ||
-                        vision::ArucoLocalizer::fieldPosition(detection.id) == nullptr) {
+                        std::find(sideTagIds.begin(), sideTagIds.end(), detection.id) ==
+                            sideTagIds.end()) {
                         continue;
                     }
                     cv::Matx33d tagToCamera;
@@ -493,7 +492,7 @@ bool calibrateCamera(Robot& robot) {
             }
 
             ++targetIndex;
-            if (targetIndex >= kSweepSamples) {
+            if (targetIndex >= kCalibrationPoses) {
                 step = 2;
             }
         }
