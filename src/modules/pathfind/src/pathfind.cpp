@@ -79,12 +79,12 @@ struct GripperPose {
         double a;
 };
 constexpr GripperPose kGrippers[PATHFIND_GRIPPER_COUNT] = {
-    {118.35680518387329, -165.0, 0.0},      // wall1
-    {118.35680518387329, 165.0, 0.0},       // wall2
-    {-236.71361036774658, -165.0, 180.0},   // wall3
-    {-236.71361036774658, 165.0, 180.0},    // wall4
-    {-20.207259421636934, 125.0, 120.0},    // gate1
-    {-20.207259421636934, -125.0, -120.0},  // gate2
+    {118,  -165.0, 0.0},      // wall1
+    {118,  165.0,  0.0},       // wall2
+    {-237, -165.0, 180.0},   // wall3
+    {-237, 165.0,  180.0},    // wall4
+    {-70,  120.0,  120.0},    // gate1
+    {-70,  -120.0, -120.0},  // gate2
 };
 
 // Which grippers currently hold a stone (set by pathfindSetGrippers).
