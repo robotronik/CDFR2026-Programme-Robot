@@ -16,7 +16,7 @@ class TakeStoneAction : public VirtualAction {
             BACKOFF,
         };
 
-        const position_t OFFSET_TARGET = {250, 250, 0};
+        const double OFFSET_TARGET = 70.0;
         int value = 23; // TODO change to be max value of points the opponent can make with 3 stones
         TakeStoneState state;
         unsigned long approachStartTime = 0;
