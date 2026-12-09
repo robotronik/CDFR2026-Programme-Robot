@@ -30,8 +30,11 @@
                     logList.innerHTML = '<li class="list-group-item">No logs available</li>';
                     return;
                 }
-                logList.innerHTML = data["logs"].map(id =>
-                    `<a class="list-group-item list-group-item-action" href="/logs/${id}">mainLog_${id}</a>`
+                logList.innerHTML = data["logs"].map(log =>
+                    `<a class="list-group-item list-group-item-action d-flex justify-content-between" href="/logs/${log.id}">
+                        <span>mainLog_${log.id}</span>
+                        <span class="text-secondary">${log.last_write}</span>
+                    </a>`
                 ).join('');
             } catch (error) {
                 console.error('Failed to fetch data:', error);

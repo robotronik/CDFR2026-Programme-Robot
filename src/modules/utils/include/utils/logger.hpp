@@ -40,12 +40,18 @@ constexpr LogLevel CURRENT_LOG_LEVEL = LogLevel::DEBUG;
 // Base logger write function (already formatted message).
 void log_main(std::optional<Color> color, const std::string& message);
 
+// A log file present on disk and when it was last written.
+struct LogFileInfo {
+    int id;
+    std::string lastWrite;
+};
+
 // Logger state helpers for API/UI usage.
 int log_main_get_id();
 std::string log_main_get_screen();
 
-// All log file numbers present on disk, sorted ascending.
-std::vector<int> log_main_list_ids();
+// All log files present on disk, sorted by last write time (newest first).
+std::vector<LogFileInfo> log_main_list_files();
 // Contents of the log file for the given number, empty optional if it does not exist.
 std::optional<std::string> log_main_read(int id);
 
