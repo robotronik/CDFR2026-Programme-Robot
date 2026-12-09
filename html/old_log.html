@@ -26,44 +26,10 @@
                     throw new Error('Network response was not ok ' + response.statusText);
                 }
                 let data = await response.json();
-                document.getElementById("log-id").innerHTML = parseANSI(data["log"]);
+                document.getElementById("log-id").textContent = data["log"];
             } catch (error) {
                 console.error('Failed to fetch data:', error);
             }
-        }
-
-        const ANSI_COLORS = {
-            30: 'black',
-            31: 'red',
-            32: 'green',
-            33: 'yellow',
-            34: 'blue',
-            35: 'magenta',
-            36: 'cyan',
-            37: 'white',
-            90: 'gray',
-        };
-
-        function parseANSI(input) {
-            return input.replace(/\x1b\[([0-9;]*)m/g, (_, seq) => {
-                const codes = seq.split(';').map(Number).filter(code => !Number.isNaN(code));
-                if (codes.includes(0) || codes.includes(39)) {
-                    return '</span>';
-                }
-
-                let color = null;
-                codes.forEach(code => {
-                    if (ANSI_COLORS[code]) {
-                        color = ANSI_COLORS[code];
-                    }
-                });
-
-                if (!color) {
-                    return '';
-                }
-
-                return `<span style="color: ${color}">`;
-            });
         }
 
         getLog();
