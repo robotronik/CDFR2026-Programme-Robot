@@ -7,7 +7,7 @@
 
 bool Arduino::init() {
     // Check if the device has the same protocol version
-#ifndef __CROSS_COMPILE_ARM__
+#if !defined(__CROSS_COMPILE_ARM__) || defined(CDFR_EMULATE_HARDWARE)
     i2cFile = -1;
     return true; // Emulated Arduino
 #else
