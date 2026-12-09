@@ -27,7 +27,8 @@ class BuildAction : public VirtualAction {
     private:
         bool constructionNeeded();
         bool findBestConstructionZone();
-        bool moveTargetToConstructionPosition();
+        // Robot pose that seats the carried construction on the given zone.
+        position_t constructionTarget(const position_t& zone) const;
         void completeZone();
 
         // Per-construction FSMs, run once the robot has reached the zone.

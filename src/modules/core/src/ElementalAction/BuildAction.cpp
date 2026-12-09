@@ -84,7 +84,8 @@ bool BuildAction::available(float& reward) {
         reward = 0.0f;
         return false;
     }
-    moveTargetToConstructionPosition();
+    // findBestConstructionZone() already set `target` to the offset pose it
+    // planned to, so the path, reward and drive target all agree.
     reward = static_cast<float>(static_cast<int>(type)) / static_cast<float>(bestPathLength);
     return true;
 }
@@ -116,40 +117,47 @@ bool BuildAction::findBestConstructionZone() {
     position_t path[1024];
     selectedZone = -1;
     bestPathLength = INFINITY;
+    // Plan to the pose the robot will actually drive to (the construction
+    // seated on the zone), not the raw zone centre, so the chosen length, the
+    // displayed path and the drive target are all the same pose.
+    position_t bestTarget{0, 0, 0};
 
     if (type == ConstructionType::Tower) {
         for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
             towerZone_t* zone = &robot.table.towerZone[i];
             if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
+            const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, zone->pos, path, zonePathLength)) continue;
+            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
 
             const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
                 (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
                 selectedZone = i;
                 bestPathLength = zonePathLength;
+                bestTarget = candidate;
             }
         }
-        if (selectedZone >= 0) target = robot.table.towerZone[selectedZone].pos;
     } else {
         for (int i = 0; i < WALL_ZONE_COUNT; i++) {
             wallZone_t* zone = &robot.table.wallZone[i];
             if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
 
+            const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, zone->pos, path, zonePathLength)) continue;
+            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
 
             const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
                 (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
                 selectedZone = i;
                 bestPathLength = zonePathLength;
+                bestTarget = candidate;
             }
         }
-        if (selectedZone >= 0) target = robot.table.wallZone[selectedZone].pos;
     }
+    if (selectedZone >= 0) target = bestTarget;
     return selectedZone >= 0;
 }
 
@@ -165,8 +173,8 @@ void BuildAction::completeZone() {
     }
 }
 
-bool BuildAction::moveTargetToConstructionPosition() {
-    // `target` is the zone pose: (x, y) is the centre of the construction and
+position_t BuildAction::constructionTarget(const position_t& zone) const {
+    // `zone` is the zone pose: (x, y) is the centre of the construction and
     // `a` its outward normal. Put the robot so the gripper face points along
     // that normal (robot heading = zone normal - face heading), then subtract
     // the face offset expressed in the robot frame to place the face itself.
@@ -174,9 +182,9 @@ bool BuildAction::moveTargetToConstructionPosition() {
     // so the stone block (which sticks out beyond the face) is centred on the
     // zone instead of overshooting it.
     // TODO placement in the area should depend on the strategy, not be fixed here.
-    if (face == nullptr) return false;
+    if (face == nullptr) return zone;
 
-    const double zoneA = target.a;
+    const double zoneA = zone.a;
     const double robotA = zoneA - face->offset.a;
     const double rad = robotA * DEG_TO_RAD;
     const double c = cos(rad);
@@ -184,10 +192,11 @@ bool BuildAction::moveTargetToConstructionPosition() {
     const double normalRad = zoneA * DEG_TO_RAD;
     const double reach = pathfindStoneCenterOffset();
 
-    target.a = robotA;
-    target.x = target.x - (face->offset.x * c - face->offset.y * s) - reach * cos(normalRad);
-    target.y = target.y - (face->offset.x * s + face->offset.y * c) - reach * sin(normalRad);
-    return true;
+    position_t out;
+    out.a = robotA;
+    out.x = zone.x - (face->offset.x * c - face->offset.y * s) - reach * cos(normalRad);
+    out.y = zone.y - (face->offset.x * s + face->offset.y * c) - reach * sin(normalRad);
+    return out;
 }
 
 // Wall FSM: release the carried stones, let the air circuit settle, done.
