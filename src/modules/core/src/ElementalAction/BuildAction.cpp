@@ -166,11 +166,27 @@ void BuildAction::completeZone() {
 }
 
 bool BuildAction::moveTargetToConstructionPosition() {
-    // TODO change for proper offset depending on actuator
-    // TODO 2 placement in area should be more dependent on strategy and not fix
-    target.a = target.a - face->offset.a;
-    target.x = target.x - face->offset.x * cos(target.a * DEG_TO_RAD) + face->offset.y * sin(target.a * DEG_TO_RAD);
-    target.y = target.y - face->offset.x * sin(target.a * DEG_TO_RAD) - face->offset.y * cos(target.a * DEG_TO_RAD);
+    // `target` is the zone pose: (x, y) is the centre of the construction and
+    // `a` its outward normal. Put the robot so the gripper face points along
+    // that normal (robot heading = zone normal - face heading), then subtract
+    // the face offset expressed in the robot frame to place the face itself.
+    // Finally pull back along the outward normal by the carried stone's reach,
+    // so the stone block (which sticks out beyond the face) is centred on the
+    // zone instead of overshooting it.
+    // TODO placement in the area should depend on the strategy, not be fixed here.
+    if (face == nullptr) return false;
+
+    const double zoneA = target.a;
+    const double robotA = zoneA - face->offset.a;
+    const double rad = robotA * DEG_TO_RAD;
+    const double c = cos(rad);
+    const double s = sin(rad);
+    const double normalRad = zoneA * DEG_TO_RAD;
+    const double reach = pathfindStoneCenterOffset();
+
+    target.a = robotA;
+    target.x = target.x - (face->offset.x * c - face->offset.y * s) - reach * cos(normalRad);
+    target.y = target.y - (face->offset.x * s + face->offset.y * c) - reach * sin(normalRad);
     return true;
 }
 
