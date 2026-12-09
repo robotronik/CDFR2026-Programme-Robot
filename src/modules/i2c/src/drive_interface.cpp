@@ -14,7 +14,7 @@ drive_interface::~drive_interface(){
 }
 
 bool drive_interface_init() {
-#ifndef __CROSS_COMPILE_ARM__
+#if !defined(__CROSS_COMPILE_ARM__) || defined(CDFR_EMULATE_HARDWARE)
     return true; // Emulated drive
 #else
     if (i2cFile != -1)

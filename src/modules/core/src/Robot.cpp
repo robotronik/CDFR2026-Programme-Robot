@@ -111,14 +111,16 @@ void Robot::startMatchHardware(position_t startPos) {
     navigation.goTo(startPos);
     homeActuators();
     sensor.lidar.startSpin();
-    sensor.cam.start();
+    if (isCameraEnabled)
+        sensor.cam.start();
 }
 
 void Robot::stopMatchHardware() {
     drive.disable();
     actuators.disableActuators();
     sensor.lidar.stopSpin();
-    sensor.cam.stop();
+    if (isCameraEnabled)
+        sensor.cam.stop();
 }
 
 void Robot::switchTeamSide(TeamColor color) {
@@ -189,7 +191,7 @@ bool Robot::startup() {
 
     // The mat thread retries in the background until the mat is reachable and is
     // only stopped at exit.
-    if (!sensor.mat.start())
+    if (isMatEnabled && !sensor.mat.start())
         LOG_ERROR("MAT not connected at init, retrying in the background");
 
     drive.reset();
@@ -202,9 +204,11 @@ bool Robot::startup() {
 }
 
 void Robot::shutdown() {
-    sensor.mat.stop();
+    if (isMatEnabled)
+        sensor.mat.stop();
     sensor.lidar.Stop();
-    sensor.cam.stop();
+    if (isCameraEnabled)
+        sensor.cam.stop();
 
     if (!isEmulatingI2C) {
         drive.disable();
@@ -225,14 +229,16 @@ void Robot::shutdown() {
 void Robot::update() {
     drive.update();
     // Feature localiser prior position
-    sensor.cam.setPrior(drive.position);
+    if (isCameraEnabled)
+        sensor.cam.setPrior(drive.position);
 
     if (currentState == RobotState::Init || currentState == RobotState::Fin)
         return;
 
     if (isLidarEnabled)
         sensor.lidar.poll();
-    pollMat();
+    if (isMatEnabled)
+        pollMat();
 
     // Refresh the planner's world from the sensors every tick.
     pathfind.updateWorld();
