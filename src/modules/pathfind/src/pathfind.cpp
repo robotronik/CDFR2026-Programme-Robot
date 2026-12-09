@@ -1270,6 +1270,10 @@ void pathfindSetGrippers(const bool active[PATHFIND_GRIPPER_COUNT]) {
     if (gGripperActive[3] && !gGripperActive[4]) gGripperActive[3] = false;
 }
 
+double pathfindStoneCenterOffset() {
+    return FACE_CLEARANCE_MM;
+}
+
 bool pathfindGripperAvailable(int face) {
     if (face < 0 || face >= PATHFIND_GRIPPER_COUNT) return false;
     if (gGripperActive[face]) return false;
