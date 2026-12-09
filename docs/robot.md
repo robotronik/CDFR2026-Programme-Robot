@@ -37,6 +37,13 @@ robot (the Pi 5 has no audio jack) and on a laptop running the Docker image:
 `./build.sh run` plays the startup sound on launch. See
 [AUDIO.md](../AUDIO.md).
 
+## OTOS calibration
+
+The drive scalars measured during OTOS calibration are saved to
+`data/otos_calibration.txt` once the calibration completes. When the calibration
+moves are skipped, the values are read back from that file and applied to the
+drive before moving. If the file does not exist, nothing is loaded.
+
 ## Match checklist
 
 - Position the robot.
