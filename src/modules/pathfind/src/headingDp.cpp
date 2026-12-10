@@ -11,12 +11,6 @@
 namespace pf {
 namespace {
 
-double requiredNear(double d) {
-    if (d >= APPROACH_RELAX_MM) return REQUIRED_CLEARANCE;
-    const double t = std::max(0.0, d) / APPROACH_RELAX_MM;
-    return CONTACT_CLEARANCE + (REQUIRED_CLEARANCE - CONTACT_CLEARANCE) * t;
-}
-
 // Squared gap between a point and a polygon's bounding box; 0 when inside. Used
 // as a cheap, conservative lower bound for the real distance.
 double aabb_gap_sq(const Polygon& poly, const Vec& p) {
@@ -88,7 +82,7 @@ bool poseFits(double hullGap, const std::vector<Polygon>& placedParts, const Pol
     if (placedParts.empty()) return hullGap >= chassisRequired;
     if (planner::sat_gap(placedParts.front(), obstacle) < chassisRequired) return false;
     for (size_t i = 1; i < placedParts.size(); ++i)
-        if (planner::sat_gap(placedParts[i], obstacle) < CONTACT_CLEARANCE) return false;
+        if (planner::sat_gap(placedParts[i], obstacle) < 0.0) return false;
     return true;
 }
 
@@ -167,7 +161,7 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
             const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
             const double h = lerp_angle(headings[i - 1], headings[i], t);
             PlacedFootprint pose(fp, h, p);
-            const double required = requiredNear(dist(p, pts[count - 1]));
+            const double required = REQUIRED_CLEARANCE;
             double sample = planner::kInf;
             bool overlaps = false;
             for (const Polygon& ob : raw) {
@@ -182,7 +176,7 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
                 if (hasTargetStone && sameShape(ob, targetStone)) {
                     // Taken stone: no driving clearance, but no overlap either - for
                     // the chassis or for anything it carries.
-                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE)) {
+                    if (!poseFits(fast, parts, ob, 0.0)) {
                         sample = std::min(sample, -1.0);
                         overlaps = true;
                     }
@@ -223,11 +217,6 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     constexpr double kSpinW = 1.0;      // cost per degree of rotation
     constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
     constexpr double kTrackW = 0.8;     // pull toward the early-turn reference heading
-    constexpr double kClearW = 1.0;     // cost per mm under the comfortable clearance
-    // Hard floor the footprint must keep from any collider at every sample, so
-    // a heading choice can never make the body hug a stone. Soft target above
-    // it (kSafeClearance) still pulls toward more room.
-    constexpr double kSafeClearance = REQUIRED_CLEARANCE + 15.0;
     const double rate = carrying ? 0.3 : 0.5; // deg per mm
 
     double total = 0.0;
@@ -261,7 +250,6 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     }
 
     // Feasibility and clearance per (sample, heading). Sample 0 is pinned.
-    std::vector<std::vector<double>> clr(N, std::vector<double>(K, 0.0));
     std::vector<std::vector<char>> feas(N, std::vector<char>(K, 0));
     std::vector<double> tight(N, 0.0);
     // Obstacles no heading can reach are skipped: every part stays within
@@ -275,11 +263,10 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
         near.clear();
         for (const Polygon& ob : raw)
             if (aabb_gap_sq(ob, out_pts[i]) < reach2) near.push_back(&ob);
-        const double required = requiredNear(dist(out_pts[i], out_pts.back()));
+        const double required = REQUIRED_CLEARANCE;
         int good = 0;
         for (int k = 0; k < K; ++k) {
             PlacedFootprint pose(footprint, hdg[k], out_pts[i]);
-            double mn = planner::kInf;
             bool fits = true;
             for (const Polygon* obp : near) {
                 const Polygon& ob = *obp;
@@ -287,7 +274,6 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
                 // The hull outgrows every part, so clearing by the requirement
                 // settles the whole pose without placing the carried stones.
                 if (fast >= REQUIRED_CLEARANCE) {
-                    mn = std::min(mn, fast);
                     continue;
                 }
                 const std::vector<Polygon>& parts = pose.parts();
@@ -295,19 +281,15 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
                 // may pass through it: chassis *and* carried stones stay
                 // contact-free of it.
                 if (hasTargetStone && sameShape(ob, targetStone)) {
-                    if (!poseFits(fast, parts, ob, CONTACT_CLEARANCE))
-                        mn = std::min(mn, -1.0);
                     continue;
                 }
-                mn = std::min(mn, chassisClearance(fast, parts, ob));
-                // The chassis keeps the driving clearance, tapering to contact as
+                // The chassis keeps the driving clearance
                 // it enters the quarry cluster to reach the stone.
                 if (!poseFits(fast, parts, ob, required)) {
                     fits = false;
                     break;
                 }
             }
-            clr[i][k] = mn;
             feas[i][k] = fits;
             if (feas[i][k]) ++good;
         }
@@ -337,14 +319,13 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
         const double ref = start_heading + std::max(-limit, std::min(limit, delta));
         for (int k = 0; k < K; ++k) {
             if (!feas[i][k]) continue;
-            const double clrPen = kClearW * std::max(0.0, kSafeClearance - clr[i][k]);
             const double trackPen = kTrackW * std::fabs(wrap180(hdg[k] - ref));
             for (int j = 0; j < K; ++j) {
                 if (dp[i - 1][j] == planner::kInf) continue;
                 const double turn = std::fabs(wrap180(hdg[k] - hdg[j]));
                 if (turn > maxTurn + 1e-6) continue;
                 const double c = dp[i - 1][j] +
-                                 kSpinW * turn * (1.0 + kTightW * segTight) + clrPen + trackPen;
+                                 kSpinW * turn * (1.0 + kTightW * segTight) + trackPen;
                 if (c < dp[i][k]) {
                     dp[i][k] = c;
                     prev[i][k] = j;
