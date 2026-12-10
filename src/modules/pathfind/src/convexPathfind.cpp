@@ -160,6 +160,60 @@ void simplify(NodeBuffer& path, const std::array<Polygon, kMaxShapes>& shapes, i
     }
 }
 
+// Min-heap entry shared by both searches. Ties break on node index so the
+// expansion order is deterministic.
+struct HeapItem {
+        double f;
+        int node;
+};
+struct HeapCompare {
+        bool operator()(const HeapItem& a, const HeapItem& b) const {
+            return a.f != b.f ? a.f > b.f : a.node > b.node;
+        }
+};
+using NodeHeap = std::priority_queue<HeapItem, std::vector<HeapItem>, HeapCompare>;
+
+// Routing nodes plus a once-per-pair visibility cache. A pair is tested at most
+// once: an already-seen pair answers false, so the search never re-admits an
+// edge it has already looked at.
+struct NodeGraph {
+        NodeBuffer nodes;
+        const std::array<Polygon, kMaxShapes>* shapes = nullptr;
+        int shape_count = 0;
+        std::vector<uint64_t> tested = std::vector<uint64_t>(
+            (size_t(kMaxNodes) * kMaxNodes + 63) / 64, 0);
+
+        int size() const { return nodes.n; }
+
+        int index_of(Vec p) const {
+            for (int i = 0; i < nodes.n; ++i)
+                if (dist(nodes.pts[i], p) < 1e-6) return i;
+            return -1;
+        }
+
+        bool visible(int a, int b) {
+            if (a > b) std::swap(a, b);
+            const size_t k = size_t(a) * kMaxNodes + b;
+            const uint64_t bit = uint64_t(1) << (k & 63);
+            if ((tested[k >> 6] >> (k & 63)) & 1u) return false;
+            tested[k >> 6] |= bit;
+            return !segment_blocked(nodes.pts[a], nodes.pts[b], *shapes, shape_count);
+        }
+};
+
+// Fills graph.nodes with the endpoints plus every routing vertex of the
+// configuration space that is not buried inside an obstacle. Endpoints are
+// re-added last so they are always present, even when one sits on a boundary.
+void build_nodes(NodeGraph& graph, const Vec* endpoints, int endpoint_count) {
+    NodeBuffer candidates;
+    for (int i = 0; i < endpoint_count; ++i) candidates.add(endpoints[i]);
+    collect_union_nodes(*graph.shapes, graph.shape_count, candidates);
+    for (int i = 0; i < candidates.n; ++i)
+        if (!inside_any_strict(candidates.pts[i], *graph.shapes, graph.shape_count))
+            graph.nodes.add(candidates.pts[i]);
+    for (int i = 0; i < endpoint_count; ++i) graph.nodes.add(endpoints[i]);
+}
+
 } // namespace
 
 int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>& out) {
@@ -259,20 +313,15 @@ PlanOutput plan_path(const PlanInput& input) {
     const Vec goal = input.goal;
     result.goal_blocked = distance_to_set(goal, shapes, shape_count) <= 1e-6;
 
-    NodeBuffer candidates;
-    candidates.add(start);
-    candidates.add(goal);
-    collect_union_nodes(shapes, shape_count, candidates);
+    // Routing nodes: the start, the goal, and the configuration-space vertices.
+    NodeGraph graph;
+    graph.shapes = &shapes;
+    graph.shape_count = shape_count;
+    const Vec endpoints[2] = {start, goal};
+    build_nodes(graph, endpoints, 2);
+    const NodeBuffer& nodes = graph.nodes;
+    const int n = graph.size();
 
-    NodeBuffer nodes;
-    for (int i = 0; i < candidates.n; ++i) {
-        if (!inside_any_strict(candidates.pts[i], shapes, shape_count)) nodes.add(candidates.pts[i]);
-    }
-    nodes.add(start);
-    nodes.add(goal);
-    const int n = nodes.n;
-
-    // Lazy A*: each unordered pair is tested at most once.
     std::array<double, kMaxNodes> g{};
     std::array<int, kMaxNodes> parent{};
     std::array<uint8_t, kMaxNodes> closed{};
@@ -282,54 +331,17 @@ PlanOutput plan_path(const PlanInput& input) {
         closed[i] = 0;
     }
 
-    auto index_of = [&](Vec p) {
-        for (int i = 0; i < n; ++i)
-            if (dist(nodes.pts[i], p) < 1e-6) return i;
-        return -1;
-    };
-    const int si = index_of(start);
-    const int gi = index_of(goal);
+    const int si = graph.index_of(start);
+    const int gi = graph.index_of(goal);
     if (si < 0 || gi < 0) return result;
 
-    // One push per relaxation, so the heap must grow.
-    struct HeapItem {
-            double f;
-            int node;
-    };
-    struct HeapCompare {
-            bool operator()(const HeapItem& a, const HeapItem& b) const {
-                return a.f != b.f ? a.f > b.f : a.node > b.node;
-            }
-    };
-    std::priority_queue<HeapItem, std::vector<HeapItem>, HeapCompare> heap;
-    auto heap_push = [&](double f, int node) { heap.push({f, node}); };
-
-    // Pairs already tested; n <= kMaxNodes keeps this small.
-    static thread_local std::array<uint64_t, (kMaxNodes * kMaxNodes + 63) / 64> tested_bits{};
-    tested_bits.fill(0);
-    auto pair_key = [&](int a, int b) -> size_t {
-        if (a > b) std::swap(a, b);
-        return size_t(a) * kMaxNodes + b;
-    };
-    auto pair_seen = [&](int a, int b) {
-        const size_t k = pair_key(a, b);
-        return (tested_bits[k >> 6] >> (k & 63)) & 1u;
-    };
-    auto pair_mark = [&](int a, int b) {
-        const size_t k = pair_key(a, b);
-        tested_bits[k >> 6] |= (uint64_t(1) << (k & 63));
-    };
-    auto visible = [&](int a, int b) {
-        if (pair_seen(a, b)) return false;
-        pair_mark(a, b);
-        return !segment_blocked(nodes.pts[a], nodes.pts[b], shapes, shape_count);
-    };
-
-    // Each expansion scans the still-open nodes; the prune skips pairs that
-    // cannot beat the incumbent.
+    // Lazy A*: each unordered pair is tested at most once (graph.visible). Each
+    // expansion scans the still-open nodes; the prune skips pairs that cannot
+    // beat the incumbent.
+    NodeHeap heap;
     double best_complete = kInf;
     g[si] = 0.0;
-    heap_push(dist(nodes.pts[si], nodes.pts[gi]), si);
+    heap.push({dist(nodes.pts[si], nodes.pts[gi]), si});
     while (!heap.empty()) {
         const HeapItem top = heap.top();
         heap.pop();
@@ -347,12 +359,12 @@ PlanOutput plan_path(const PlanInput& input) {
             if (g[u] + d_uv + std::abs(dist(nodes.pts[v], nodes.pts[gi]) - h_u) >= best_complete) {
                 continue;
             }
-            if (!visible(u, v)) continue;
+            if (!graph.visible(u, v)) continue;
             const double ng = g[u] + d_uv;
             if (ng < g[v] - 1e-9) {
                 g[v] = ng;
                 parent[v] = u;
-                heap_push(ng + dist(nodes.pts[v], nodes.pts[gi]), v);
+                heap.push({ng + dist(nodes.pts[v], nodes.pts[gi]), v});
             }
         }
     }
@@ -397,18 +409,15 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
 
     // One node set for the whole search: start, every goal, and the routing
     // vertices of the configuration space.
-    NodeBuffer candidates;
-    candidates.add(start);
-    for (int i = 0; i < goal_count; ++i) candidates.add(goals[i]);
-    collect_union_nodes(shapes, shape_count, candidates);
-
-    NodeBuffer nodes;
-    for (int i = 0; i < candidates.n; ++i) {
-        if (!inside_any_strict(candidates.pts[i], shapes, shape_count)) nodes.add(candidates.pts[i]);
-    }
-    nodes.add(start);
-    for (int i = 0; i < goal_count; ++i) nodes.add(goals[i]);
-    const int n = nodes.n;
+    NodeGraph graph;
+    graph.shapes = &shapes;
+    graph.shape_count = shape_count;
+    Vec endpoints[kMaxGoals + 1];
+    endpoints[0] = start;
+    for (int i = 0; i < goal_count; ++i) endpoints[i + 1] = goals[i];
+    build_nodes(graph, endpoints, goal_count + 1);
+    const NodeBuffer& nodes = graph.nodes;
+    const int n = graph.size();
 
     // Dijkstra from the start (no heuristic: one search serves every goal). Each
     // goal node maps back to its user index so we can rank them.
@@ -421,50 +430,21 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
         closed[i] = 0;
     }
 
-    auto index_of = [&](Vec p) {
-        for (int i = 0; i < n; ++i)
-            if (dist(nodes.pts[i], p) < 1e-6) return i;
-        return -1;
-    };
-
     // A goal node's index -> user goal index (or -1 for routing nodes).
     std::array<int, kMaxNodes> goal_of{};
     for (int i = 0; i < n; ++i) goal_of[i] = -1;
-    const int si = index_of(start);
+    const int si = graph.index_of(start);
     if (si < 0) return out;
     for (int i = 0; i < goal_count; ++i) {
-        const int gi = index_of(goals[i]);
+        const int gi = graph.index_of(goals[i]);
         if (gi >= 0 && goal_of[gi] < 0) goal_of[gi] = i;
     }
 
-    static thread_local std::array<uint64_t, (kMaxNodes * kMaxNodes + 63) / 64> tested_bits{};
-    tested_bits.fill(0);
-    auto pair_key = [&](int a, int b) -> size_t {
-        if (a > b) std::swap(a, b);
-        return size_t(a) * kMaxNodes + b;
-    };
-    auto visible = [&](int a, int b) {
-        const size_t k = pair_key(a, b);
-        const uint64_t bit = uint64_t(1) << (k & 63);
-        if ((tested_bits[k >> 6] >> (k & 63)) & 1u) return false;
-        tested_bits[k >> 6] |= bit;
-        return !segment_blocked(nodes.pts[a], nodes.pts[b], shapes, shape_count);
-    };
-
-    struct HeapItem {
-            double f;
-            int node;
-    };
-    struct HeapCompare {
-            bool operator()(const HeapItem& a, const HeapItem& b) const {
-                return a.f != b.f ? a.f > b.f : a.node > b.node;
-            }
-    };
-    std::priority_queue<HeapItem, std::vector<HeapItem>, HeapCompare> heap;
+    NodeHeap heap;
 
     int remaining_goals = 0;
     for (int i = 0; i < goal_count; ++i)
-        if (index_of(goals[i]) >= 0) ++remaining_goals;
+        if (graph.index_of(goals[i]) >= 0) ++remaining_goals;
 
     g[si] = 0.0;
     heap.push({0.0, si});
@@ -486,7 +466,7 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
             if (v == u || closed[v]) continue;
             const double d_uv = dist(nodes.pts[u], nodes.pts[v]);
             if (g[u] + d_uv >= g[v]) continue;
-            if (!visible(u, v)) continue;
+            if (!graph.visible(u, v)) continue;
             g[v] = g[u] + d_uv;
             parent[v] = u;
             heap.push({g[v], v});

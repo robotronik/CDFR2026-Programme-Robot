@@ -62,9 +62,21 @@ Robot::Robot()
       gate2(IDX_GATE2, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
-      actions(*this) {
-    actuatorFaces[0] = &wall2;
-    actuatorFaces[1] = &gate1;
+      actions(*this),
+      pathfind(*this) {
+    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
+    actuatorFaces[0] = &wall1;
+    actuatorFaces[1] = &wall2;
+    actuatorFaces[2] = &wall3;
+    actuatorFaces[3] = &wall4;
+    actuatorFaces[4] = &gate1;
+    actuatorFaces[5] = &gate2;
+    // Only wall1 is used on this robot
+    wall2.disabled = true;
+    wall3.disabled = true;
+    wall4.disabled = true;
+    gate1.disabled = true;
+    gate2.disabled = true;
 }
 
 Robot::~Robot() = default;
@@ -73,6 +85,7 @@ bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
     for (ActuatorFace* face : actuatorFaces) {
+        if (face->disabled) continue;
         if (!face->home()) {
             allHomed = false;
         }
@@ -171,8 +184,6 @@ bool Robot::startup() {
     drive.reset();
 
     manual_init();
-    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
-                  table.wallZone, WALL_ZONE_COUNT);
 
     LOG_GREEN_INFO("Init sequence done");
     debugSound::play("start.wav");
@@ -212,19 +223,9 @@ void Robot::update() {
         pollLidar();
     pollMat();
 
-    // Test mode drives the simulated grippers itself; the real robot mirrors the
-    // stones the actuator faces actually hold so the display shows them.
-    if (!isTestMode)
-        syncPathfindGrippers();
-}
-
-void Robot::syncPathfindGrippers() {
-    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
-    const bool held[PATHFIND_GRIPPER_COUNT] = {
-        wall1.hasAnyStone(), wall2.hasAnyStone(), wall3.hasAnyStone(),
-        wall4.hasAnyStone(), gate1.hasAnyStone(), gate2.hasAnyStone(),
-    };
-    pathfindSetGrippers(held);
+    // Snapshot the world for the planner every tick, whichever sensors ran, so
+    // the planner always plans on the current world.
+    pathfind.updateWorld();
 }
 
 bool Robot::step() {
@@ -402,10 +403,6 @@ void Robot::pollLidar() {
         table.opponentPos.y = opponentPos.y;
         opponentInAction(opponentPos);
     }
-
-    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
-                  table.wallZone, WALL_ZONE_COUNT);
-    pathfindSetOpponent(table.opponentPos);
 }
 
 void Robot::pollMat() {

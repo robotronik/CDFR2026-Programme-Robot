@@ -129,7 +129,7 @@ bool BuildAction::findBestConstructionZone() {
 
             const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
+            if (!robot.pathfind.plan(robotPos, candidate, path, zonePathLength)) continue;
 
             const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
@@ -146,7 +146,7 @@ bool BuildAction::findBestConstructionZone() {
 
             const position_t candidate = constructionTarget(zone->pos);
             double zonePathLength;
-            if (!pathfind(robotPos, candidate, path, zonePathLength)) continue;
+            if (!robot.pathfind.plan(robotPos, candidate, path, zonePathLength)) continue;
 
             const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
             if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
@@ -190,7 +190,7 @@ position_t BuildAction::constructionTarget(const position_t& zone) const {
     const double c = cos(rad);
     const double s = sin(rad);
     const double normalRad = zoneA * DEG_TO_RAD;
-    const double reach = pathfindStoneCenterOffset();
+    const double reach = STONE_CENTER_OFFSET_MM;
 
     position_t out;
     out.a = robotA;

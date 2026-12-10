@@ -4,6 +4,11 @@
 
 class Arduino;
 
+// Can gripper face `face` (wall1-4, gate1-2) pick up a new stone, given which
+// faces currently hold one? The face must be empty, and a back wall only after
+// the gate on the same side is holding a stone (wall3 needs gate2, wall4 gate1).
+bool gripperAvailable(int face, const bool held[GRIPPER_COUNT]);
+
 class ActuatorsControl {
     public:
         ActuatorsControl(Arduino& arduino);
@@ -34,6 +39,7 @@ class ActuatorFace {
         virtual ~ActuatorFace() = default;
 
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
+        bool disabled = false; // true when the face has no actuator wired (skip it)
         position_t offset;
         void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {

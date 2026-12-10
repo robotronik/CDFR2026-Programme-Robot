@@ -138,3 +138,9 @@ const position_t GRIPPER_POSITION[] = {
     position_t{ .x =  -70, .y = -120, .a = -120}  // gate2
 };
 const int GRIPPER_COUNT = sizeof(GRIPPER_POSITION) / sizeof(position_t);
+
+// A stone block: 320 mm long along the gripper face, 110 mm wide.
+const double STONE_LENGTH = 320;
+const double STONE_WIDTH = 110;
+// Distance from a gripper face to the centre of the stone it carries.
+const double STONE_CENTER_OFFSET_MM = STONE_WIDTH / 2;
