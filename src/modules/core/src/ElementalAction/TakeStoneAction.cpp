@@ -39,10 +39,10 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
         }
 
         position_t targets[2];
-        const int targetCount = bestPositionToTake(candidate->pos, targets);
+        bestPositionToTake(candidate->pos, targets);
         int bestSide = -1;
         double bestEst = INFINITY;
-        for (int j = 0; j < targetCount; j++) {
+        for (int j = 0; j < 2; j++) {
             const double straight = hypot(targets[j].x - from.x, targets[j].y - from.y);
             const double est = Pathfind::goalCost(straight, from.a, targets[j].a);
             if (est < bestEst) {
@@ -141,7 +141,7 @@ ActuatorFace* TakeStoneAction::getBestPossibleFace() {
     return nullptr;
 }
 
-int TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targets[2]) const {
+void TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targets[2]) const {
     for (int side = 0; side < 2; ++side) {
         position_t s = stone;
         if (side) s.a -= 180;
@@ -151,7 +151,6 @@ int TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targ
         targets[side].x += OFFSET_TARGET * cos(back);
         targets[side].y += OFFSET_TARGET * sin(back);
     }
-    return 2;
 }
 
 float TakeStoneAction::bestTake(const position_t& from) {
