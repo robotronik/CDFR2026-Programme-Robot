@@ -64,7 +64,7 @@ ReturnFSM BuildAction::run() {
     case State::Backoff: {
         // Step back from the construction, straight, so the next action does
         // not start clipped into it.
-        NavReturn nav = robot.navigation.goTo(backoffTarget, false, true, true);
+        NavReturn nav = robot.navigation.goTo(backoffTarget, false, true, false);
         if (nav == NavReturn::Error || nav == NavReturn::Done) {
             reset();
             return ReturnFSM::Done;
