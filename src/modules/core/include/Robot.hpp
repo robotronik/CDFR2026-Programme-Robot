@@ -92,6 +92,12 @@ class Robot {
         // Current match state (read by the REST API).
         RobotState state() const { return currentState; }
 
+        // Gripper occupancy (wall1-4, gate1-2), with the back-wall dependency
+        // applied. Centralised on Robot (which owns the faces) so the planner
+        // reads it from the robot instead of each face inline.
+        void gripperHeld(bool held[GRIPPER_COUNT]) const;
+        bool isCarrying() const;
+
         // Run the test loop instead of the match state machine.
         bool isTestMode = false;
         bool isLidarEnabled = true;

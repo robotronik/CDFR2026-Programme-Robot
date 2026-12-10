@@ -77,6 +77,26 @@ Robot::Robot()
 
 Robot::~Robot() = default;
 
+void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
+    held[0] = wall1.hasAnyStone();
+    held[1] = wall2.hasAnyStone();
+    held[2] = wall3.hasAnyStone();
+    held[3] = wall4.hasAnyStone();
+    held[4] = gate1.hasAnyStone();
+    held[5] = gate2.hasAnyStone();
+    // A back face only holds a stone when the gate on the same side does.
+    if (held[2] && !held[5]) held[2] = false;
+    if (held[3] && !held[4]) held[3] = false;
+}
+
+bool Robot::isCarrying() const {
+    bool held[GRIPPER_COUNT];
+    gripperHeld(held);
+    for (bool h : held)
+        if (h) return true;
+    return false;
+}
+
 bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
