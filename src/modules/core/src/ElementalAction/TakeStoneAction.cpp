@@ -186,7 +186,7 @@ ReturnFSM TakeStoneAction::run() {
             grabbed = true;
         } else {
             selected_face->grabStone(); // TODO: implement face selection
-            NavReturn res2 = robot.navigation.goTo(diffPos, false, true, true); // TODO: fast mode
+            NavReturn res2 = robot.navigation.goTo(diffPos, false, true, false); // TODO: fast mode
             switch (res2) {
             case NavReturn::Paused:
                 LOG_DEBUG("TakeStone: nav is paused");
@@ -215,7 +215,7 @@ ReturnFSM TakeStoneAction::run() {
     case TakeStoneState::BACKOFF: {
         // Back straight out to the approach pose, undoing the forward grab move
         // so the robot does not clip the wall on the next action.
-        NavReturn res3 = robot.navigation.goTo(target, false, true, true);
+        NavReturn res3 = robot.navigation.goTo(target, false, false, false);
         switch (res3) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
