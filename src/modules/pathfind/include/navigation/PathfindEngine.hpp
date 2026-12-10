@@ -45,6 +45,9 @@ struct Footprint {
         // than this plus the requirement cannot touch the robot at any heading,
         // which is what lets the heading DP skip most of the table.
         double radius = 0.0;
+        // Tightest corridor the footprint fits through: half the smallest width
+        // of its convex hull. Feasibility aid; not used yet.
+        double minRadius = 0.0;
 };
 
 // Chassis and stone geometry.

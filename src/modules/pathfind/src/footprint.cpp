@@ -74,6 +74,24 @@ Footprint buildFootprint(const bool grippers[GRIPPER_COUNT]) {
     }
     fp.hull = Polygon::from_points(pts.data(), int(pts.size()));
     for (const Vec& p : pts) fp.radius = std::max(fp.radius, p.norm());
+
+    // minRadius = tightest corridor: half the smallest width of the hull, i.e.
+    // the smallest projected extent over all hull-edge normals. (Unused for now.)
+    double min_width = HUGE_VAL;
+    for (int i = 0; i < fp.hull.n; ++i) {
+        const Vec e = fp.hull.pts[(i + 1) % fp.hull.n] - fp.hull.pts[i];
+        const double len = e.norm();
+        if (len < 1e-9) continue;
+        const Vec n{-e.y / len, e.x / len};
+        double lo = HUGE_VAL, hi = -HUGE_VAL;
+        for (int k = 0; k < fp.hull.n; ++k) {
+            const double d = fp.hull.pts[k].x * n.x + fp.hull.pts[k].y * n.y;
+            lo = std::min(lo, d);
+            hi = std::max(hi, d);
+        }
+        min_width = std::min(min_width, hi - lo);
+    }
+    fp.minRadius = (min_width < HUGE_VAL) ? 0.5 * min_width : 0.0;
     return fp;
 }
 
