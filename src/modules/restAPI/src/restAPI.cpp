@@ -1,5 +1,6 @@
 #include "restAPI/restAPI.hpp"
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -16,6 +17,7 @@
 #include "navigation/astar.hpp" // for astar_get_costmap_json
 #include "vision/Cam.hpp" // for vision functions
 #include "manual_mode.hpp" // for manual mode functions
+#include "actions/calibration.hpp" // for calibrateCamera
 
 #include <crow.h>
 #include "utils/json.hpp" // For handling JSON
@@ -605,7 +607,19 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.wall2.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
             manual_currentFunc = [this] { return robot.wall2.deployBackGripper(false); };
-        else if (req_value != "Test")
+        else if (req_value == "CalibrateCamera") {
+            // Stepped from the main loop; it drives directly, so navigation is
+            // paused while a manual action runs (see Robot::step in Manual).
+            auto started = std::make_shared<bool>(false);
+            manual_currentFunc = [this, started] {
+                if (!*started) {
+                    robot.drive.enable();
+                    robot.sensor.cam.start();
+                    *started = true;
+                }
+                return calibrateCamera(robot);
+            };
+        } else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 
         return jsonMessage("Successful");
