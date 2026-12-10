@@ -36,9 +36,15 @@ ReturnFSM BuildAction::run() {
     case State::Moving: {
         NavReturn nav = robot.navigation.goTo(target, true);
         if (nav == NavReturn::Error) {
-            LOG_ERROR("Build: navigation to the construction zone failed");
-            reset();
-            return ReturnFSM::Error;
+            // Path to the chosen zone became impossible: look for another one.
+            ++farSideFailures;
+            if (!findBestConstructionZone()) {
+                LOG_ERROR("Build: no reachable construction zone left");
+                reset();
+                return ReturnFSM::Error;
+            }
+            LOG_WARNING("Build: path to zone impossible, retargeting");
+            return ReturnFSM::Working;
         }
         if (nav != NavReturn::Done) return ReturnFSM::Working;
         stop();
@@ -56,8 +62,31 @@ ReturnFSM BuildAction::run() {
         default:
             return ReturnFSM::Error;
         }
+    case State::Backoff: {
+        // Step back from the construction, straight, so the next action does
+        // not start clipped into it.
+        NavReturn nav = robot.navigation.goTo(backoffTarget, false, true, false);
+        if (nav == NavReturn::Error || nav == NavReturn::Done) {
+            reset();
+            return ReturnFSM::Done;
+        }
+        return ReturnFSM::Working;
+    }
     }
     return ReturnFSM::Error;
+}
+
+void BuildAction::beginBackoff() {
+    const position_t p = robot.drive.position;
+    // Back off opposite to where the gripper face points (robot heading plus
+    // the face's mounting angle), not just along the robot heading.
+    const double faceDeg = face != nullptr ? p.a + face->offset.a : p.a;
+    const double rad = faceDeg * DEG_TO_RAD;
+    backoffTarget = p;
+    backoffTarget.x -= BACKOFF_DISTANCE_MM * cos(rad);
+    backoffTarget.y -= BACKOFF_DISTANCE_MM * sin(rad);
+    reset();
+    state = State::Backoff;
 }
 
 bool BuildAction::stop() {
@@ -68,6 +97,7 @@ bool BuildAction::stop() {
 void BuildAction::reset() {
     state = State::Moving;
     selectedZone = -1;
+    farSideFailures = 0;
     target = {0, 0, 0};
     bestPathLength = 0;
     releaseStartTime = 0;
@@ -84,7 +114,6 @@ bool BuildAction::available(float& reward) {
         reward = 0.0f;
         return false;
     }
-    moveTargetToConstructionPosition();
     reward = static_cast<float>(static_cast<int>(type)) / static_cast<float>(bestPathLength);
     return true;
 }
@@ -116,40 +145,70 @@ bool BuildAction::findBestConstructionZone() {
     position_t path[1024];
     selectedZone = -1;
     bestPathLength = INFINITY;
+    position_t bestTarget{0, 0, 0};
 
-    if (type == ConstructionType::Tower) {
-        for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
-            towerZone_t* zone = &robot.table.towerZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
-
-            double zonePathLength;
-            if (!pathfind(robotPos, zone->pos, path, zonePathLength)) continue;
-
-            const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
+    // Prefer the far end, but only the far corner NEAREST to the robot: if that
+    // one is free and reachable, build there; otherwise give up on the far end
+    // and take the closest reachable zone.
+    auto choose = [&](auto* zones, int count) {
+        double farY = 0.0;
+        bool haveFar = false;
+        for (int i = 0; i < count; i++) {
+            if (zones[i].colorTeam != robot.colorTeam) continue;
+            const double v = side * zones[i].pos.y;
+            if (!haveFar || v > farY) {
+                farY = v;
+                haveFar = true;
             }
         }
-        if (selectedZone >= 0) target = robot.table.towerZone[selectedZone].pos;
-    } else {
-        for (int i = 0; i < WALL_ZONE_COUNT; i++) {
-            wallZone_t* zone = &robot.table.wallZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (!haveFar) return;
 
-            double zonePathLength;
-            if (!pathfind(robotPos, zone->pos, path, zonePathLength)) continue;
-
-            const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
+        // Nearest free far-end corner, by straight distance to the robot.
+        int farIdx = -1;
+        double farDist = INFINITY;
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            if (std::fabs(side * z.pos.y - farY) > 1e-6) continue;
+            const double d = std::hypot(z.pos.x - robotPos.x, z.pos.y - robotPos.y);
+            if (d < farDist) {
+                farDist = d;
+                farIdx = i;
             }
         }
-        if (selectedZone >= 0) target = robot.table.wallZone[selectedZone].pos;
-    }
+        if (farIdx >= 0 && farSideFailures < 2) {
+            // Forced: build at the far end. If the planner cannot get there it
+            // says so on the way, and run() retargets from the closest zone.
+            const position_t cand = constructionTarget(zones[farIdx].pos);
+            double len = 0.0;
+            const bool ok = robot.pathfind.plan(robotPos, cand, path, len);
+            selectedZone = farIdx;
+            bestPathLength = ok ? len : std::hypot(cand.x - robotPos.x, cand.y - robotPos.y);
+            bestTarget = cand;
+            return;
+        }
+
+        // Far end not usable: closest reachable free zone.
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            const position_t cand = constructionTarget(z.pos);
+            double len = 0.0;
+            if (!robot.pathfind.plan(robotPos, cand, path, len)) continue;
+            if (selectedZone < 0 || len < bestPathLength) {
+                selectedZone = i;
+                bestPathLength = len;
+                bestTarget = cand;
+            }
+        }
+    };
+
+    if (type == ConstructionType::Tower)
+        choose(robot.table.towerZone, TOWER_ZONE_COUNT);
+    else
+        choose(robot.table.wallZone, WALL_ZONE_COUNT);
+
+    if (selectedZone >= 0) target = bestTarget;
     return selectedZone >= 0;
 }
 
@@ -165,13 +224,30 @@ void BuildAction::completeZone() {
     }
 }
 
-bool BuildAction::moveTargetToConstructionPosition() {
-    // TODO change for proper offset depending on actuator
-    // TODO 2 placement in area should be more dependent on strategy and not fix
-    target.a = target.a - face->offset.a;
-    target.x = target.x - face->offset.x * cos(target.a * DEG_TO_RAD) + face->offset.y * sin(target.a * DEG_TO_RAD);
-    target.y = target.y - face->offset.x * sin(target.a * DEG_TO_RAD) - face->offset.y * cos(target.a * DEG_TO_RAD);
-    return true;
+position_t BuildAction::constructionTarget(const position_t& zone) const {
+    // `zone` is the zone pose: (x, y) is the centre of the construction and
+    // `a` its outward normal. Put the robot so the gripper face points along
+    // that normal (robot heading = zone normal - face heading), then subtract
+    // the face offset expressed in the robot frame to place the face itself.
+    // Finally pull back along the outward normal by the carried stone's reach,
+    // so the stone block (which sticks out beyond the face) is centred on the
+    // zone instead of overshooting it.
+    // TODO placement in the area should depend on the strategy, not be fixed here.
+    if (face == nullptr) return zone;
+
+    const double zoneA = zone.a;
+    const double robotA = zoneA - face->offset.a;
+    const double rad = robotA * DEG_TO_RAD;
+    const double c = cos(rad);
+    const double s = sin(rad);
+    const double normalRad = zoneA * DEG_TO_RAD;
+    const double reach = STONE_CENTER_OFFSET_MM;
+
+    position_t out;
+    out.a = robotA;
+    out.x = zone.x - (face->offset.x * c - face->offset.y * s) - reach * cos(normalRad);
+    out.y = zone.y - (face->offset.x * s + face->offset.y * c) - reach * sin(normalRad);
+    return out;
 }
 
 // Wall FSM: release the carried stones, let the air circuit settle, done.
@@ -187,8 +263,8 @@ ReturnFSM BuildAction::runWall() {
     if (!face->disableElectro()) return ReturnFSM::Error;
     completeZone();
     LOG_GREEN_INFO("Build: wall dropped");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }
 
 // Tower FSM.
@@ -206,8 +282,8 @@ ReturnFSM BuildAction::runTower() {
     if (!face->disableElectro()) return ReturnFSM::Error;
     completeZone();
     LOG_GREEN_INFO("Build: tower dropped");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }
 
 // Gate FSM: rotate the arm, drop two stones, back off, flip the block, come
@@ -268,6 +344,6 @@ ReturnFSM BuildAction::runGate() {
     if (++step < GATE_STEP_COUNT) return ReturnFSM::Working;
     completeZone();
     LOG_GREEN_INFO("Build gate: gate built");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }

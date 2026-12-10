@@ -15,7 +15,7 @@ NavReturn Navigation::driveStep() {
     // Calculate the path
     if (current_use_astar) {
         double len;
-        currentPathLength = pathfind(robot.drive.position, current_pos_target, currentPath, len);
+        currentPathLength = robot.pathfind.plan(robot.drive.position, current_pos_target, currentPath, len);
         if (currentPathLength <= 0) {
             LOG_ERROR("No path found");
             return NavReturn::Error;

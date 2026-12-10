@@ -199,3 +199,17 @@ bool Gate::flipBlock(int position) {
 
     return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
 }
+
+bool gripperAvailable(int face, const bool held[GRIPPER_COUNT]) {
+    if (face < 0 || face >= GRIPPER_COUNT) return false;
+    if (held[face]) return false;
+    // Back walls (3,4) need the gate on the same side loaded first: wall3 (2)
+    // needs gate2 (5), wall4 (3) needs gate1 (4). y is left-positive.
+    constexpr int kBackRight = 2;  // wall3
+    constexpr int kBackLeft = 3;   // wall4
+    constexpr int kGateLeft = 4;   // gate1
+    constexpr int kGateRight = 5;  // gate2
+    if (face == kBackRight && !held[kGateRight]) return false;
+    if (face == kBackLeft && !held[kGateLeft]) return false;
+    return true;
+}

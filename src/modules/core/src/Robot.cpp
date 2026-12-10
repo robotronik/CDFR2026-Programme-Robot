@@ -50,25 +50,58 @@ Robot::Robot()
       sensor(arduino),
       drive(),
       actuators(arduino),
-      wall1(IDX_WALL1, position_t{-70, 120, 120}, actuators),
-      wall2(IDX_WALL2, position_t{0, 0, 0}, actuators),
-      wall3(IDX_WALL3, position_t{0, 0, 0}, actuators),
-      wall4(IDX_WALL4, position_t{0, 0, 0}, actuators),
-      gate1(IDX_GATE1, position_t{-70, 120, 120}, actuators),
-      gate2(IDX_GATE2, position_t{0, 0, 0}, actuators),
+      wall1(IDX_WALL1, GRIPPER_POSITION[0], actuators),
+      wall2(IDX_WALL2, GRIPPER_POSITION[1], actuators),
+      wall3(IDX_WALL3, GRIPPER_POSITION[2], actuators),
+      wall4(IDX_WALL4, GRIPPER_POSITION[3], actuators),
+      gate1(IDX_GATE1, GRIPPER_POSITION[4], actuators),
+      gate2(IDX_GATE2, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
-      actions(*this) {
-    actuatorFaces[0] = &wall2;
-    actuatorFaces[1] = &gate1;
+      actions(*this),
+      pathfind(*this) {
+    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
+    actuatorFaces[0] = &wall1;
+    actuatorFaces[1] = &wall2;
+    actuatorFaces[2] = &wall3;
+    actuatorFaces[3] = &wall4;
+    actuatorFaces[4] = &gate1;
+    actuatorFaces[5] = &gate2;
+    // Only wall1 is used on this robot
+    wall2.disabled = true;
+    wall3.disabled = true;
+    wall4.disabled = true;
+    gate1.disabled = true;
+    gate2.disabled = true;
 }
 
 Robot::~Robot() = default;
+
+void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
+    held[0] = wall1.hasAnyStone();
+    held[1] = wall2.hasAnyStone();
+    held[2] = wall3.hasAnyStone();
+    held[3] = wall4.hasAnyStone();
+    held[4] = gate1.hasAnyStone();
+    held[5] = gate2.hasAnyStone();
+    // A back face only holds a stone when the gate on the same side does.
+    if (held[2] && !held[5]) held[2] = false;
+    if (held[3] && !held[4]) held[3] = false;
+}
+
+bool Robot::isCarrying() const {
+    bool held[GRIPPER_COUNT];
+    gripperHeld(held);
+    for (bool h : held)
+        if (h) return true;
+    return false;
+}
 
 bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
     for (ActuatorFace* face : actuatorFaces) {
+        if (face->disabled) continue;
         if (!face->home()) {
             allHomed = false;
         }
@@ -167,7 +200,6 @@ bool Robot::startup() {
     drive.reset();
 
     manual_init();
-    pathfind_setup(table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     LOG_GREEN_INFO("Init sequence done");
     debugSound::play("start.wav");
@@ -206,6 +238,9 @@ void Robot::update() {
     if (isLidarEnabled)
         pollLidar();
     pollMat();
+
+    // Refresh the planner's world from the sensors every tick.
+    pathfind.updateWorld();
 }
 
 bool Robot::step() {
@@ -353,6 +388,7 @@ bool Robot::step() {
     return shouldExit;
 }
 
+
 void Robot::runTests() {
     /*
         * Call test functions here.
@@ -369,7 +405,6 @@ void Robot::pollLidar() {
         return;
 
     convertAngularToAxial(sensor.lidar.data, sensor.lidar.count, drive.position, 150);
-    pathfind_fill_lidar(&sensor.lidar, table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     // Only update the opponent position if the robot is not moving too fast, to
     // avoid noise.
