@@ -112,8 +112,6 @@ bool BuildAction::available(float& reward) {
         reward = 0.0f;
         return false;
     }
-    // findBestConstructionZone() already set `target` to the offset pose it
-    // planned to, so the path, reward and drive target all agree.
     reward = static_cast<float>(static_cast<int>(type)) / static_cast<float>(bestPathLength);
     return true;
 }
@@ -145,9 +143,6 @@ bool BuildAction::findBestConstructionZone() {
     position_t path[1024];
     selectedZone = -1;
     bestPathLength = INFINITY;
-    // Plan to the pose the robot will actually drive to (the construction
-    // seated on the zone), not the raw zone centre, so the chosen length, the
-    // displayed path and the drive target are all the same pose.
     position_t bestTarget{0, 0, 0};
 
     if (type == ConstructionType::Tower) {

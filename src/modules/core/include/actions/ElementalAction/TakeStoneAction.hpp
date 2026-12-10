@@ -32,7 +32,7 @@ class TakeStoneAction : public VirtualAction {
         float getBestQuarry(const position_t& from);
         bool retargetQuarry();
         position_t robotPosSuctionCupOffset(const position_t& stone) const;
-        int bestPositionToTake(const position_t& stone, position_t targets[2]) const; // offset to line the correct face up with the stone
+        void bestPositionToTake(const position_t& stone, position_t targets[2]) const; // both approach sides for this face
         position_t robotTakeOffset(position_t stone, const position_t& from) const; // offset from the stone centre to its face
         ActuatorFace* getBestPossibleFace();
 

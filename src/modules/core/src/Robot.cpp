@@ -2,10 +2,6 @@
 
 #include <unistd.h>
 
-#include <algorithm>
-#include <cstdlib>
-#include <ctime>
-
 #include "actions/MainActionFSM.hpp"
 #include "SensorControl.hpp"
 #include "actions/calibration.hpp"
@@ -223,8 +219,7 @@ void Robot::update() {
         pollLidar();
     pollMat();
 
-    // Snapshot the world for the planner every tick, whichever sensors ran, so
-    // the planner always plans on the current world.
+    // Refresh the planner's world from the sensors every tick.
     pathfind.updateWorld();
 }
 
