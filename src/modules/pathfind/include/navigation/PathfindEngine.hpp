@@ -28,7 +28,7 @@ constexpr double PI = 3.14159265358979323846;
 // Hard minimum gap the real robot footprint must keep from every collider
 // (stones, walls, opponent). Paths that cannot achieve it are refused. Only the
 // stone actually being grabbed is exempt (contact is allowed there).
-inline constexpr double REQUIRED_CLEARANCE = 20.0;
+inline constexpr double REQUIRED_CLEARANCE = 30.0;
 // The search footprint is offset a little beyond the requirement so the goal
 // heading is comfortably feasible; the heading DP then enforces the exact gap.
 inline constexpr double ROBOT_CLEARANCE = REQUIRED_CLEARANCE + 5.0;

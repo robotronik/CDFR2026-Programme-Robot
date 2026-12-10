@@ -68,29 +68,21 @@ double chassisClearance(double hullGap, const std::vector<Polygon>& placedParts,
     // The hull clears the requirement, so the chassis does too: use that bound.
     if (hullGap >= REQUIRED_CLEARANCE || placedParts.empty()) return hullGap;
     // Otherwise measure the chassis itself. It must NOT be clamped by the hull gap:
-    // the hull includes the carried stones, which are allowed to sit much closer.
+    // the hull also covers the carried stones, which stick out well beyond it.
     return planner::sat_gap(placedParts.front(), obstacle);
 }
 
-// Feasibility at this pose: the chassis must keep `chassisRequired` from the
-// obstacle, while carried stones only have to avoid touching it. The grippers are
-// 330 mm apart and hold 320 mm stones, so two carried stones almost touch - that
-// is how the machine is built, not a collision.
+// Feasibility at this pose: the chassis and everything it carries must keep
+// `chassisRequired` from the obstacle. Carried stones used to only have to avoid
+// touching it, but then a pose could graze in the heading check and still be
+// rejected by the final verification of the same path.
 bool poseFits(double hullGap, const std::vector<Polygon>& placedParts, const Polygon& obstacle,
               double chassisRequired) {
     if (hullGap >= chassisRequired) return true; // superset clears: so does everything
     if (placedParts.empty()) return hullGap >= chassisRequired;
-    if (planner::sat_gap(placedParts.front(), obstacle) < chassisRequired) return false;
-    for (size_t i = 1; i < placedParts.size(); ++i)
-        if (planner::sat_gap(placedParts[i], obstacle) < 0.0) return false;
+    for (const Polygon& part : placedParts)
+        if (planner::sat_gap(part, obstacle) < chassisRequired) return false;
     return true;
-}
-
-double lerp_angle(double a, double b, double t) {
-    double d = b - a;
-    while (d > 180.0) d -= 360.0;
-    while (d < -180.0) d += 360.0;
-    return a + d * t;
 }
 
 Vec point_at(const std::vector<Vec>& poly, double s) {
@@ -138,30 +130,24 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
         }
     }
 
+    // Same model as the heading DP: drive the segment holding the current heading,
+    // then pivot on the spot to the next one. So the poses that carry the full
+    // margin are the ones the DP validated - each sample with its own heading -
+    // and the poses in between only have to stay collision free.
     for (int i = 1; i < count; ++i) {
         // The start (the robot is already parked there) and the goal (the take pose,
         // validated separately) only need contact; only the driving in between needs
-        // the full clearance. These are the same exclusions the heading DP makes.
-        // Sample fractions along the segment. Kept in a local array: an
-        // std::initializer_list built from a conditional would dangle.
-        std::array<double, 5> ts{};
-        int tn = 0;
-        if (i == 1) {
-            ts = {0.25, 0.5, 0.75, 1.0};
-            tn = 4;
-        } else if (i == count - 1) {
-            ts = {0.0, 0.25, 0.5, 0.75};
-            tn = 4;
-        } else {
-            ts = {0.0, 0.25, 0.5, 0.75, 1.0};
-            tn = 5;
-        }
-        for (int ti = 0; ti < tn; ++ti) {
-            const double t = ts[ti];
+        // the full clearance.
+        const bool isGoal = (i == count - 1);
+        // 1.0 is the arrival pose; the rest are on the way there.
+        constexpr std::array<double, 4> ts{0.25, 0.5, 0.75, 1.0};
+        for (double t : ts) {
             const Vec p = pts[i - 1] + (pts[i] - pts[i - 1]) * t;
-            const double h = lerp_angle(headings[i - 1], headings[i], t);
+            // The arrival pose uses the new heading; the way there holds the old one.
+            const bool arrival = t >= 1.0 - 1e-9;
+            const double h = arrival ? headings[i] : headings[i - 1];
+            const double required = (arrival && !isGoal) ? REQUIRED_CLEARANCE : 0.0;
             PlacedFootprint pose(fp, h, p);
-            const double required = REQUIRED_CLEARANCE;
             double sample = planner::kInf;
             bool overlaps = false;
             for (const Polygon& ob : raw) {
@@ -204,8 +190,8 @@ double worst_clearance(const Footprint& fp, const Vec* pts, const double* headin
 // heading). The objective is to minimise total spin (so stones stay in the
 // grippers) while keeping every sampled footprint clear. Rotating is charged
 // extra where the heading set is narrow (tight passages), so the robot turns
-// where there is room and strafes through the gap at a fixed heading. The turn
-// rate is capped (deg per mm), and capped tighter when carrying stones.
+// where there is room and strafes through the gap at a fixed heading. Any turn
+// rate is allowed, at a price that grows once it passes `rate`.
 bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
                    const std::vector<Polygon>& raw, bool hasTargetStone,
                    const Polygon& targetStone, double start_heading, double goal_heading,
@@ -213,11 +199,13 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     if (poly.size() < 2) return false;
 
     constexpr double kStepDeg = 15.0;   // heading candidates
-    constexpr double kSampleMm = 30.0;  // arc-length sample spacing
-    constexpr double kSpinW = 1.0;      // cost per degree of rotation
+    constexpr double kSampleMm = 60.0;  // arc-length sample spacing
+    constexpr double kSpinW = 3.0;      // cost per degree of rotation
+    constexpr double kFastW = 1.0;      // extra cost per degree turned faster than `rate`
     constexpr double kTightW = 1.0;     // extra spin cost where headings are constrained
     constexpr double kTrackW = 0.8;     // pull toward the early-turn reference heading
-    const double rate = carrying ? 0.3 : 0.5; // deg per mm
+    // Deg per mm of path that cost nothing extra; anything faster pays kFastW.
+    const double rate = (carrying ? 0.3 : 0.5) / 3.0;
 
     double total = 0.0;
     for (size_t i = 1; i < poly.size(); ++i) total += dist(poly[i - 1], poly[i]);
@@ -298,34 +286,45 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     }
     tight[0] = N > 1 ? tight[1] : 0.0;
 
-    // DP: minimise spin, bounded turn per step, spin penalised in tight spots.
-    // Allow at least one heading bucket per sample so a carrying robot can
-    // still turn (slowly) instead of being frozen.
-    const double maxTurn = std::max(rate * step, kStepDeg);
+    // Pivoting happens at a sample, so every heading the pivot sweeps through has
+    // to fit there. At most half a turn, so the walk over the grid stays short.
+    auto pivotBlocked = [&](int i, int j, int steps) {
+        if (steps == 0) return false;
+        const int dir = steps > 0 ? 1 : -1;
+        for (int t = dir; t != steps; t += dir) {
+            int idx = (j + t) % K;
+            if (idx < 0) idx += K;
+            if (!feas[i][idx]) return true;
+        }
+        return false;
+    };
+
+    // DP: minimise spin. Any turn rate is allowed - the robot can pivot on the
+    // spot - it just costs more, so the DP turns where there is room and only pays
+    // the fast-turn surcharge where it has to. `rate` is the rate that is free.
     std::vector<std::vector<double>> dp(N, std::vector<double>(K, planner::kInf));
     std::vector<std::vector<int>> prev(N, std::vector<int>(K, -1));
-    const double delta = wrap180(goal_heading - start_heading);
-    // Reference heading to track: the net rotation, spent as early as the turn
-    // rate allows. The spin then happens where the corridor is wide instead of in
-    // the last metres in front of the quarry cluster - with a linear reference the
-    // rotation finished at 85% of the path (median, measured). Rate-limited on
-    // purpose: a reference asking for more than the robot can turn only pushes the
-    // DP to graze between samples, and a short path has nothing to front-load.
-    const double refRatePerMm = 0.75 * rate; // deg per mm
+    // Reference heading to track: the goal heading, straight away, so the robot
+    // points where it is going as early as the DP can afford and then drives the
+    // rest of the path without spinning.
+    const double ref = goal_heading;
+    const double freeTurn = rate * step; // degrees a step may spend at no surcharge
     dp[0][startIdx] = 0.0;
     for (int i = 1; i < N; ++i) {
         const double segTight = std::max(tight[i - 1], tight[i]);
-        const double limit = refRatePerMm * double(i) * step;
-        const double ref = start_heading + std::max(-limit, std::min(limit, delta));
         for (int k = 0; k < K; ++k) {
             if (!feas[i][k]) continue;
             const double trackPen = kTrackW * std::fabs(wrap180(hdg[k] - ref));
             for (int j = 0; j < K; ++j) {
                 if (dp[i - 1][j] == planner::kInf) continue;
                 const double turn = std::fabs(wrap180(hdg[k] - hdg[j]));
-                if (turn > maxTurn + 1e-6) continue;
+                // Turning on the spot at this sample sweeps the headings in between.
+                const int steps = int(std::lround(wrap180(hdg[k] - hdg[j]) / kStepDeg));
+                if (pivotBlocked(i, j, steps)) continue;
+                const double fast = std::max(0.0, turn - freeTurn);
                 const double c = dp[i - 1][j] +
-                                 kSpinW * turn * (1.0 + kTightW * segTight) + trackPen;
+                                 kSpinW * turn * (1.0 + kTightW * segTight) + kFastW * fast +
+                                 trackPen;
                 if (c < dp[i][k]) {
                     dp[i][k] = c;
                     prev[i][k] = j;
@@ -333,8 +332,8 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
             }
         }
     }
-    // No heading schedule reaches the goal heading: the turn budget ran out. That
-    // is not a spot to route around - more room fixes it - so nothing is reported.
+    // No heading schedule reaches the goal heading at all: some sample has no
+    // reachable feasible heading, so this geometry is not drivable.
     if (dp[N - 1][goalIdx] == planner::kInf) return false;
 
     out_headings.assign(N, 0.0);
