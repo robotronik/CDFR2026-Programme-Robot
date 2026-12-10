@@ -38,11 +38,15 @@ class BuildAction : public VirtualAction {
 
         static constexpr int GATE_STEP_COUNT = 8;
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
+        static constexpr double BACKOFF_DISTANCE_MM = 75.0;
+        void beginBackoff(); // step back from the construction, then Done next tick
 
-        // Outer FSM: drive to the zone, then hand over to the construction FSM.
+        // Outer FSM: drive to the zone, hand over to the construction FSM, then
+        // back off so the next action does not start clipped into the build.
         enum class State {
             Moving,
             Building,
+            Backoff,
         };
 
         Robot& robot;
@@ -60,4 +64,5 @@ class BuildAction : public VirtualAction {
         int step = 0;
         position_t retreatTarget{0, 0, 0};
         position_t returnTarget{0, 0, 0};
+        position_t backoffTarget{0, 0, 0};
 };

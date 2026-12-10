@@ -36,9 +36,14 @@ ReturnFSM BuildAction::run() {
     case State::Moving: {
         NavReturn nav = robot.navigation.goTo(target, true);
         if (nav == NavReturn::Error) {
-            LOG_ERROR("Build: navigation to the construction zone failed");
-            reset();
-            return ReturnFSM::Error;
+            // Path to the chosen zone became impossible: look for another one.
+            if (!findBestConstructionZone()) {
+                LOG_ERROR("Build: no reachable construction zone left");
+                reset();
+                return ReturnFSM::Error;
+            }
+            LOG_WARNING("Build: path to zone impossible, retargeting");
+            return ReturnFSM::Working;
         }
         if (nav != NavReturn::Done) return ReturnFSM::Working;
         stop();
@@ -56,8 +61,31 @@ ReturnFSM BuildAction::run() {
         default:
             return ReturnFSM::Error;
         }
+    case State::Backoff: {
+        // Step back from the construction, straight, so the next action does
+        // not start clipped into it.
+        NavReturn nav = robot.navigation.goTo(backoffTarget, false, true, true);
+        if (nav == NavReturn::Error || nav == NavReturn::Done) {
+            reset();
+            return ReturnFSM::Done;
+        }
+        return ReturnFSM::Working;
+    }
     }
     return ReturnFSM::Error;
+}
+
+void BuildAction::beginBackoff() {
+    const position_t p = robot.drive.position;
+    // Back off opposite to where the gripper face points (robot heading plus
+    // the face's mounting angle), not just along the robot heading.
+    const double faceDeg = face != nullptr ? p.a + face->offset.a : p.a;
+    const double rad = faceDeg * DEG_TO_RAD;
+    backoffTarget = p;
+    backoffTarget.x -= BACKOFF_DISTANCE_MM * cos(rad);
+    backoffTarget.y -= BACKOFF_DISTANCE_MM * sin(rad);
+    reset();
+    state = State::Backoff;
 }
 
 bool BuildAction::stop() {
@@ -212,8 +240,8 @@ ReturnFSM BuildAction::runWall() {
     if (!face->disableElectro()) return ReturnFSM::Error;
     completeZone();
     LOG_GREEN_INFO("Build: wall dropped");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }
 
 // Tower FSM.
@@ -231,8 +259,8 @@ ReturnFSM BuildAction::runTower() {
     if (!face->disableElectro()) return ReturnFSM::Error;
     completeZone();
     LOG_GREEN_INFO("Build: tower dropped");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }
 
 // Gate FSM: rotate the arm, drop two stones, back off, flip the block, come
@@ -293,6 +321,6 @@ ReturnFSM BuildAction::runGate() {
     if (++step < GATE_STEP_COUNT) return ReturnFSM::Working;
     completeZone();
     LOG_GREEN_INFO("Build gate: gate built");
-    reset();
-    return ReturnFSM::Done;
+    beginBackoff();
+    return ReturnFSM::Working;
 }

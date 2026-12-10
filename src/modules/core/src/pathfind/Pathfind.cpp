@@ -260,7 +260,10 @@ int Pathfind::planBest(position_t start, const position_t goals[], int goalCount
         double best = planner::kInf;
         for (int i = 0; i < goalCount; ++i) {
             if (used[i]) continue;
-            const double cost = goalCost(ranked.goal_cost[i], start.a, goals[i].a);
+            double estimate = ranked.goal_cost[i];
+            if (estimate >= planner::kInf)
+                estimate = dist(pf::Vec{start.x, start.y}, pf::Vec{goals[i].x, goals[i].y});
+            const double cost = goalCost(estimate, start.a, goals[i].a);
             if (cost >= best) continue;
             best = cost;
             pick = i;

@@ -20,6 +20,7 @@ ReturnFSM NavHomeAction::run() {
     NavReturn res = robot.navigation.goTo(homePos, true);
     if (res == NavReturn::Error) {
         errorManagement();
+        return ReturnFSM::Error;
     }
     if (res == NavReturn::Done) {
         successManagement();
