@@ -51,7 +51,9 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
     // only ever moves further along `back` from here and the table is convex, so
     // a ray that already leaves the table never comes back: reject it before
     // doing any of the footprint work.
-    constexpr double kEdgeMargin = 25.0; // half the 50 mm border wall
+    // The border walls sit outside +/-table_half_x/y, so the field edge is the
+    // table edge: a pose must only stay within +/-table_half_x/y.
+    constexpr double kEdgeMargin = 0.0;
     const pf::Vec closest = grab + back * kTakeStandoff;
     if (std::fabs(closest.x) > input_.table_half_x - kEdgeMargin ||
         std::fabs(closest.y) > input_.table_half_y - kEdgeMargin) {

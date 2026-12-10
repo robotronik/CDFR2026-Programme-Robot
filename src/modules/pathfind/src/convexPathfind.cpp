@@ -221,15 +221,8 @@ int build_config_shapes(const PlanInput& input, std::array<Polygon, kMaxShapes>&
 
     // Border walls are inflated like any other obstacle.
     if (input.use_border) {
-        constexpr double kWall = 50.0;
-        const double hx = input.table_half_x;
-        const double hy = input.table_half_y;
-        const Polygon walls[4] = {
-            Polygon::rectangle(0.0, -hy, 2.0 * hx + 2.0 * kWall, kWall),
-            Polygon::rectangle(0.0, hy, 2.0 * hx + 2.0 * kWall, kWall),
-            Polygon::rectangle(-hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall),
-            Polygon::rectangle(hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall),
-        };
+        Polygon walls[4];
+        border_walls(input.table_half_x, input.table_half_y, walls);
         for (const Polygon& w : walls) {
             if (n >= kMaxShapes) break;
             Polygon c = config_obstacle(w, input.robot);
