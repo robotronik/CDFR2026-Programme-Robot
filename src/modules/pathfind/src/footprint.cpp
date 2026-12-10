@@ -98,13 +98,9 @@ Polygon buildDiscHull(const Polygon& footprint) {
 void collectRawObstacles(const PlanInput& in, std::vector<Polygon>& out) {
     out.clear();
     if (in.use_border) {
-        constexpr double kWall = 50.0;
-        const double hx = in.table_half_x;
-        const double hy = in.table_half_y;
-        out.push_back(Polygon::rectangle(0.0, -hy, 2.0 * hx + 2.0 * kWall, kWall));
-        out.push_back(Polygon::rectangle(0.0, hy, 2.0 * hx + 2.0 * kWall, kWall));
-        out.push_back(Polygon::rectangle(-hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
-        out.push_back(Polygon::rectangle(hx, 0.0, kWall, 2.0 * hy + 2.0 * kWall));
+        Polygon walls[4];
+        planner::border_walls(in.table_half_x, in.table_half_y, walls);
+        for (const Polygon& w : walls) out.push_back(w);
     }
     for (int i = 0; i < in.obstacle_count; ++i) {
         out.push_back(in.obstacles[i].poly);

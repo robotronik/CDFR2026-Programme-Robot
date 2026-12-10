@@ -46,6 +46,17 @@ struct PlanOutput {
         bool goal_blocked = false;
 };
 
+// Physical table border: 22 mm-thick walls sitting just OUTSIDE the field, so
+// the playable area is exactly +/-half_x by +/-half_y (no wall intrudes).
+inline constexpr double kTableWallMm = 22.0;
+inline void border_walls(double half_x, double half_y, Polygon out[4]) {
+    const double w = kTableWallMm;
+    out[0] = Polygon::rectangle(0.0, -(half_y + w / 2.0), 2.0 * (half_x + w), w);
+    out[1] = Polygon::rectangle(0.0, (half_y + w / 2.0), 2.0 * (half_x + w), w);
+    out[2] = Polygon::rectangle(-(half_x + w / 2.0), 0.0, w, 2.0 * (half_y + w));
+    out[3] = Polygon::rectangle((half_x + w / 2.0), 0.0, w, 2.0 * (half_y + w));
+}
+
 // Upper bound on the goals a single multi-goal search can rank.
 inline constexpr int kMaxGoals = 32;
 
