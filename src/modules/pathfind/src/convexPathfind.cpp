@@ -1,6 +1,7 @@
 #include "navigation/convexPathfind.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <queue>
 #include <vector>
@@ -59,6 +60,13 @@ bool inside_any_strict(Vec p, const std::array<Polygon, kMaxShapes>& shapes, int
         if (point_in_polygon(p, shapes[i], -1e-6)) return true;
     }
     return false;
+}
+
+// Smallest angle between two directions, in degrees.
+double angle_between(double a, double b) {
+    double d = std::fabs(b - a);
+    while (d > M_PI) d = std::fabs(d - 2.0 * M_PI);
+    return d * 180.0 / M_PI;
 }
 
 double distance_to_set(Vec p, const std::array<Polygon, kMaxShapes>& shapes, int count) {
@@ -182,6 +190,8 @@ struct NodeGraph {
         int shape_count = 0;
         std::vector<uint64_t> tested = std::vector<uint64_t>(
             (size_t(kMaxNodes) * kMaxNodes + 63) / 64, 0);
+        std::vector<uint64_t> clear_pair = std::vector<uint64_t>(
+            (size_t(kMaxNodes) * kMaxNodes + 63) / 64, 0);
 
         int size() const { return nodes.n; }
 
@@ -191,13 +201,19 @@ struct NodeGraph {
             return -1;
         }
 
+        // Memoised visibility: the search reaches the same pair from several
+        // states (it enters a node from different predecessors), so the answer has
+        // to be cached, not just "already tested, assume no".
         bool visible(int a, int b) {
             if (a > b) std::swap(a, b);
             const size_t k = size_t(a) * kMaxNodes + b;
             const uint64_t bit = uint64_t(1) << (k & 63);
-            if ((tested[k >> 6] >> (k & 63)) & 1u) return false;
+            if ((tested[k >> 6] >> (k & 63)) & 1u)
+                return ((clear_pair[k >> 6] >> (k & 63)) & 1u) != 0;
             tested[k >> 6] |= bit;
-            return !segment_blocked(nodes.pts[a], nodes.pts[b], *shapes, shape_count);
+            const bool ok = !segment_blocked(nodes.pts[a], nodes.pts[b], *shapes, shape_count);
+            if (ok) clear_pair[k >> 6] |= bit;
+            return ok;
         }
 };
 
@@ -212,6 +228,24 @@ void build_nodes(NodeGraph& graph, const Vec* endpoints, int endpoint_count) {
         if (!inside_any_strict(candidates.pts[i], *graph.shapes, graph.shape_count))
             graph.nodes.add(candidates.pts[i]);
     for (int i = 0; i < endpoint_count; ++i) graph.nodes.add(endpoints[i]);
+}
+
+// Cost of a finished path: its length plus the turns between consecutive
+// segments, priced at kTurnCostMmPerDeg. Measured on the simplified path, so it
+// reflects what the robot will actually drive, not the search graph.
+double path_cost(const NodeBuffer& path) {
+    double cost = 0.0;
+    for (int i = 1; i < path.n; ++i) {
+        cost += dist(path.pts[i - 1], path.pts[i]);
+        if (i >= 2) {
+            const double a = std::atan2(path.pts[i - 1].y - path.pts[i - 2].y,
+                                        path.pts[i - 1].x - path.pts[i - 2].x);
+            const double b =
+                std::atan2(path.pts[i].y - path.pts[i - 1].y, path.pts[i].x - path.pts[i - 1].x);
+            cost += kTurnCostMmPerDeg * angle_between(a, b);
+        }
+    }
+    return cost;
 }
 
 } // namespace
@@ -315,59 +349,75 @@ PlanOutput plan_path(const PlanInput& input) {
     const NodeBuffer& nodes = graph.nodes;
     const int n = graph.size();
 
-    std::array<double, kMaxNodes> g{};
-    std::array<int, kMaxNodes> parent{};
-    std::array<uint8_t, kMaxNodes> closed{};
-    for (int i = 0; i < n; ++i) {
-        g[i] = kInf;
-        parent[i] = -1;
-        closed[i] = 0;
-    }
-
     const int si = graph.index_of(start);
     const int gi = graph.index_of(goal);
     if (si < 0 || gi < 0) return result;
 
-    // Lazy A*: each unordered pair is tested at most once (graph.visible). Each
-    // expansion scans the still-open nodes; the prune skips pairs that cannot
+    // Turning is not free, so the search state is (came from, at) and not a single
+    // node: the cost of entering a node depends on the direction it is entered
+    // from. Row `n` is the robot's current pose, i.e. no incoming edge. Costs are
+    // float (mm, sub-micron precision), the parent is another state so 32 bits.
+    const int startRow = n;
+    const size_t stride = size_t(n);
+    std::vector<float> g(size_t(startRow + 1) * stride, float(kInf));
+    std::vector<uint32_t> parent(size_t(startRow + 1) * stride, uint32_t(0xFFFFFFFF));
+    auto state = [stride](int from, int at) { return size_t(from) * stride + size_t(at); };
+    auto heading_of = [&nodes](int a, int b) {
+        const Vec d = nodes.pts[b] - nodes.pts[a];
+        return std::atan2(d.y, d.x);
+    };
+
+    // Lazy A*: a pair is segment-tested once, its answer memoised (graph.visible).
+    // Each expansion scans the still-open nodes; the prune skips pairs that cannot
     // beat the incumbent.
     NodeHeap heap;
     double best_complete = kInf;
-    g[si] = 0.0;
-    heap.push({dist(nodes.pts[si], nodes.pts[gi]), si});
+    int goal_state = -1;
+    g[state(startRow, si)] = 0.0f;
+    heap.push({dist(nodes.pts[si], nodes.pts[gi]), int(state(startRow, si))});
     while (!heap.empty()) {
         const HeapItem top = heap.top();
         heap.pop();
-        const int u = top.node;
-        if (closed[u]) continue;
-        closed[u] = 1;
+        const int st = top.node;
+        const int u = st % n;
+        const int from = st / n;
+        const double g_u = g[size_t(st)];
         if (u == gi) {
-            best_complete = g[gi];
+            best_complete = g_u;
+            goal_state = st;
             break;
         }
         const double h_u = dist(nodes.pts[u], nodes.pts[gi]);
+        const bool has_in = (from != startRow);
+        const double head_in = has_in ? heading_of(from, u) : 0.0;
         for (int v = 0; v < n; ++v) {
-            if (v == u || closed[v]) continue;
+            if (v == u) continue;
+            const size_t sv = state(u, v);
             const double d_uv = dist(nodes.pts[u], nodes.pts[v]);
-            if (g[u] + d_uv + std::abs(dist(nodes.pts[v], nodes.pts[gi]) - h_u) >= best_complete) {
+            const double turn =
+                has_in ? kTurnCostMmPerDeg * angle_between(head_in, heading_of(u, v)) : 0.0;
+            if (g_u + d_uv + turn + std::abs(dist(nodes.pts[v], nodes.pts[gi]) - h_u) >=
+                best_complete) {
                 continue;
             }
             if (!graph.visible(u, v)) continue;
-            const double ng = g[u] + d_uv;
-            if (ng < g[v] - 1e-9) {
-                g[v] = ng;
-                parent[v] = u;
-                heap.push({ng + dist(nodes.pts[v], nodes.pts[gi]), v});
+            const double ng = g_u + d_uv + turn;
+            if (ng < double(g[sv]) - 1e-3) {
+                g[sv] = float(ng);
+                parent[sv] = uint32_t(st);
+                heap.push({ng + dist(nodes.pts[v], nodes.pts[gi]), int(sv)});
             }
         }
     }
 
     // Unreachable: the walk below would otherwise return a single point.
-    if (g[gi] == kInf) return result;
+    if (goal_state < 0) return result;
 
     NodeBuffer raw;
-    for (int c = gi; c != -1; c = parent[c]) {
-        if (raw.n < kMaxNodes) raw.pts[raw.n++] = nodes.pts[c];
+    for (int st = goal_state; st >= 0;) {
+        if (raw.n < kMaxNodes) raw.pts[raw.n++] = nodes.pts[st % n];
+        const uint32_t pst = parent[size_t(st)];
+        st = pst == uint32_t(0xFFFFFFFF) ? -1 : int(pst);
     }
     std::reverse(raw.pts.begin(), raw.pts.begin() + raw.n);
 
@@ -386,6 +436,7 @@ PlanOutput plan_path(const PlanInput& input) {
         ++result.point_count;
         if (i > 0) result.length += dist(simplified.pts[i - 1], simplified.pts[i]);
     }
+    result.cost = path_cost(simplified);
     return result;
 }
 
@@ -412,17 +463,6 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
     const NodeBuffer& nodes = graph.nodes;
     const int n = graph.size();
 
-    // Dijkstra from the start (no heuristic: one search serves every goal). Each
-    // goal node maps back to its user index so we can rank them.
-    std::array<double, kMaxNodes> g{};
-    std::array<int, kMaxNodes> parent{};
-    std::array<uint8_t, kMaxNodes> closed{};
-    for (int i = 0; i < n; ++i) {
-        g[i] = kInf;
-        parent[i] = -1;
-        closed[i] = 0;
-    }
-
     // A goal node's index -> user goal index (or -1 for routing nodes).
     std::array<int, kMaxNodes> goal_of{};
     for (int i = 0; i < n; ++i) goal_of[i] = -1;
@@ -433,48 +473,74 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
         if (gi >= 0 && goal_of[gi] < 0) goal_of[gi] = i;
     }
 
+    // Dijkstra from the start (no heuristic: one search serves every goal) over
+    // the same (came from, at) states as plan_path, so the ranking charges for
+    // turning exactly like the real plan does.
+    const int startRow = n;
+    const size_t stride = size_t(n);
+    std::vector<float> g(size_t(startRow + 1) * stride, float(kInf));
+    std::vector<uint32_t> parent(size_t(startRow + 1) * stride, uint32_t(0xFFFFFFFF));
+    auto state = [stride](int from, int at) { return size_t(from) * stride + size_t(at); };
+    auto heading_of = [&nodes](int a, int b) {
+        const Vec d = nodes.pts[b] - nodes.pts[a];
+        return std::atan2(d.y, d.x);
+    };
+
     NodeHeap heap;
 
     int remaining_goals = 0;
     for (int i = 0; i < goal_count; ++i)
         if (graph.index_of(goals[i]) >= 0) ++remaining_goals;
 
-    g[si] = 0.0;
-    heap.push({0.0, si});
+    std::array<int, kMaxGoals> goal_state{};
+    for (int& st : goal_state) st = -1;
+
+    g[state(startRow, si)] = 0.0f;
+    heap.push({0.0, int(state(startRow, si))});
     int best_goal_node = -1;
     while (!heap.empty()) {
         const HeapItem top = heap.top();
         heap.pop();
-        const int u = top.node;
-        if (closed[u]) continue;
-        closed[u] = 1;
-        // Dijkstra settles nodes in increasing distance, so the first goal node
-        // popped is the cheapest reachable goal. Settle the rest only to fill
-        // goal_cost for ranking, which the caller may use to try others.
-        if (goal_of[u] >= 0) {
+        const int st = top.node;
+        const int u = st % n;
+        const int from = st / n;
+        const double cost = double(g[size_t(st)]);
+        // Dijkstra pops states in increasing cost, so the first goal node popped is
+        // the cheapest reachable goal. Settle the rest only to fill goal_cost for
+        // ranking, which the caller may use to try others.
+        if (goal_of[u] >= 0 && goal_state[goal_of[u]] < 0) {
+            goal_state[goal_of[u]] = st;
+            out.goal_cost[goal_of[u]] = cost;
             if (best_goal_node < 0) best_goal_node = u;
             if (--remaining_goals == 0) break;
         }
+        const bool has_in = (from != startRow);
+        const double head_in = has_in ? heading_of(from, u) : 0.0;
         for (int v = 0; v < n; ++v) {
-            if (v == u || closed[v]) continue;
+            if (v == u) continue;
+            const size_t sv = state(u, v);
             const double d_uv = dist(nodes.pts[u], nodes.pts[v]);
-            if (g[u] + d_uv >= g[v]) continue;
+            // The turn only adds to the cost, so this prune stays valid.
+            if (cost + d_uv >= double(g[sv])) continue;
             if (!graph.visible(u, v)) continue;
-            g[v] = g[u] + d_uv;
-            parent[v] = u;
-            heap.push({g[v], v});
+            const double turn =
+                has_in ? kTurnCostMmPerDeg * angle_between(head_in, heading_of(u, v)) : 0.0;
+            const double ng = cost + d_uv + turn;
+            if (ng < double(g[sv]) - 1e-3) {
+                g[sv] = float(ng);
+                parent[sv] = uint32_t(st);
+                heap.push({ng, int(sv)});
+            }
         }
-    }
-
-    for (int i = 0; i < n; ++i) {
-        if (goal_of[i] >= 0) out.goal_cost[goal_of[i]] = g[i];
     }
 
     if (best_goal_node < 0) return out;
 
     NodeBuffer raw;
-    for (int c = best_goal_node; c != -1; c = parent[c]) {
-        if (raw.n < kMaxNodes) raw.pts[raw.n++] = nodes.pts[c];
+    for (int st = goal_state[goal_of[best_goal_node]]; st >= 0;) {
+        if (raw.n < kMaxNodes) raw.pts[raw.n++] = nodes.pts[st % n];
+        const uint32_t pst = parent[size_t(st)];
+        st = pst == uint32_t(0xFFFFFFFF) ? -1 : int(pst);
     }
     std::reverse(raw.pts.begin(), raw.pts.begin() + raw.n);
 
@@ -495,6 +561,7 @@ MultiPlanOutput plan_path_best(const PlanInput& input, const Vec* goals, int goa
         ++out.plan.point_count;
         if (i > 0) out.plan.length += dist(simplified.pts[i - 1], simplified.pts[i]);
     }
+    out.plan.cost = path_cost(simplified);
     return out;
 }
 

@@ -35,7 +35,11 @@ double Pathfind::goalCost(double length, double startHeading, double goalHeading
 
 pf::Polygon Pathfind::attemptShape(Attempt kind, double goalHeading) const {
     if (kind == Attempt::Disc) return pf::buildDiscHull(footprint_.hull);
-    return planner::rotate_polygon(footprint_.parts.front(), goalHeading);
+    // The hull, not the bare chassis: the geometry has to fit what the robot
+    // carries at the heading it will hold, otherwise the search routes it down a
+    // corridor where the stones only fit at some other heading, and the heading DP
+    // then has to pivot away from the goal heading and back - or give up.
+    return planner::rotate_polygon(footprint_.hull, goalHeading);
 }
 
 double Pathfind::attemptOffset(Attempt kind, double extra) const {
@@ -151,8 +155,8 @@ Pathfind::GoalPlan Pathfind::planOneGoal(const position_t& start, const position
     }
     // Keep the displayed inflation tied to the tight goal-heading footprint.
     input_.margin = 0.0;
-    input_.robot = planner::offset_polygon(
-        planner::rotate_polygon(footprint_.parts.front(), goal.a), pf::ROBOT_CLEARANCE);
+    input_.robot = planner::offset_polygon(planner::rotate_polygon(footprint_.hull, goal.a),
+                                           pf::ROBOT_CLEARANCE);
     return out;
 }
 

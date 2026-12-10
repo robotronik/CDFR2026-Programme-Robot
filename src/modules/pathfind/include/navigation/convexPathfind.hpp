@@ -42,12 +42,20 @@ struct PlanOutput {
         int point_count = 0;
         std::array<Vec, kMaxPathPoints> points{};
         double length = kInf;
+        // Length plus the priced turns: what the search actually minimises, and
+        // what a caller comparing two paths should look at.
+        double cost = kInf;
         // The goal lies inside a configuration obstacle, so it cannot be reached.
         bool goal_blocked = false;
 };
 
-// Physical table border: 22 mm-thick walls sitting just OUTSIDE the field, so
-// the playable area is exactly +/-half_x by +/-half_y (no wall intrudes).
+// Price of a turn, in mm of extra driving per degree of heading change. It makes
+// the search prefer a slightly longer route when that avoids swinging the robot
+// off the heading it already holds.
+inline constexpr double kTurnCostMmPerDeg = 1.0;
+
+// Physical table border: the walls sit just OUTSIDE the field, so the playable
+// area is exactly +/-half_x by +/-half_y (no wall intrudes).
 inline constexpr double kTableWallMm = 22.0;
 inline void border_walls(double half_x, double half_y, Polygon out[4]) {
     const double w = kTableWallMm;
@@ -67,8 +75,9 @@ struct MultiPlanOutput {
         int goal_index = -1;
         // Path to the chosen goal (empty unless found).
         PlanOutput plan{};
-        // Shortest distance from the start to each goal, kInf when unreachable.
-        // Ranking only: the caller re-plans the winner with the exact footprint.
+        // Cost (length plus turns) from the start to each goal, kInf when
+        // unreachable. Ranking only: the caller re-plans the winner with the exact
+        // footprint.
         std::array<double, kMaxGoals> goal_cost{};
 };
 

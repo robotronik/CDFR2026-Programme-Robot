@@ -37,6 +37,7 @@ ReturnFSM BuildAction::run() {
         NavReturn nav = robot.navigation.goTo(target, true);
         if (nav == NavReturn::Error) {
             // Path to the chosen zone became impossible: look for another one.
+            ++farSideFailures;
             if (!findBestConstructionZone()) {
                 LOG_ERROR("Build: no reachable construction zone left");
                 reset();
@@ -96,6 +97,7 @@ bool BuildAction::stop() {
 void BuildAction::reset() {
     state = State::Moving;
     selectedZone = -1;
+    farSideFailures = 0;
     target = {0, 0, 0};
     bestPathLength = 0;
     releaseStartTime = 0;
@@ -145,41 +147,67 @@ bool BuildAction::findBestConstructionZone() {
     bestPathLength = INFINITY;
     position_t bestTarget{0, 0, 0};
 
-    if (type == ConstructionType::Tower) {
-        for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
-            towerZone_t* zone = &robot.table.towerZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
-
-            const position_t candidate = constructionTarget(zone->pos);
-            double zonePathLength;
-            if (!robot.pathfind.plan(robotPos, candidate, path, zonePathLength)) continue;
-
-            const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
-                bestTarget = candidate;
+    // Prefer the far end, but only the far corner NEAREST to the robot: if that
+    // one is free and reachable, build there; otherwise give up on the far end
+    // and take the closest reachable zone.
+    auto choose = [&](auto* zones, int count) {
+        double farY = 0.0;
+        bool haveFar = false;
+        for (int i = 0; i < count; i++) {
+            if (zones[i].colorTeam != robot.colorTeam) continue;
+            const double v = side * zones[i].pos.y;
+            if (!haveFar || v > farY) {
+                farY = v;
+                haveFar = true;
             }
         }
-    } else {
-        for (int i = 0; i < WALL_ZONE_COUNT; i++) {
-            wallZone_t* zone = &robot.table.wallZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (!haveFar) return;
 
-            const position_t candidate = constructionTarget(zone->pos);
-            double zonePathLength;
-            if (!robot.pathfind.plan(robotPos, candidate, path, zonePathLength)) continue;
-
-            const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
-                bestTarget = candidate;
+        // Nearest free far-end corner, by straight distance to the robot.
+        int farIdx = -1;
+        double farDist = INFINITY;
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            if (std::fabs(side * z.pos.y - farY) > 1e-6) continue;
+            const double d = std::hypot(z.pos.x - robotPos.x, z.pos.y - robotPos.y);
+            if (d < farDist) {
+                farDist = d;
+                farIdx = i;
             }
         }
-    }
+        if (farIdx >= 0 && farSideFailures < 2) {
+            // Forced: build at the far end. If the planner cannot get there it
+            // says so on the way, and run() retargets from the closest zone.
+            const position_t cand = constructionTarget(zones[farIdx].pos);
+            double len = 0.0;
+            const bool ok = robot.pathfind.plan(robotPos, cand, path, len);
+            selectedZone = farIdx;
+            bestPathLength = ok ? len : std::hypot(cand.x - robotPos.x, cand.y - robotPos.y);
+            bestTarget = cand;
+            return;
+        }
+
+        // Far end not usable: closest reachable free zone.
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            const position_t cand = constructionTarget(z.pos);
+            double len = 0.0;
+            if (!robot.pathfind.plan(robotPos, cand, path, len)) continue;
+            if (selectedZone < 0 || len < bestPathLength) {
+                selectedZone = i;
+                bestPathLength = len;
+                bestTarget = cand;
+            }
+        }
+    };
+
+    if (type == ConstructionType::Tower)
+        choose(robot.table.towerZone, TOWER_ZONE_COUNT);
+    else
+        choose(robot.table.wallZone, WALL_ZONE_COUNT);
+
     if (selectedZone >= 0) target = bestTarget;
     return selectedZone >= 0;
 }

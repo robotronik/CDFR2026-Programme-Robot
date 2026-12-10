@@ -56,6 +56,11 @@ class BuildAction : public VirtualAction {
 
         State state = State::Moving;
         int selectedZone = -1; // index into wallZone (Wall/Gate) or towerZone (Tower)
+        // Failed attempts at the forced far corner. The first plan happens while the
+        // robot is still moving off the take, so it can fail from a pose the robot
+        // is about to leave; give it a second, then settle for the closest zone
+        // rather than bounce between corners for ever.
+        int farSideFailures = 0;
         position_t target{0, 0, 0};
         double bestPathLength = 0;
 
