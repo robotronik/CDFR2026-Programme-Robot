@@ -9,6 +9,7 @@
 #include "i2c/Arduino.hpp"
 #include "navigation/driveControl.hpp"
 #include "navigation/navigation.hpp"
+#include "navigation/pathfind.hpp"
 
 enum class RobotState {
     Init = 0,
@@ -46,6 +47,7 @@ class Robot {
         TableState table;
         Navigation navigation;
         ActionFSM actions;
+        Pathfind pathfind;
 
     private:
         ActuatorFace* actuatorFaces[GRIPPER_COUNT];
@@ -73,8 +75,6 @@ class Robot {
         // Per-loop sensor polling
         void pollLidar();
         void pollMat();
-        // Mirror the stones held by the six gripper faces into the planner.
-        void syncPathfindGrippers();
         // TODO: detect the opponent's action from its position.
         void opponentInAction(position_t position);
 

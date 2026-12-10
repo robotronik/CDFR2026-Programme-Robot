@@ -62,7 +62,8 @@ Robot::Robot()
       wall4(IDX_WALL4, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
-      actions(*this) {
+      actions(*this),
+      pathfind(*this) {
     // Order matches GRIPPER_POSITION: gate, tower, then wall1-4.
     actuatorFaces[0] = &gate;
     actuatorFaces[1] = &tower;
@@ -70,7 +71,7 @@ Robot::Robot()
     actuatorFaces[3] = &wall2;
     actuatorFaces[4] = &wall3;
     actuatorFaces[5] = &wall4;
-    // Only gate is wired on this robot
+    // Only the gate is wired on this robot
     wall1.disabled = true;
     wall2.disabled = true;
     wall3.disabled = true;
@@ -183,8 +184,6 @@ bool Robot::startup() {
     drive.reset();
 
     manual_init();
-    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
-                  table.wallZone, WALL_ZONE_COUNT);
 
     LOG_GREEN_INFO("Init sequence done");
     debugSound::play("start.wav");
@@ -224,19 +223,9 @@ void Robot::update() {
         pollLidar();
     pollMat();
 
-    // Test mode drives the simulated grippers itself; the real robot mirrors the
-    // stones the actuator faces actually hold so the display shows them.
-    if (!isTestMode)
-        syncPathfindGrippers();
-}
-
-void Robot::syncPathfindGrippers() {
-    // Order matches pathfind's kGrippers: wall1-4 then gate1-2.
-    const bool held[PATHFIND_GRIPPER_COUNT] = {
-        wall1.hasAnyStone(), wall2.hasAnyStone(), wall3.hasAnyStone(),
-        wall4.hasAnyStone(), gate1.hasAnyStone(), gate2.hasAnyStone(),
-    };
-    pathfindSetGrippers(held);
+    // Snapshot the world for the planner every tick, whichever sensors ran, so
+    // the planner always plans on the current world.
+    pathfind.updateWorld();
 }
 
 bool Robot::step() {
@@ -414,10 +403,6 @@ void Robot::pollLidar() {
         table.opponentPos.y = opponentPos.y;
         opponentInAction(opponentPos);
     }
-
-    pathfindSetup(table.quarry, QUARRY_ZONE_COUNT, table.looseStones, table.looseStoneCount,
-                  table.wallZone, WALL_ZONE_COUNT);
-    pathfindSetOpponent(table.opponentPos);
 }
 
 void Robot::pollMat() {
