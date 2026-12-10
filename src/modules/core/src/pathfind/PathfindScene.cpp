@@ -39,25 +39,12 @@ json polygonToJson(const pf::Polygon& poly) {
 Pathfind::Pathfind(Robot& robot) : robot_(robot) {}
 
 void Pathfind::updateWorld() {
-    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
-    grippers_ = {robot_.wall1.hasAnyStone(), robot_.wall2.hasAnyStone(),
-                 robot_.wall3.hasAnyStone(), robot_.wall4.hasAnyStone(),
-                 robot_.gate1.hasAnyStone(), robot_.gate2.hasAnyStone()};
-    // A back gripper only holds a stone when the gate on the same side does:
-    // wall3 (2) needs gate2 (5), wall4 (3) needs gate1 (4).
-    if (grippers_[2] && !grippers_[5]) grippers_[2] = false;
-    if (grippers_[3] && !grippers_[4]) grippers_[3] = false;
+    robot_.gripperHeld(grippers_.data());
+    carrying_ = robot_.isCarrying();
 
     rebuildObstacles();
     pf::collectRawObstacles(input_, raw_);
     footprint_ = pf::buildFootprint(grippers_.data());
-    carrying_ = anyGripper();
-}
-
-bool Pathfind::anyGripper() const {
-    for (bool g : grippers_)
-        if (g) return true;
-    return false;
 }
 
 // `xExtent` and `yExtent` are full side lengths, before rotation.

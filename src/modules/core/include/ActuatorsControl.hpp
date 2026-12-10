@@ -50,7 +50,7 @@ class ActuatorFace {
             for (int i = 0; i < 3; i++)
                 stones[i] = true;
         }
-        bool hasAnyStone() {
+        bool hasAnyStone() const {
             for (int i = 0; i < 3; i++)
                 if (stones[i]) return true;
             return false;

@@ -71,7 +71,6 @@ class Pathfind {
         void addObstacle(position_t center, double xExtent, double yExtent, double angleDeg,
                          ObstacleType type);
         void addCornerZones();
-        bool anyGripper() const;
 
         pf::Polygon attemptShape(Attempt kind, double goalHeading) const;
         double attemptOffset(Attempt kind, double extra) const;
