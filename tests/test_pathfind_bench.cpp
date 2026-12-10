@@ -90,7 +90,7 @@ bool test_pathfind_bench() {
     int chosen_not_reachable = 0;
     int chosen_far_from_best = 0;
     int chosen_naive_unreachable = 0;
-    double chase_ratio = 0.0; // chosen_len / best_len, accumulated
+    double chase_ratio = 0.0; // chosen_cost / best_cost, accumulated
 
     // Warm up caches/allocator so the first timed scene is not an outlier.
     for (int w = 0; w < 5; ++w) {
@@ -113,18 +113,18 @@ bool test_pathfind_bench() {
 
         // --- Naive baseline: one plan_path per goal on the same space. ---
         const auto t2 = std::chrono::steady_clock::now();
-        std::array<double, kGoalCap> naive_len{};
-        for (double& l : naive_len) l = kInf;
+        std::array<double, kGoalCap> naive_cost{};
+        for (double& c : naive_cost) c = kInf;
         int best_i = -1;
-        double best_len = kInf;
+        double best_cost = kInf;
         for (int g = 0; g < kGoalCap; ++g) {
             PlanInput one = in;
             one.goal = goals[g];
             const PlanOutput r = plan_path(one);
             if (r.found) {
-                naive_len[g] = r.length;
-                if (r.length < best_len) {
-                    best_len = r.length;
+                naive_cost[g] = r.cost;
+                if (r.cost < best_cost) {
+                    best_cost = r.cost;
                     best_i = g;
                 }
             }
@@ -146,18 +146,18 @@ bool test_pathfind_bench() {
                 ++chosen_not_reachable;
                 LOG_ERROR("Pathfind bench: scene ", s, " chose a goal with no path points");
             } else {
-                const double chosen_len = naive_len[shared.goal_index];
-                if (!std::isfinite(chosen_len)) {
+                const double chosen_cost = naive_cost[shared.goal_index];
+                if (!std::isfinite(chosen_cost)) {
                     // Shared found a path the per-goal A* did not: a baseline
                     // pruning gap, not a shared-search error.
                     ++chosen_naive_unreachable;
                 } else if (best_i >= 0) {
-                    chase_ratio += chosen_len / best_len;
+                    chase_ratio += chosen_cost / best_cost;
                     // Allow 3% slack for tie-breaking / rounding between goals.
-                    if (chosen_len > best_len * 1.03 + 1.0) {
+                    if (chosen_cost > best_cost * 1.03 + 1.0) {
                         ++chosen_far_from_best;
                         LOG_ERROR("Pathfind bench: scene ", s, " chose goal ", shared.goal_index,
-                                  " len ", chosen_len, " vs best ", best_len);
+                                  " cost ", chosen_cost, " vs best ", best_cost);
                     }
                 }
             }
@@ -174,7 +174,7 @@ bool test_pathfind_bench() {
              int(sh.p95), " us  max ", int(sh.max), " us");
     LOG_INFO("  naive   (20 calls)        : mean ", int(nv.mean), " us  p50 ", int(nv.p50), " us  p95 ",
              int(nv.p95), " us  max ", int(nv.max), " us");
-    LOG_INFO("  speedup: ", speedup, "x    chosen/best length: ", avg_chase);
+    LOG_INFO("  speedup: ", speedup, "x    chosen/best cost: ", avg_chase);
     LOG_INFO("  reachable scenes: ", reachable_scenes, "/", kScenes, "   false negatives: ",
              false_negative);
 
