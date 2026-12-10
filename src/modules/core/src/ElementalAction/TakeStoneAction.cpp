@@ -38,7 +38,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
         const int targetCount = bestPositionToTake(candidate->pos, targets);
         for (int j = 0; j < targetCount; j++) {
             double distance;
-            if (!pathfind(from, targets[j], path, distance)) {
+            if (!robot.pathfind.plan(from, targets[j], path, distance)) {
                 continue;
             }
             position_t stone = candidate->pos;

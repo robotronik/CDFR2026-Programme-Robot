@@ -4,7 +4,8 @@ target_sources(pathfind
     PRIVATE
         src/geom.cpp
         src/convexPathfind.cpp
-        src/pathfind.cpp
+        src/footprint.cpp
+        src/headingDp.cpp
 )
 
 target_include_directories(pathfind

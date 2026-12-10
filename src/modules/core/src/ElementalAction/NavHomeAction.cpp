@@ -61,7 +61,7 @@ bool NavHomeAction::available(float& reward) {
              ", position homePos x=", homePos.x,
              " y=", homePos.y,
              " a=", homePos.a);
-    if (!pathfind(robot.drive.getPosition(), homePos, path, path_length_mm)) {
+    if (!robot.pathfind.plan(robot.drive.getPosition(), homePos, path, path_length_mm)) {
         return false;
     }
     reward = (float)value / (float)path_length_mm;
