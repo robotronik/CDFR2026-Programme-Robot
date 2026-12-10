@@ -17,6 +17,9 @@ target_sources(core
         src/Strategy/ExampleStrategy.cpp
         src/navigation/driveControl.cpp
         src/navigation/navigation.cpp
+        src/pathfind/Pathfind.cpp
+        src/pathfind/PathfindScene.cpp
+        src/pathfind/PathfindTakePose.cpp
 )
 
 target_include_directories(core

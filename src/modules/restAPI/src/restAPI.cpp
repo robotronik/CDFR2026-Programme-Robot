@@ -13,7 +13,7 @@
 #include "i2c/Arduino.hpp"
 #include "lidar/Lidar.hpp"
 #include "navigation/navigation.hpp"
-#include "navigation/pathfind.hpp" // for pathfindToJson
+#include "navigation/pathfind.hpp" // for to_json(Pathfind)
 #include "vision/Cam.hpp" // for vision functions
 #include "manual_mode.hpp" // for manual mode functions
 
@@ -177,7 +177,7 @@ void RestAPI::start() {
         response["pos"] = (position_t)robot.drive.position;
         // Obstacles and the planned path, for the web display.
         json pathfinding;
-        pathfindToJson(pathfinding);
+        to_json(pathfinding, robot.pathfind);
         response["pathfinding"] = pathfinding;
 
         return crow::response(response.dump());
@@ -271,7 +271,7 @@ void RestAPI::start() {
     CROW_ROUTE(app, "/get_pathfinding")
     ([this]() {
         json response;
-        pathfindToJson(response);
+        to_json(response, robot.pathfind);
         return crow::response(response.dump());
     });
 
