@@ -40,7 +40,7 @@ pf::Polygon Pathfind::attemptShape(Attempt kind, double goalHeading) const {
 
 double Pathfind::attemptOffset(Attempt kind, double extra) const {
     switch (kind) {
-        case Attempt::Contact: return pf::CONTACT_CLEARANCE;
+        case Attempt::Contact: return 0.0;
         case Attempt::Disc: return pf::ROBOT_CLEARANCE;
         case Attempt::Driving:
         default: return pf::ROBOT_CLEARANCE + extra;
@@ -89,7 +89,7 @@ Pathfind::GoalPlan Pathfind::planOneGoal(const position_t& start, const position
         input_.margin = 0.0;
         const pf::Polygon foot = attemptShape(kind, goal.a);
         input_.robot = planner::offset_polygon(foot, attemptOffset(kind, extra));
-        input_.robot_contact = planner::offset_polygon(foot, pf::CONTACT_CLEARANCE);
+        input_.robot_contact = planner::offset_polygon(foot, 0.0);
         pf::PlanOutput attemptPlan = planner::plan_path(input_);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {
@@ -405,8 +405,7 @@ int Pathfind::planBestExact(position_t start, const position_t goals[],
             probe.robot = planner::offset_polygon(
                 planner::rotate_polygon(pf::buildChassisPolygon(), start.a), pf::ROBOT_CLEARANCE);
             probe.robot_contact = planner::offset_polygon(
-                planner::rotate_polygon(pf::buildChassisPolygon(), start.a),
-                pf::CONTACT_CLEARANCE);
+                planner::rotate_polygon(pf::buildChassisPolygon(), start.a), 0.0);
             std::array<pf::Polygon, planner::kMaxShapes> shapes;
             const int sc = planner::build_config_shapes(probe, shapes);
             for (int i = 0; i < sc; ++i)
