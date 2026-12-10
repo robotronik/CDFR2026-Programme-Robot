@@ -26,20 +26,12 @@ inline constexpr int PATHFIND_MAX_GOALS = 32;
 constexpr double PI = 3.14159265358979323846;
 
 // Hard minimum gap the real robot footprint must keep from every collider
-// (stones, walls, opponent). Paths that cannot achieve it are refused.
-inline constexpr double REQUIRED_CLEARANCE = 15.0;
+// (stones, walls, opponent). Paths that cannot achieve it are refused. Only the
+// stone actually being grabbed is exempt (contact is allowed there).
+inline constexpr double REQUIRED_CLEARANCE = 20.0;
 // The search footprint is offset a little beyond the requirement so the goal
 // heading is comfortably feasible; the heading DP then enforces the exact gap.
 inline constexpr double ROBOT_CLEARANCE = REQUIRED_CLEARANCE + 5.0;
-// Two rigid bodies parked side by side only have to not touch. Used for the take
-// pose - carried stones may end up right next to the stone being grabbed - and
-// for the parked goal sample of a plan.
-inline constexpr double CONTACT_CLEARANCE = 1.0;
-// The last stretch of an approach may use less than the driving clearance: the
-// robot has to enter the quarry cluster to reach the stone, and it does that
-// slowly. The margin tapers from the full requirement to contact over this
-// distance from the goal.
-inline constexpr double APPROACH_RELAX_MM = 250.0;
 
 
 // The robot's collision shape: the chassis plus one polygon per carried stone.

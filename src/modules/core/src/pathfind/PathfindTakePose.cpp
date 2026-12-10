@@ -72,7 +72,7 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
     // is reachable. Carried stones only have to avoid overlapping the target - two
     // rigid stones side by side is a legal pose - so this is a contact test, not
     // the driving clearance used along the path.
-    constexpr double kTakeClearance = pf::CONTACT_CLEARANCE;
+    constexpr double kTakeClearance = 0.0; // the grabbed stone may be touched
     std::vector<pf::Polygon> parts;
     for (const pf::Polygon& part : footprint_.parts)
         parts.push_back(planner::rotate_polygon(part, theta));
@@ -110,7 +110,7 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
                 placed.finalize();
                 gap = std::min(gap, planner::sat_gap(placed, ob));
             }
-            if (gap < pf::CONTACT_CLEARANCE) {
+            if (gap < 0.0) {
                 ++refusedBlocked_;
                 return false;
             }
