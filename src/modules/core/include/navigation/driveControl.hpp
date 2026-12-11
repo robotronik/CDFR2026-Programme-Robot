@@ -19,7 +19,7 @@ class DriveControl : private drive_interface {
         bool is_enabled = false;
         bool is_slow_mode = false;
 
-        // Sets the target position, true when done
+        // Follows the path, true when the goal is reached
         bool drive(position_t pos[], int n, bool is_slow_mode = false, bool complete_stop = true);
 
         // Updates the motion and target
@@ -37,6 +37,9 @@ class DriveControl : private drive_interface {
 
         void logStatus();
 
+        // True while the wheels are slipping (e.g. pushing against a wall).
+        bool getSlip();
+
         void stopMotion();
 
         void setLinearScalar(float scalar);
@@ -49,4 +52,8 @@ class DriveControl : private drive_interface {
         position_t getOffset();
 
         void reset();
+
+    private:
+        void sendVelocityTarget(bool arrive_mode, double vx, double vy, double va,
+                                double accel, double angular_accel, const position_t& goal);
 };
