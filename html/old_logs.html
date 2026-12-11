@@ -17,6 +17,12 @@
     <script src="js/bootstrap.bundle.min.js"></script>
 
     <script>
+        function formatSize(bytes) {
+            if (bytes < 1024) return bytes + ' B';
+            if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+            return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        }
+
         async function loadLogs() {
             try {
                 let response = await fetch('/get_old_logs');
@@ -33,7 +39,7 @@
                 logList.innerHTML = data["logs"].map(log =>
                     `<a class="list-group-item list-group-item-action d-flex justify-content-between" href="/logs/${log.id}">
                         <span>mainLog_${log.id}</span>
-                        <span class="text-secondary">${log.last_write}</span>
+                        <span class="text-secondary">${log.last_write} (${formatSize(log.size)})</span>
                     </a>`
                 ).join('');
             } catch (error) {
