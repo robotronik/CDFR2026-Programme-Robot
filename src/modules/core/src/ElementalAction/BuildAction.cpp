@@ -73,7 +73,6 @@ void BuildAction::reset() {
     releaseStartTime = 0;
     releaseStarted = false;
     step = 0;
-    gateStepStartTime = 0;
     gateTarget = {0, 0, 0};
 }
 

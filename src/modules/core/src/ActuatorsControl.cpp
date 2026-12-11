@@ -182,8 +182,10 @@ bool ActuatorFace::dropStone(int index) {
 }
 
 // θ2 (deg, 0 = arm pointing down) for a tilt θ1 (deg, 0 flat .. 90 up); NaN if out of reach
-static double armAngle(double theta1) {
-    constexpr double L1 = 320 + 20, L3 = 212.6, L4 = 52, L5 = 76, L6 = 42.75, L7 = 56, L8 = 220, d = 86.75;
+static double armAngle(double theta1, bool makeGate = false) {
+    constexpr double L1 = 320 + 20, L4 = 52, L5 = 76, L6 = 42.75, L8 = 220, d = 86.75;
+    const double L3 = makeGate ? 212.6 - 20 : 212.6; // rotation centre is lower for the gate
+    const double L7 = makeGate ? 56 - 20 : 56;       // linear arm height
     const double t = theta1 * DEG_TO_RAD;
     const double e = d - L6;
     const double v = L8 + L7 - L3 * std::cos(t) - L1 / 2 * std::sin(t);
@@ -191,7 +193,7 @@ static double armAngle(double theta1) {
     return (std::atan2(e, v) + std::acos((L4 * L4 - L5 * L5 + r2) / (2 * L4 * std::sqrt(r2)))) * RAD_TO_DEG;
 }
 
-bool ActuatorFace::rotate(int position) {
+bool ActuatorFace::rotate(int position, bool makeGate) {
     constexpr int SPEED = 100;
     constexpr int ARM_DOWN = 0;
     constexpr int ARM_TOWER_END = 20; // servo 2 once the tower rotation is done
@@ -201,13 +203,12 @@ bool ActuatorFace::rotate(int position) {
         return false;
     }
     if (position == 2) { // Graal
-        rotateSequenceStep = 0;
         return actuator.moveServoAndWait(idx.servoIdx[0], 0, SPEED);
     }
 
-    // 0: box flat (servo 180), 1: tower (servo 90). θ1 moves 5° at a time, the arm follows.
+    // 0: box flat (servo 180), 1: tower (servo 90). θ1 moves 10° at a time, the arm follows.
     const int theta1 = rotateSequenceStep * 10;
-    const double theta2 = armAngle(theta1);
+    const double theta2 = armAngle(theta1, makeGate);
     // Out of reach (NaN): arm at servo max, θ1 keeps moving
     // Clamp: the servo stops at 180, a target above it never reads back and blocks the sequence
     int armCommand = std::isnan(theta2) ? 180 : std::min(180, ARM_DOWN + (int)std::lround(theta2));
@@ -245,17 +246,4 @@ bool Gate::flipBlock(int position) {
     }
 
     return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
-}
-
-bool ActuatorFace::MinPositionArmTower(int position) {
-    constexpr int POSITIONS[3] = {10,  // Position 0 : Min position
-                                  90, // Position 1 : Middle Position
-                                  180}; // Position 2 : Max Position
-    
-    if (position < 0 || position > 2) {
-        LOG_ERROR("Invalid gate arm position: ", position);
-        return false;
-    }
-
-    return actuator.moveServoAndWait(idx.servoIdx[2], POSITIONS[position], 360);
 }
