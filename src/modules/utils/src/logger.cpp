@@ -225,7 +225,7 @@ std::vector<LogFileInfo> log_main_list_files() {
 
         try {
             const int id = std::stoi(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size()));
-            logs.push_back({id, buffer});
+            logs.push_back({id, buffer, static_cast<long long>(st.st_size)});
         } catch (const std::exception&) {
         }
     }

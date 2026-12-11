@@ -44,6 +44,7 @@ void log_main(std::optional<Color> color, const std::string& message);
 struct LogFileInfo {
     int id;
     std::string lastWrite;
+    long long size;
 };
 
 // Logger state helpers for API/UI usage.
