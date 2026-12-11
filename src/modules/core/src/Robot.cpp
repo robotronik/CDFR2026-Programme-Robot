@@ -296,7 +296,8 @@ bool Robot::step() {
             LOG_GREEN_INFO("TEST");
         }
 
-        runTests();
+        if (runTests())
+            shouldExit = true;
         break;
     }
     case RobotState::Manual: {
@@ -341,7 +342,7 @@ bool Robot::step() {
     }
     if (stopRequested)
         nextState = RobotState::Fin;
-    else if (isTestMode && currentState != RobotState::Fin)
+    else if ((isTestMode || unitTestMode) && currentState != RobotState::Fin)
         nextState = RobotState::Test;
 
     isStateInit = false;
@@ -353,11 +354,165 @@ bool Robot::step() {
     return shouldExit;
 }
 
-void Robot::runTests() {
-    /*
-        * Call test functions here.
-        * They will be executed in loop until the program is stopped.
-    */
+namespace {
+
+// ------------------------------------------------------
+//                HARDWARE CHECKS (HIL)
+// ------------------------------------------------------
+// Read-only bench checks: the camera is started and its controls are written,
+// the lidar motor is spun up to produce a scan, and both boards are queried.
+// No actuator motion is commanded.
+
+constexpr int FRAME_TIMEOUT_MS = 5000;
+constexpr int LIDAR_TIMEOUT_MS = 5000;
+constexpr int LIDAR_MIN_POINTS = 50;
+constexpr double LIDAR_MAX_RANGE_MM = 12000.0;
+
+int checkFailures = 0;
+
+bool check(const char* name, bool ok) {
+    if (ok) {
+        LOG_GREEN_INFO("HIL PASS  ", name);
+    } else {
+        LOG_ERROR("HIL FAIL  ", name);
+        checkFailures++;
+    }
+    return ok;
+}
+
+void skip(const char* name) {
+    LOG_WARNING("HIL SKIP  ", name);
+}
+
+bool sameFloat(float a, float b) {
+    return std::fabs(a - b) < 1e-5f;
+}
+
+bool waitForFrame(Cam& cam) {
+    std::vector<uchar> jpeg;
+    const unsigned long start = _millis();
+    while (_millis() - start < FRAME_TIMEOUT_MS) {
+        if (cam.getRawPreview(jpeg) && !jpeg.empty())
+            return true;
+        usleep(50 * 1000);
+    }
+    return false;
+}
+
+void testCamera(Cam& cam) {
+    cam.start();
+    if (!check("camera: a frame arrives", waitForFrame(cam)))
+        return;
+
+    // Write the three hardware controls, then check that the values read back
+    // and that frames still arrive. The previous values are restored so the
+    // bench is left as it was found.
+    const float ev = cam.getExposureValue();
+    const float contrast = cam.getContrast();
+    const float brightness = cam.getBrightness();
+
+    cam.setExposureValue(ev + 1.0f);
+    cam.setContrast(contrast + 0.2f);
+    cam.setBrightness(brightness + 0.1f);
+
+    check("camera: exposure value round-trip", sameFloat(cam.getExposureValue(), ev + 1.0f));
+    check("camera: contrast round-trip", sameFloat(cam.getContrast(), contrast + 0.2f));
+    check("camera: brightness round-trip", sameFloat(cam.getBrightness(), brightness + 0.1f));
+    check("camera: frames still arrive after a control change", waitForFrame(cam));
+
+    cam.setExposureValue(ev);
+    cam.setContrast(contrast);
+    cam.setBrightness(brightness);
+}
+
+void testLidar(Lidar& lidar, bool lidarEnabled) {
+    if (!lidarEnabled) {
+        skip("lidar: not enabled on this target");
+        return;
+    }
+    lidar.startSpin();
+
+    bool gotScan = false;
+    const unsigned long start = _millis();
+    while (_millis() - start < LIDAR_TIMEOUT_MS) {
+        if (lidar.getData() && lidar.count > 0) {
+            gotScan = true;
+            break;
+        }
+        usleep(50 * 1000);
+    }
+    lidar.stopSpin();
+
+    if (!check("lidar: a scan arrives", gotScan))
+        return;
+
+    check("lidar: point count is not empty", lidar.count > 0 && lidar.count <= SIZEDATALIDAR);
+
+    // Only the ranges the sensor can actually measure are meaningful; a bench
+    // with little in view still yields a few of them.
+    int plausible = 0;
+    double shortest = LIDAR_MAX_RANGE_MM;
+    double longest = 0.0;
+    for (int i = 0; i < lidar.count; i++) {
+        const double dist = lidar.data[i].dist;
+        if (dist > 0.0 && dist <= LIDAR_MAX_RANGE_MM) {
+            plausible++;
+            if (dist < shortest) shortest = dist;
+            if (dist > longest) longest = dist;
+        }
+    }
+    LOG_INFO("HIL lidar: ", lidar.count, " points, ", plausible,
+             " with a plausible range (", shortest, " .. ", longest, " mm)");
+
+    check("lidar: enough plausible ranges", plausible >= LIDAR_MIN_POINTS);
+    check("lidar: ranges are not all identical", longest > shortest);
+}
+
+void testI2c(Arduino& arduino, DriveControl& drive, bool emulatingI2c) {
+    if (emulatingI2c) {
+        skip("i2c: boards are emulated on this target");
+        return;
+    }
+
+    // Arduino board: read-only queries, nothing is commanded to move.
+    bool sensor = false;
+    check("i2c: arduino answers (sensor read)", arduino.readSensor(BUTTON_SENSOR_NUM, sensor));
+
+    int32_t stepper = 0;
+    check("i2c: arduino answers (stepper read)", arduino.getStepper(stepper, STEPPER_NUM_2));
+
+    int servo = 0;
+    check("i2c: arduino answers (servo read)", arduino.getServo(SERVO_CLAW_CLOSE_1, servo));
+
+    // Drive board: update() reads the motion and the target over I2C.
+    drive.update();
+    LOG_INFO("HIL drive: position (", drive.position.x, ", ", drive.position.y, ", ",
+             drive.position.a, ")");
+    check("i2c: drive board answers (motion read)",
+          std::isfinite(drive.position.x) && std::isfinite(drive.position.y) &&
+              std::isfinite(drive.position.a));
+}
+
+} // namespace
+
+bool Robot::runTests() {
+    // TEST is also the host API-test state, which runs no hardware checks.
+    if (!unitTestMode)
+        return false;
+
+    static bool alreadyRun = false;
+    if (alreadyRun)
+        return false;
+    alreadyRun = true;
+
+    LOG_GREEN_INFO("===== HIL hardware checks =====");
+    testCamera(sensor.cam);
+    testLidar(sensor.lidar, isLidarEnabled);
+    testI2c(arduino, drive, isEmulatingI2C);
+    LOG_GREEN_INFO("===== HIL hardware checks done: ", checkFailures, " failure(s) =====");
+
+    // shutting down stops the camera and the lidar for us.
+    return true;
 }
 
 void Robot::pollLidar() {

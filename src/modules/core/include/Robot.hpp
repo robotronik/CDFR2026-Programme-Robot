@@ -54,7 +54,8 @@ class Robot {
         RobotState currentState = RobotState::Init;
         RobotState nextState = RobotState::Init;
         bool isStateInit = true;
-        void runTests();
+        // Returns true once the bench checks are done, so the app exits.
+        bool runTests();
 
         // Pending requests from the API thread, drained on the main thread.
         std::mutex requestMutex;
@@ -92,6 +93,8 @@ class Robot {
 
         // Run the test loop instead of the match state machine.
         bool isTestMode = false;
+        // Set by --unit-test: the TEST state runs the bench checks once and exits.
+        bool unitTestMode = false;
         bool isLidarEnabled = true;
         bool isEmulatingI2C = false;
 
