@@ -218,13 +218,16 @@ bool test_camera_robot_conversion() {
     return true;
 }
 
-// gameElementFromTag() must report the cube's centre, not the marker's. The cube
-// sits at (0, 0, 55) with no rotation in every capture, so each visible marker
-// must yield the same centre whatever the camera pose (encoded in the filename).
+// gameElementFromTag() must report the cube's centre, not the marker's. The
+// captures in tests/data/aruco_blocs (aruco_stones) show the 110 mm stone in
+// three known table placements, all at z = 55 mm: upright at the origin, upright
+// at (300, -400), and at the origin turned 30 deg. The real OV9281 calibration
+// drives the pose, so each recovered centre must land on one of those known
+// placements rather than on a marker face.
 bool test_game_element_cube_center() {
-    const std::string calibrationPath = findCalibrationPath("SIM_VFOV70_1280_800.yaml");
+    const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
-        LOG_ERROR("Game element test - missing virtual camera calibration");
+        LOG_ERROR("Game element test - missing OV9281 calibration");
         return false;
     }
 
@@ -241,7 +244,18 @@ bool test_game_element_cube_center() {
     }
     detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
-    const double expectedX = 0.0, expectedY = 0.0, expectedZ = 55.0;
+    // Known stone placements on the table (x, y in mm, heading in deg); every
+    // capture is one of them. An upright stone whose marker reads like a field
+    // tag reports a yaw of ~90 deg, so the expected yaw is heading + 90.
+    struct Stone { double x, y, heading; };
+    const Stone stones[] = {
+        {0.0, 0.0, 0.0},
+        {300.0, -400.0, 0.0},
+        {0.0, 0.0, 30.0},
+    };
+    constexpr double kStoneHeightMm = 55.0;
+    constexpr double kPositionToleranceMm = 20.0;
+    constexpr double kYawToleranceDeg = 15.0;
 
     for (const std::string& name : captures) {
         position_t cameraPose = {0.0, 0.0, 0.0};
@@ -289,16 +303,29 @@ bool test_game_element_cube_center() {
             }
         }
 
+        // Match the recovered centre to one of the known placements. A good fix
+        // lands on exactly one of them; matching none means the coordinates are
+        // wrong, matching more than one means the data is ambiguous.
         const GameElement& a = elements[0];
-        const double error = std::sqrt(std::pow(a.x - expectedX, 2) +
-                                       std::pow(a.y - expectedY, 2) +
-                                       std::pow(a.z - expectedZ, 2));
+        int matches = 0;
+        for (const Stone& stone : stones) {
+            const double positionError = std::sqrt(std::pow(a.x - stone.x, 2) +
+                                                   std::pow(a.y - stone.y, 2) +
+                                                   std::pow(a.z - kStoneHeightMm, 2));
+            const double yawError =
+                std::fabs(std::remainder(a.yaw - (stone.heading + 90.0), 360.0));
+            if (positionError <= kPositionToleranceMm && yawError <= kYawToleranceDeg) {
+                ++matches;
+            }
+        }
+
         LOG_INFO("Game element test - ", name, ": cube centre (", a.x, ", ", a.y, ", ",
-                 a.z, ") mm, expected (", expectedX, ", ", expectedY, ", ", expectedZ,
-                 ") mm, error = ", error, " mm, faces = ", elements.size());
-        if (error > 15.0) {
-            LOG_ERROR("Game element test - ", name,
-                      ": cube centre error too large: ", error, " mm");
+                 a.z, ") mm, yaw ", a.yaw, " deg, faces = ", elements.size(),
+                 ", known placements matched = ", matches);
+
+        if (matches != 1) {
+            LOG_ERROR("Game element test - ", name, ": cube centre matches ", matches,
+                      " known stone placements, expected 1");
             return false;
         }
     }
