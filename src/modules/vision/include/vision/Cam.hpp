@@ -24,20 +24,21 @@ constexpr double GAME_ELEMENT_TAG_MM = 80.0;
 
 // A game element (110 mm cube) on the table: its planar pose, stacking level and
 // whether it stands on an edge. `pos` is in millimetres and degrees; `pos.a` is
-// the stone heading (the marker's own yaw minus the 90 deg marker offset).
+// the stone heading.
 struct GameElement {
     position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
     int heightLevel = 0;              // 0..3: a flat stone sits at z = 55 + level*110 mm
-    bool vertical = false;            // standing on an edge (marked face turned upward)
+    bool vertical = false;            // standing on an edge (marker's x axis vertical)
 };
 
 // Fills `element` from a cube pose in the table frame: x/y/z in mm, the marker
-// yaw in deg and the marker normal's z in the table frame. Sets the planar pose
-// (heading = yaw - 90), the vertical flag (normal far from horizontal) and the
-// stacking level (from z; 0 when vertical, since a vertical stone stands on the
-// table at z = 0).
+// yaw in deg and the z component of the marker's x axis in the table frame. Sets
+// the vertical flag (the x axis turned vertical, i.e. the stone standing on an
+// edge), the planar pose (heading = yaw - 90 for a flat stone, yaw otherwise) and
+// the stacking level (from z; 0 when vertical, since a vertical stone stands on
+// the table at z = 0).
 void fillGameElement(GameElement& element, double x, double y, double z, double yaw,
-                     double normalZ);
+                     double markerAxisZ);
 
 // Table-pose conversion between the camera frame and the robot frame, which are
 // offset by (OFFSET_CAM_X, OFFSET_CAM_Y) and OFFSET_CAM_A.

@@ -273,13 +273,16 @@ bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
 }
 
 void fillGameElement(GameElement& element, double x, double y, double z, double yaw,
-                     double normalZ) {
-    element.pos = {x, y, vision::normalizeAngle(yaw - 90.0)};
+                     double markerAxisZ) {
+    // A flat stone has the marker's x axis horizontal; standing on an edge turns
+    // that axis vertical (cos 45 deg = 0.7 cutoff). The test's flat captures read
+    // |xaxis.z| < 0.02, the vertical one ~1.
+    constexpr double kVerticalAxisZ = 0.7;
+    element.vertical = std::fabs(markerAxisZ) > kVerticalAxisZ;
 
-    // The marked face's outward normal is roughly horizontal on a flat stone and
-    // roughly vertical on one standing on an edge (cos 45 deg = 0.7 cutoff).
-    constexpr double kVerticalNormalZ = 0.7;
-    element.vertical = std::fabs(normalZ) > kVerticalNormalZ;
+    // On a flat stone the marker yaw sits 90 deg off the stone heading; a vertical
+    // stone's heading is the yaw itself.
+    element.pos = {x, y, vision::normalizeAngle(element.vertical ? yaw : yaw - 90.0)};
 
     // A flat stone at level n sits at z = 55 + 110n; a vertical stone stands on
     // the table (z = 0), i.e. level 0.
@@ -313,11 +316,12 @@ bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
     const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
     const cv::Vec3d cubePosition = tagPosition - (GAME_ELEMENT_SIDE_MM / 2.0) * normal;
 
-    // Heading of the marker's x axis in the table frame; fillGameElement applies
-    // the 90 deg marker offset and the normal's tilt for the vertical flag.
+    // The marker's x axis in the table frame: horizontal on a flat stone, turned
+    // vertical when it stands on an edge. fillGameElement uses its z component to
+    // flag vertical and to pick the heading convention.
     const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * vision::kRadToDeg;
     fillGameElement(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
-                    elementToTable(2, 2));
+                    elementToTable(2, 0));
     return true;
 }
 

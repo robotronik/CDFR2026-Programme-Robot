@@ -218,12 +218,12 @@ bool test_camera_robot_conversion() {
     return true;
 }
 
-// gameElementFromTag() must report the cube's centre, not the marker's. The
-// captures in tests/data/aruco_blocs (aruco_stones) show the 110 mm stone in
-// three known table placements, all lying flat on the table (level 0): upright
-// at the origin, upright at (300, -400), and at the origin turned 30 deg. The
-// real OV9281 calibration drives the pose, so each recovered element must land on
-// one of those known placements rather than on a marker face.
+// gameElementFromTag() must report the cube's centre and its derived level and
+// vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show the
+// 110 mm stone in known table placements: flat (level 0) at the origin, flat at
+// (300, -400), flat at the origin turned 30 deg, and one standing on an edge
+// (vertical) at the origin. The real OV9281 calibration drives the pose, so each
+// recovered element must land on exactly one placement.
 bool test_game_element_cube_center() {
     const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
@@ -244,16 +244,18 @@ bool test_game_element_cube_center() {
     }
     detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
-    // Known stone placements on the table (x, y in mm, heading in deg); every
-    // capture is one of them. pos.a is the stone heading, so the expected
-    // heading is the placement heading; a flat stone reads level 0, not vertical.
+    // Known stone placements on the table (x, y in mm, heading in deg). `vertical`
+    // tells the flat and the standing stone at the origin apart. Every capture is
+    // one of them, all at level 0.
     struct stone_t {
         double x, y, heading;
+        bool vertical;
     };
     const stone_t stones[] = {
-        {0.0, 0.0, 0.0},
-        {300.0, -400.0, 0.0},
-        {0.0, 0.0, 30.0},
+        {0.0, 0.0, 0.0, false},
+        {300.0, -400.0, 0.0, false},
+        {0.0, 0.0, 30.0, false},
+        {0.0, 0.0, 0.0, true},
     };
     constexpr double kPositionToleranceMm = 20.0;
     constexpr double kYawToleranceDeg = 15.0;
@@ -314,7 +316,7 @@ bool test_game_element_cube_center() {
             const double headingError =
                 std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
             if (positionError <= kPositionToleranceMm && headingError <= kYawToleranceDeg &&
-                a.heightLevel == 0 && !a.vertical) {
+                a.heightLevel == 0 && a.vertical == stone.vertical) {
                 ++matches;
             }
         }
