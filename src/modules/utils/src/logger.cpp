@@ -1,5 +1,6 @@
 #include "utils/logger.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -201,4 +202,46 @@ std::string log_main_get_screen() {
         result << line << '\n';
     }
     return result.str();
+}
+
+std::vector<LogFileInfo> log_main_list_files() {
+    std::vector<LogFileInfo> logs;
+    std::error_code ec;
+    const std::string prefix = state().baseName + "_";
+    const std::string suffix = ".log";
+    std::filesystem::directory_iterator it(resolveLogPath(LOG_PATH), ec);
+    for (const auto& entry : it) {
+        if (!entry.is_regular_file()) continue;
+        const std::string name = entry.path().filename().string();
+        if (name.rfind(prefix, 0) != 0 || name.size() <= prefix.size() + suffix.size()) continue;
+        if (name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+
+        struct stat st;
+        if (stat(entry.path().c_str(), &st) != 0) continue;
+
+        struct tm date = *localtime(&st.st_mtime);
+        char buffer[32];
+        strftime(buffer, sizeof(buffer), "%Y-%m-%d %H:%M:%S", &date);
+
+        try {
+            const int id = std::stoi(name.substr(prefix.size(), name.size() - prefix.size() - suffix.size()));
+            logs.push_back({id, buffer, static_cast<long long>(st.st_size)});
+        } catch (const std::exception&) {
+        }
+    }
+    std::sort(logs.begin(), logs.end(), [](const LogFileInfo& a, const LogFileInfo& b) {
+        return a.lastWrite != b.lastWrite ? a.lastWrite > b.lastWrite : a.id > b.id;
+    });
+    return logs;
+}
+
+std::optional<std::string> log_main_read(int id) {
+    std::ifstream in(resolveLogPath(LOG_PATH) + "/" + state().baseName + "_" + std::to_string(id) + ".log",
+                     std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::ostringstream buffer;
+    buffer << in.rdbuf();
+    return buffer.str();
 }
