@@ -4,9 +4,10 @@
 
 class Arduino;
 
-// Can gripper face `face` (wall1-4, gate1-2) pick up a new stone, given which
-// faces currently hold one? The face must be empty, and a back wall only after
-// the gate on the same side is holding a stone (wall3 needs gate2, wall4 gate1).
+// Can gripper face `face` (gate, tower, wall1-4) pick up a new stone, given
+// which faces currently hold one? The face must be empty, and a back wall only
+// after the gate on the same side is holding a stone (wall3 needs the tower,
+// wall4 the gate).
 bool gripperAvailable(int face, const bool held[GRIPPER_COUNT]);
 
 class ActuatorsControl {

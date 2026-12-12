@@ -78,15 +78,15 @@ Robot::Robot()
 Robot::~Robot() = default;
 
 void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
-    held[0] = wall1.hasAnyStone();
-    held[1] = wall2.hasAnyStone();
-    held[2] = wall3.hasAnyStone();
-    held[3] = wall4.hasAnyStone();
-    held[4] = gate1.hasAnyStone();
-    held[5] = gate2.hasAnyStone();
+    held[0] = gate.hasAnyStone();
+    held[1] = tower.hasAnyStone();
+    held[2] = wall1.hasAnyStone();
+    held[3] = wall2.hasAnyStone();
+    held[4] = wall3.hasAnyStone();
+    held[5] = wall4.hasAnyStone();
     // A back face only holds a stone when the gate on the same side does.
-    if (held[2] && !held[5]) held[2] = false;
-    if (held[3] && !held[4]) held[3] = false;
+    if (held[4] && !held[1]) held[4] = false;
+    if (held[5] && !held[0]) held[5] = false;
 }
 
 bool Robot::isCarrying() const {
