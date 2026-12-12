@@ -2,6 +2,10 @@
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
 #include "utils/logger.hpp"
+#include "utils/utils.h"
+#include <math.h>
+
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
 
 ActuatorsControl::ActuatorsControl(Arduino& arduino)
     : arduino(arduino) {
@@ -40,14 +44,14 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 //                  PUMP CONTROL
 // ------------------------------------------------------
 
-bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
-    if (pumpIdx <= 0) return true;
-    return arduino.writeSensor(pumpIdx, state);
+void ActuatorsControl::setPumpState(bool state, int pumpIdx) {
+    if (pumpIdx <= 0) return;
+    arduino.writeSensor(pumpIdx, state);
 }
 
-bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
-    if (electroIdx <= 0) return true;
-    return arduino.writeSensor(electroIdx, state);
+void ActuatorsControl::setElectroState(bool state, int electroIdx) {
+    if (electroIdx <= 0) return;
+    arduino.writeSensor(electroIdx, state);
 }
 // ------------------------------------------------------
 //                   STEPPER CONTROL
@@ -113,28 +117,52 @@ void ActuatorsControl::disableActuators() {
 // ------------------------------------------------------
 
 bool Wall::home() {
-    disableElectro();
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
     return deployBackGripper(false);
 }
 
-bool ActuatorFace::releaseStone() {
-    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) 
-        return false;
+bool ActuatorFace::releaseStone(int index) {
+    if (!enableElectro(index)) return false;
+    actuator.setPumpState(false, idx.pumpIdx);
     clearStones();
     return true;
 }
 
 bool ActuatorFace::grabStone() {
-    return disableElectro() && actuator.setPumpState(true, idx.pumpIdx);
+    disableAllElectro();
+    actuator.setPumpState(true, idx.pumpIdx);
+    return true;
 }
 
-bool ActuatorFace::enableElectro() {
-    return actuator.setElectroState(true, idx.electroIdx[0]);
+bool ActuatorFace::enableElectro(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    actuator.setElectroState(true, idx.electroIdx[index]);
+    return true;
 }
 
-bool ActuatorFace::disableElectro() {
-    return actuator.setElectroState(false, idx.electroIdx[0]);
+bool ActuatorFace::disableElectro(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    actuator.setElectroState(false, idx.electroIdx[index]);
+    return true;
+}
+
+bool ActuatorFace::enableAllElectro() {
+    for (int i = 0; i < 3; i++)
+        actuator.setElectroState(true, idx.electroIdx[i]);
+    return true;
+}
+
+bool ActuatorFace::disableAllElectro() {
+    for (int i = 0; i < 3; i++)
+        actuator.setElectroState(false, idx.electroIdx[i]);
+    return true;
 }
 
 bool ActuatorFace::deployBackGripper(bool state) {
@@ -145,34 +173,77 @@ bool ActuatorFace::deployBackGripper(bool state) {
 // ------------------------------------------------------
 
 bool Tower::home() {
-    disableElectro();
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
 bool ActuatorFace::dropStone(int index) {
-    if (!actuator.setElectroState(true, idx.electroIdx[index])) 
+    if (index < 0 || index >= 3) {
+        LOG_INFO("Invalid stone index: ", index);
         return false;
+    }
+    actuator.setElectroState(true, idx.electroIdx[index]);
     setStone(index, false);
-    if (!hasAnyStone()) 
+    if (!hasAnyStone())
         actuator.setPumpState(false, idx.pumpIdx);
-    bool ok = true;
-    for (int i = 0; i < 3; i++)
-        ok = actuator.setElectroState(false, idx.electroIdx[i]) && ok;
-    return ok;
+    return true;
+}
+
+// Release the three carried stones at the same time: first state opens the
+// electrovalves, the second one closes them once the release time is over.
+bool ActuatorFace::dropAllStonesAndWait() {
+    if (dropAllStep == 0) {
+        dropStone(0);
+        dropStone(1);
+        dropStone(2);
+        dropAllStartTime = _millis();
+        dropAllStep = 1;
+        return false;
+    }
+    if (_millis() - dropAllStartTime < RELEASE_WAIT_MS) return false;
+    disableAllElectro();
+    dropAllStep = 0;
+    return true;
+}
+
+// θ2 (deg, 0 = arm pointing down) for a tilt θ1 (deg, 0 flat .. 90 up); NaN if out of reach
+static double armAngle(double theta1) {
+    constexpr double L1 = 320 + 20, L4 = 52, L5 = 76, L6 = 42.75, L8 = 220, d = 86.75, L3 = 212.6, L7 = 56;
+    const double t = theta1 * DEG_TO_RAD;
+    const double e = d - L6;
+    const double v = L8 + L7 - L3 * cos(t) - L1 / 2 * sin(t);
+    const double r2 = e * e + v * v;
+    return (atan2(e, v) + acos((L4 * L4 - L5 * L5 + r2) / (2 * L4 * sqrt(r2)))) * RAD_TO_DEG;
 }
 
 bool ActuatorFace::rotate(int position) {
-    constexpr int ANGLES[3] = {180, // Position 0 : Initial position
-                               90,  // Position 1 : Tower Position
-                               0};  // Position 2 : Gate Position
+    constexpr int TOWER_POSITION_STEP = 9;
+    constexpr int TOWER_ROTATION_EXTRA_DEGREES = 5;
+    constexpr int ARM_LOW_POSITION = 20;
 
     if (position < 0 || position > 2) {
         LOG_ERROR("Invalid tower position: ", position);
         return false;
     }
+    if (position == 2) // Graal
+        return actuator.moveServoAndWait(idx.servoIdx[0], 0, 360); //position servo Graal : 0°
+    const int tiltAngle = rotateSequenceStep * 10;
+    const double calculatedArmAngle = armAngle(tiltAngle);
+    int armCommand = isnan(calculatedArmAngle) ? 180 : MIN(180, (int)lround(calculatedArmAngle));
+    const bool atTarget = position == 1 ? rotateSequenceStep == TOWER_POSITION_STEP : rotateSequenceStep == 0;
+    if (atTarget) armCommand = ARM_LOW_POSITION;
 
-    return actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[position], 50);
+    const int towerOffset = rotateSequenceStep == TOWER_POSITION_STEP ? TOWER_ROTATION_EXTRA_DEGREES : 0;
+    const int rotationServoTarget = 180 - tiltAngle - towerOffset;
+    const bool rotationDone = actuator.moveServoAndWait(idx.servoIdx[0], rotationServoTarget, 360);
+    const bool armDone = actuator.moveServoAndWait(idx.servoIdx[2], armCommand, 360);
+    if (!rotationDone || !armDone) return false;
+
+    // Finish at the target, otherwise advance one step toward it.
+    if (atTarget) return true;
+    rotateSequenceStep += position == 1 ? 1 : -1;
+    return false;
 }
 
 // ------------------------------------------------------
@@ -180,22 +251,7 @@ bool ActuatorFace::rotate(int position) {
 // ------------------------------------------------------
 
 bool Gate::home() {
-    disableElectro();
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
-    bool a = rotate(0);
-    bool b = flipBlock(0);
-    return a && b;
-}
-
-bool Gate::flipBlock(int position) {
-    constexpr int ANGLES[3] = {90, // Position 0 : Initial position
-                               60,  // Position 1 : Gate Position
-                               20};  // Position 2 : Graal Position
-
-    if (position < 0 || position > 2) {
-        LOG_ERROR("Invalid gate block flip position: ", position);
-        return false;
-    }
-
-    return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
+    return rotate(0);
 }

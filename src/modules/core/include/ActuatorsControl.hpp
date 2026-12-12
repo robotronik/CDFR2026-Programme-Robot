@@ -7,8 +7,8 @@ class Arduino;
 class ActuatorsControl {
     public:
         ActuatorsControl(Arduino& arduino);
-        bool setPumpState(bool state, int pumpIdx);
-        bool setElectroState(bool state, int electroIdx);
+        void setPumpState(bool state, int pumpIdx);
+        void setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
         bool moveColumnsElevator(int level);
         bool homeActuators();
@@ -50,12 +50,15 @@ class ActuatorFace {
             return false;
         }
 
-        bool releaseStone();
+        bool releaseStone(int index);
         bool grabStone();
-        bool enableElectro();
-        bool disableElectro();
+        bool enableElectro(int index);
+        bool disableElectro(int index);
+        bool enableAllElectro();
+        bool disableAllElectro();
         bool deployBackGripper(bool state);
         bool dropStone(int index);
+        bool dropAllStonesAndWait();
         bool rotate(int position);
 
         virtual bool home() = 0;
@@ -63,6 +66,13 @@ class ActuatorFace {
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
+
+    private:
+        static constexpr unsigned long RELEASE_WAIT_MS = 200;
+
+        int rotateSequenceStep = 0;
+        int dropAllStep = 0;
+        unsigned long dropAllStartTime = 0;
 };
 
 class Wall : public ActuatorFace {
@@ -84,5 +94,4 @@ class Gate : public ActuatorFace {
         Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
-        bool flipBlock(int position);
 };

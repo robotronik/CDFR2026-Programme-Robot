@@ -583,28 +583,40 @@ void RestAPI::start() {
 
         if (req_value == "PumpOn")
             manual_currentFunc = [this] { return robot.gate1.grabStone(); };
-        else if (req_value == "PumpOff")
-            manual_currentFunc = [this] { return robot.gate1.releaseStone(); };
-        else if (req_value == "ElectroOn")
-            manual_currentFunc = [this] { return robot.gate1.enableElectro(); };
-        else if (req_value == "ElectroOff")
-            manual_currentFunc = [this] { return robot.gate1.disableElectro(); };
+        else if (req_value == "PumpOff1")
+            manual_currentFunc = [this] { return robot.gate1.releaseStone(0); };
+        else if (req_value == "PumpOff2")
+            manual_currentFunc = [this] { return robot.gate1.releaseStone(1); };
+        else if (req_value == "PumpOff3")
+            manual_currentFunc = [this] { return robot.gate1.releaseStone(2); };
+        else if (req_value == "Electro1On")
+            manual_currentFunc = [this] { return robot.gate1.enableElectro(0); };
+        else if (req_value == "Electro2On")
+            manual_currentFunc = [this] { return robot.gate1.enableElectro(1); };
+        else if (req_value == "Electro3On")
+            manual_currentFunc = [this] { return robot.gate1.enableElectro(2); };
+        else if (req_value == "Electro1Off")
+            manual_currentFunc = [this] { return robot.gate1.disableElectro(0); };
+        else if (req_value == "Electro2Off")
+            manual_currentFunc = [this] { return robot.gate1.disableElectro(1); };
+        else if (req_value == "Electro3Off")
+            manual_currentFunc = [this] { return robot.gate1.disableElectro(2); };
         else if (req_value == "TowerInitial")
             manual_currentFunc = [this] { return robot.gate1.rotate(0); };
         else if (req_value == "TowerPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(1); };
-        else if (req_value == "TowerGate")
+        else if (req_value == "GraalPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(2); };
-        else if (req_value == "BlockInitial")
-            manual_currentFunc = [this] { return robot.gate1.flipBlock(0); };
-        else if (req_value == "BlockGate")
-            manual_currentFunc = [this] { return robot.gate1.flipBlock(1); };
-        else if (req_value == "BlockGraal")
-            manual_currentFunc = [this] { return robot.gate1.flipBlock(2); };
         else if (req_value == "DeployBackGripper")
             manual_currentFunc = [this] { return robot.wall2.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
             manual_currentFunc = [this] { return robot.wall2.deployBackGripper(false); };
+        else if (req_value == "FillStones")
+            manual_currentFunc = [this] {
+                robot.gate1.grabStone();
+                robot.gate1.fillStones();
+                return true;
+            };
         else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 
