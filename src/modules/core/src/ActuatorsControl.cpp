@@ -2,6 +2,7 @@
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
 #include "utils/logger.hpp"
+#include "utils/utils.h"
 #include <math.h>
 
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
@@ -43,14 +44,14 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
 //                  PUMP CONTROL
 // ------------------------------------------------------
 
-bool ActuatorsControl::setPumpState(bool state, int pumpIdx) {
-    if (pumpIdx <= 0) return true;
-    return arduino.writeSensor(pumpIdx, state);
+void ActuatorsControl::setPumpState(bool state, int pumpIdx) {
+    if (pumpIdx <= 0) return;
+    arduino.writeSensor(pumpIdx, state);
 }
 
-bool ActuatorsControl::setElectroState(bool state, int electroIdx) {
-    if (electroIdx <= 0) return true;
-    return arduino.writeSensor(electroIdx, state);
+void ActuatorsControl::setElectroState(bool state, int electroIdx) {
+    if (electroIdx <= 0) return;
+    arduino.writeSensor(electroIdx, state);
 }
 // ------------------------------------------------------
 //                   STEPPER CONTROL
@@ -116,20 +117,22 @@ void ActuatorsControl::disableActuators() {
 // ------------------------------------------------------
 
 bool Wall::home() {
-    disableElectro(-1);
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
     return deployBackGripper(false);
 }
 
 bool ActuatorFace::releaseStone(int index) {
-    if (!enableElectro(index) || !actuator.setPumpState(false, idx.pumpIdx))
-        return false;
+    if (!enableElectro(index)) return false;
+    actuator.setPumpState(false, idx.pumpIdx);
     clearStones();
     return true;
 }
 
 bool ActuatorFace::grabStone() {
-    return disableElectro(-1) && actuator.setPumpState(true, idx.pumpIdx);
+    disableAllElectro();
+    actuator.setPumpState(true, idx.pumpIdx);
+    return true;
 }
 
 bool ActuatorFace::enableElectro(int index) {
@@ -137,23 +140,29 @@ bool ActuatorFace::enableElectro(int index) {
         LOG_ERROR("Invalid electrovalve index: ", index);
         return false;
     }
-    return actuator.setElectroState(true, idx.electroIdx[index]);
+    actuator.setElectroState(true, idx.electroIdx[index]);
+    return true;
 }
 
 bool ActuatorFace::disableElectro(int index) {
-    if (index < -1 || index >= 3) {
+    if (index < 0 || index >= 3) {
         LOG_ERROR("Invalid electrovalve index: ", index);
         return false;
     }
-    if (index >= 0)
-        return actuator.setElectroState(false, idx.electroIdx[index]);
+    actuator.setElectroState(false, idx.electroIdx[index]);
+    return true;
+}
 
-    bool success = true;
-    for (int i = 0; i < 3; i++) {
-        const bool disabled = actuator.setElectroState(false, idx.electroIdx[i]);
-        success = disabled && success;
-    }
-    return success;
+bool ActuatorFace::enableAllElectro() {
+    for (int i = 0; i < 3; i++)
+        actuator.setElectroState(true, idx.electroIdx[i]);
+    return true;
+}
+
+bool ActuatorFace::disableAllElectro() {
+    for (int i = 0; i < 3; i++)
+        actuator.setElectroState(false, idx.electroIdx[i]);
+    return true;
 }
 
 bool ActuatorFace::deployBackGripper(bool state) {
@@ -164,21 +173,37 @@ bool ActuatorFace::deployBackGripper(bool state) {
 // ------------------------------------------------------
 
 bool Tower::home() {
-    disableElectro(-1);
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
 bool ActuatorFace::dropStone(int index) {
     if (index < 0 || index >= 3) {
-        LOG_ERROR("Invalid stone index: ", index);
+        LOG_INFO("Invalid stone index: ", index);
         return false;
     }
-    if (!actuator.setElectroState(true, idx.electroIdx[index])) 
-        return false;
+    actuator.setElectroState(true, idx.electroIdx[index]);
     setStone(index, false);
-    if (!hasAnyStone()) 
-        return actuator.setPumpState(false, idx.pumpIdx);
+    if (!hasAnyStone())
+        actuator.setPumpState(false, idx.pumpIdx);
+    return true;
+}
+
+// Release the three carried stones at the same time: first state opens the
+// electrovalves, the second one closes them once the release time is over.
+bool ActuatorFace::dropAllStonesAndWait() {
+    if (dropAllStep == 0) {
+        dropStone(0);
+        dropStone(1);
+        dropStone(2);
+        dropAllStartTime = _millis();
+        dropAllStep = 1;
+        return false;
+    }
+    if (_millis() - dropAllStartTime < RELEASE_WAIT_MS) return false;
+    disableAllElectro();
+    dropAllStep = 0;
     return true;
 }
 
@@ -226,7 +251,7 @@ bool ActuatorFace::rotate(int position) {
 // ------------------------------------------------------
 
 bool Gate::home() {
-    disableElectro(-1);
+    disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }

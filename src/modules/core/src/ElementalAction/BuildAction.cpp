@@ -70,10 +70,7 @@ void BuildAction::reset() {
     selectedZone = -1;
     target = {0, 0, 0};
     bestPathLength = 0;
-    releaseStartTime = 0;
-    releaseStarted = false;
     step = 0;
-    gateTarget = {0, 0, 0};
 }
 
 bool BuildAction::available(float& reward) {
@@ -175,126 +172,65 @@ bool BuildAction::moveTargetToConstructionPosition() {
 
 // Wall FSM: release the carried stones, let the air circuit settle, done.
 ReturnFSM BuildAction::runWall() {
-    if (!releaseStarted) {
-        if (!face->releaseStone(0)) return ReturnFSM::Error; // In practice can't fail
-        releaseStartTime = _millis();
-        releaseStarted = true;
-        return ReturnFSM::Working;
-    }
-    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
-    // we close the air circuit (in practice can't fail)
-    if (!face->disableElectro(-1)) return ReturnFSM::Error;
-    completeZone();
-    LOG_GREEN_INFO("Build: wall dropped");
-    reset();
-    return ReturnFSM::Done;
-}
-
-// Tower FSM.
-// TODO: the tower has its own placement sequence (different from a plain wall
-// drop); implement it here. For now it reuses the wall drop behaviour.
-ReturnFSM BuildAction::runTower() {
-    if (!releaseStarted) {
-        if (!face->releaseStone(0)) return ReturnFSM::Error; // In practice can't fail
-        releaseStartTime = _millis();
-        releaseStarted = true;
-        return ReturnFSM::Working;
-    }
-    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
-    // we close the air circuit (in practice can't fail)
-    if (!face->disableElectro(-1)) return ReturnFSM::Error;
-    completeZone();
-    LOG_GREEN_INFO("Build: tower dropped");
-    reset();
-    return ReturnFSM::Done;
-}
-
-// Gate FSM: move left, drop two stones, move right, then place the final stone.
-ReturnFSM BuildAction::runGate() {
-    unsigned long delayAfterPreviousStep = 0;
-    switch (step) {
-    case 1: delayAfterPreviousStep = 1000; break;
-    case 2: delayAfterPreviousStep = 1000; break;
-    case 3: delayAfterPreviousStep = 1000; break;
-    case 4: delayAfterPreviousStep = 1000; break;
-    case 5: delayAfterPreviousStep = 1000; break;
-    default: break;
-    }
-    if (step > 0 && _millis() - gateStepStartTime < delayAfterPreviousStep)
-        return ReturnFSM::Working;
-
-    switch (step) {
-    case 0: {
-        const bool rotationDone = gate->rotate(1);
-        if (!rotationDone) return ReturnFSM::Working;
-
-        const double faceAngle = (robot.drive.position.a + gate->offset.a) * DEG_TO_RAD;
-        gateTarget = robot.drive.position;
-        gateTarget.x -= 100 * sin(faceAngle);
-        gateTarget.y += 100 * cos(faceAngle);
-        ++step;
-        gateStepStartTime = _millis();
-        return ReturnFSM::Working;
-    }
-
-    case 1: {
-        NavReturn res = robot.navigation.goTo(gateTarget, false, true);
-        if (res == NavReturn::Error) {
-            LOG_ERROR("Build gate: navigation to the left of the face failed");
-            reset();
-            return ReturnFSM::Error;
-        }
-        if (res != NavReturn::Done) return ReturnFSM::Working;
-        ++step;
-        gateStepStartTime = _millis();
-        return ReturnFSM::Working;
-    }
-
-    case 2: {
-        const bool firstStoneDropped = gate->dropStone(0);
-        const bool secondStoneDropped = gate->dropStone(1);
-        if (!firstStoneDropped || !secondStoneDropped) return ReturnFSM::Working;
-
-        const double faceAngle = (robot.drive.position.a + gate->offset.a) * DEG_TO_RAD;
-        gateTarget = robot.drive.position;
-        gateTarget.x += 100 * sin(faceAngle);
-        gateTarget.y -= 100 * cos(faceAngle);
-        ++step;
-        gateStepStartTime = _millis();
-        return ReturnFSM::Working;
-    }
-
-    case 3: {
-        NavReturn res = robot.navigation.goTo(gateTarget, false, true);
-        if (res == NavReturn::Error) {
-            LOG_ERROR("Build gate: navigation to the right of the face failed");
-            reset();
-            return ReturnFSM::Error;
-        }
-        if (res != NavReturn::Done) return ReturnFSM::Working;
-        ++step;
-        gateStepStartTime = _millis();
-        return ReturnFSM::Working;
-    }
-
-    case 4: {
-        if (!gate->rotate(2)) return ReturnFSM::Working;
-        ++step;
-        gateStepStartTime = _millis();
-        return ReturnFSM::Working;
-    }
-
-    case 5: {
-        if (!gate->dropStone(2)) return ReturnFSM::Working;
+    if (face->dropAllStonesAndWait()) {
         completeZone();
-        LOG_GREEN_INFO("Build gate: gate built");
+        LOG_GREEN_INFO("Build: wall dropped");
         reset();
         return ReturnFSM::Done;
     }
+    return ReturnFSM::Working;
+}
+
+// Tower FSM: raise the tower arm, drop the stones, let the air circuit settle.
+// rotate() advances one servo step per call, so it is polled until the arm
+// reports that it has reached the tower position.
+ReturnFSM BuildAction::runTower() {
+    switch (step) {
+    case 0:
+        if (face->rotate(1))
+            step++;
+        break;
+
+    case 1:
+        if (face->dropAllStonesAndWait()) {
+            completeZone();
+            LOG_GREEN_INFO("Build: tower dropped");
+            reset();
+            return ReturnFSM::Done;
+        }
+        break;
+
+    default:
+        LOG_ERROR("Build tower: invalid step ", step);
+        reset();
+        return ReturnFSM::Error;
+    }
+    return ReturnFSM::Working;
+}
+
+// Gate FSM: raise the gate arm, drop the stones, let the air circuit settle.
+// rotate() advances one servo step per call, so it is polled until the arm
+// reports that it has reached the gate position.
+ReturnFSM BuildAction::runGate() {
+    switch (step) {
+    case 0:
+        if (gate->rotate(1)) 
+            step++;
+        break;
+
+    case 1:
+        if (gate->dropAllStonesAndWait()) {
+            completeZone();
+            LOG_GREEN_INFO("Build gate: gate built");
+            reset();
+            return ReturnFSM::Done;
+        }
+        break;
 
     default:
         LOG_ERROR("Build gate: invalid step ", step);
         reset();
         return ReturnFSM::Error;
     }
+    return ReturnFSM::Working;
 }

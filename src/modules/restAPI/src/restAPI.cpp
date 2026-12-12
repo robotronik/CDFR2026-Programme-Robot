@@ -613,7 +613,7 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.wall2.deployBackGripper(false); };
         else if (req_value == "FillStones")
             manual_currentFunc = [this] {
-                if (!robot.gate1.grabStone()) return false;
+                robot.gate1.grabStone();
                 robot.gate1.fillStones();
                 return true;
             };
