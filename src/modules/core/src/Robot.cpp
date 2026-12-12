@@ -37,12 +37,12 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL4{
     .servoIdx = {-1, -1, -1}};
 const ActuatorFace::actuatorsIdx_t IDX_GATE1{
     .pumpIdx = PUMP_1_NUM,
-    .electroIdx = {EV_7_NUM, -1, -1},
-    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, -1}};
+    .electroIdx = {EV_7_NUM, EV_6_NUM, EV_5_NUM},
+    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, SERVO_SPIN_3}};
 const ActuatorFace::actuatorsIdx_t IDX_GATE2{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
-    .servoIdx = {SERVO_SPIN_3, SERVO_SPIN_4, -1}};
+    .servoIdx = {SERVO_SPIN_4, SERVO_NUM_6, SERVO_NUM_7}};
 } // namespace
 
 Robot::Robot()

@@ -9,7 +9,7 @@
 #include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
-#include <cmath>
+#include <math.h>
 
 BuildAction::BuildAction(Robot& robot, ConstructionType type, ActuatorFace* face)
     : robot(robot), type(type), face(face) {
@@ -70,11 +70,7 @@ void BuildAction::reset() {
     selectedZone = -1;
     target = {0, 0, 0};
     bestPathLength = 0;
-    releaseStartTime = 0;
-    releaseStarted = false;
     step = 0;
-    retreatTarget = {0, 0, 0};
-    returnTarget = {0, 0, 0};
 }
 
 bool BuildAction::available(float& reward) {
@@ -176,98 +172,65 @@ bool BuildAction::moveTargetToConstructionPosition() {
 
 // Wall FSM: release the carried stones, let the air circuit settle, done.
 ReturnFSM BuildAction::runWall() {
-    if (!releaseStarted) {
-        if (!face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
-        releaseStartTime = _millis();
-        releaseStarted = true;
-        return ReturnFSM::Working;
+    if (face->dropAllStonesAndWait()) {
+        completeZone();
+        LOG_GREEN_INFO("Build: wall dropped");
+        reset();
+        return ReturnFSM::Done;
     }
-    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
-    // we close the air circuit (in practice can't fail)
-    if (!face->disableElectro()) return ReturnFSM::Error;
-    completeZone();
-    LOG_GREEN_INFO("Build: wall dropped");
-    reset();
-    return ReturnFSM::Done;
+    return ReturnFSM::Working;
 }
 
-// Tower FSM.
-// TODO: the tower has its own placement sequence (different from a plain wall
-// drop); implement it here. For now it reuses the wall drop behaviour.
+// Tower FSM: raise the tower arm, drop the stones, let the air circuit settle.
+// rotate() advances one servo step per call, so it is polled until the arm
+// reports that it has reached the tower position.
 ReturnFSM BuildAction::runTower() {
-    if (!releaseStarted) {
-        if (!face->releaseStone()) return ReturnFSM::Error; // In practice can't fail
-        releaseStartTime = _millis();
-        releaseStarted = true;
-        return ReturnFSM::Working;
-    }
-    if (_millis() - releaseStartTime < RELEASE_WAIT_MS) return ReturnFSM::Working;
-    // we close the air circuit (in practice can't fail)
-    if (!face->disableElectro()) return ReturnFSM::Error;
-    completeZone();
-    LOG_GREEN_INFO("Build: tower dropped");
-    reset();
-    return ReturnFSM::Done;
-}
-
-// Gate FSM: rotate the arm, drop two stones, back off, flip the block, come
-// back, drop the third stone and reset the rotation.
-ReturnFSM BuildAction::runGate() {
     switch (step) {
     case 0:
-        if (!gate->rotate(1)) return ReturnFSM::Working;
+        if (face->rotate(1))
+            step++;
         break;
 
     case 1:
-        if (!gate->dropStone(0) || !gate->dropStone(1)) return ReturnFSM::Working;
-        returnTarget = robot.drive.position;
-        retreatTarget = returnTarget;
-        retreatTarget.x -= 150 * std::cos(retreatTarget.a * DEG_TO_RAD);
-        retreatTarget.y -= 150 * std::sin(retreatTarget.a * DEG_TO_RAD);
-        break;
-
-    case 2: {
-        NavReturn res = robot.navigation.goTo(retreatTarget, false, true);
-        if (res == NavReturn::Error) {
-            LOG_ERROR("Build gate: navigation to retreat target failed");
+        if (face->dropAllStonesAndWait()) {
+            completeZone();
+            LOG_GREEN_INFO("Build: tower dropped");
             reset();
-            return ReturnFSM::Error;
+            return ReturnFSM::Done;
         }
-        if (res != NavReturn::Done) return ReturnFSM::Working;
         break;
+
+    default:
+        LOG_ERROR("Build tower: invalid step ", step);
+        reset();
+        return ReturnFSM::Error;
     }
+    return ReturnFSM::Working;
+}
 
-    case 3:
-        if (!gate->rotate(2)) return ReturnFSM::Working;
+// Gate FSM: raise the gate arm, drop the stones, let the air circuit settle.
+// rotate() advances one servo step per call, so it is polled until the arm
+// reports that it has reached the gate position.
+ReturnFSM BuildAction::runGate() {
+    switch (step) {
+    case 0:
+        if (gate->rotate(1)) 
+            step++;
         break;
 
-    case 4:
-        if (!gate->flipBlock(1)) return ReturnFSM::Working;
-        break;
-
-    case 5: {
-        NavReturn res = robot.navigation.goTo(returnTarget, false, true);
-        if (res == NavReturn::Error) {
-            LOG_ERROR("Build gate: navigation back to the gate failed");
+    case 1:
+        if (gate->dropAllStonesAndWait()) {
+            completeZone();
+            LOG_GREEN_INFO("Build gate: gate built");
             reset();
-            return ReturnFSM::Error;
+            return ReturnFSM::Done;
         }
-        if (res != NavReturn::Done) return ReturnFSM::Working;
         break;
+
+    default:
+        LOG_ERROR("Build gate: invalid step ", step);
+        reset();
+        return ReturnFSM::Error;
     }
-
-    case 6:
-        if (!gate->dropStone(2)) return ReturnFSM::Working;
-        break;
-
-    case 7:
-        if (!gate->rotate(0)) return ReturnFSM::Working;
-        break;
-    }
-
-    if (++step < GATE_STEP_COUNT) return ReturnFSM::Working;
-    completeZone();
-    LOG_GREEN_INFO("Build gate: gate built");
-    reset();
-    return ReturnFSM::Done;
+    return ReturnFSM::Working;
 }
