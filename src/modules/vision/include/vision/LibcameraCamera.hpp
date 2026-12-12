@@ -49,7 +49,7 @@ public:
     // Stops and releases everything acquired by open().
     void close();
 
-    bool isOpen() const { return open_; }
+    bool isOpen() const { return opened; }
 
     // Controls
     void setExposureValue(float ev);
@@ -68,33 +68,33 @@ private:
     void fillRawFrame(RawFrame& out) const;
     void applyControls(libcamera::Request* request) const;
 
-    float exposureValue_ = 1.5f;
-    float contrast_ = 1.3f;
-    float brightness_ = 0.0f;
+    float exposureValue = 1.5f;
+    float contrast = 1.3f;
+    float brightness = 0.0f;
 
-    std::unique_ptr<libcamera::CameraManager> manager_;
-    std::shared_ptr<libcamera::Camera> camera_;
-    std::unique_ptr<libcamera::CameraConfiguration> config_;
-    libcamera::Stream* stream_ = nullptr;
-    std::unique_ptr<libcamera::FrameBufferAllocator> allocator_;
-    std::vector<std::unique_ptr<libcamera::Request>> requests_;
+    std::unique_ptr<libcamera::CameraManager> manager;
+    std::shared_ptr<libcamera::Camera> camera;
+    std::unique_ptr<libcamera::CameraConfiguration> config;
+    libcamera::Stream* stream = nullptr;
+    std::unique_ptr<libcamera::FrameBufferAllocator> allocator;
+    std::vector<std::unique_ptr<libcamera::Request>> requests;
 
-    const libcamera::FrameBuffer* ready_ = nullptr;
+    const libcamera::FrameBuffer* ready = nullptr;
 
-    bool open_ = false;
+    bool opened = false;
     // libcamera 0.2 has no Camera::isRunning(); track it to stop/queue only once
     // capture has started.
-    bool started_ = false;
+    bool started = false;
 
     // Configured stream metrics, to interpret the completed frame's planes.
-    int width_ = 0;
-    int height_ = 0;
-    int stride_ = 0;
-    libcamera::PixelFormat pixelFormat_;
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    libcamera::PixelFormat pixelFormat;
 
     // Owned copy of the latest frame, repacked so it outlives the mmap'ed camera
     // buffer. Mutable because fillRawFrame() is const.
-    mutable std::vector<uint8_t> buffer_;
+    mutable std::vector<uint8_t> buffer;
 };
 
 } // namespace vision

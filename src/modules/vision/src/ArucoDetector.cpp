@@ -154,7 +154,7 @@ ArucoDetector::ArucoDetector() {
     auto params = cv::makePtr<cv::aruco::DetectorParameters>();
     configureParameters(*params);
 
-    detector_ = cv::makePtr<cv::aruco::ArucoDetector>(
+    detector = cv::makePtr<cv::aruco::ArucoDetector>(
         cv::aruco::getPredefinedDictionary(kPredefinedDictionary), *params);
 }
 
@@ -169,115 +169,115 @@ bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
         return false;
     }
 
-    fs["camera_matrix"] >> cameraMatrix_;
-    fs["dist_coeffs"] >> distCoeffs_;
+    fs["camera_matrix"] >> cameraMatrix;
+    fs["dist_coeffs"] >> distCoeffs;
     if (!fs["exposure_value"].empty()) {
-        fs["exposure_value"] >> exposureValue_;
+        fs["exposure_value"] >> exposureValue;
     }
     if (!fs["contrast"].empty()) {
-        fs["contrast"] >> contrast_;
+        fs["contrast"] >> contrast;
     }
     if (!fs["brightness"].empty()) {
-        fs["brightness"] >> brightness_;
+        fs["brightness"] >> brightness;
     }
     fs.release();
 
-    if (cameraMatrix_.empty() || distCoeffs_.empty()) {
+    if (cameraMatrix.empty() || distCoeffs.empty()) {
         LOG_ERROR("calibration file ", calibrationFilePath,
                   " is missing camera_matrix or dist_coeffs");
-        cameraMatrix_.release();
-        distCoeffs_.release();
-        calibrated_ = false;
+        cameraMatrix.release();
+        distCoeffs.release();
+        calibrated = false;
         return false;
     }
 
-    calibrated_ = true;
+    calibrated = true;
     LOG_INFO("loaded calibration from ", calibrationFilePath,
-             " (EV: ", exposureValue_, ", contrast: ", contrast_, ", brightness: ", brightness_, ")");
+             " (EV: ", exposureValue, ", contrast: ", contrast, ", brightness: ", brightness, ")");
     return true;
 }
 
 void ArucoDetector::setMarkerSize(int id, double size) {
-    markerSizes_[id] = size;
+    markerSizes[id] = size;
 }
 
 void ArucoDetector::setExposureValue(float ev) {
-    std::lock_guard<std::mutex> lock(captureMutex_);
-    exposureValue_ = ev;
+    std::lock_guard<std::mutex> lock(captureMutex);
+    exposureValue = ev;
 #ifdef CAMERA_USE_LIBCAMERA
-    if (libcamera_) {
-        libcamera_->setExposureValue(ev);
+    if (libcameraCamera) {
+        libcameraCamera->setExposureValue(ev);
     }
 #endif
 }
 
-void ArucoDetector::setContrast(float contrast) {
-    std::lock_guard<std::mutex> lock(captureMutex_);
-    contrast_ = contrast;
+void ArucoDetector::setContrast(float value) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    contrast = value;
 #ifdef CAMERA_USE_LIBCAMERA
-    if (libcamera_) {
-        libcamera_->setContrast(contrast);
+    if (libcameraCamera) {
+        libcameraCamera->setContrast(value);
     }
 #endif
 }
 
-void ArucoDetector::setBrightness(float brightness) {
-    std::lock_guard<std::mutex> lock(captureMutex_);
-    brightness_ = brightness;
+void ArucoDetector::setBrightness(float value) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    brightness = value;
 #ifdef CAMERA_USE_LIBCAMERA
-    if (libcamera_) {
-        libcamera_->setBrightness(brightness);
+    if (libcameraCamera) {
+        libcameraCamera->setBrightness(value);
     }
 #endif
 }
 
 bool ArucoDetector::initCamera(int deviceIndex, int width, int height) {
-    std::lock_guard<std::mutex> lock(captureMutex_);
+    std::lock_guard<std::mutex> lock(captureMutex);
 
 #ifdef CAMERA_USE_LIBCAMERA
-    if (libcamera_ && libcamera_->isOpen()) {
-        libcamera_->close();
+    if (libcameraCamera && libcameraCamera->isOpen()) {
+        libcameraCamera->close();
     }
-    libcamera_ = std::make_unique<LibcameraCamera>();
-    libcamera_->setExposureValue(exposureValue_);
-    libcamera_->setContrast(contrast_);
-    libcamera_->setBrightness(brightness_);
-    if (!libcamera_->open(deviceIndex, width, height)) {
+    libcameraCamera = std::make_unique<LibcameraCamera>();
+    libcameraCamera->setExposureValue(exposureValue);
+    libcameraCamera->setContrast(contrast);
+    libcameraCamera->setBrightness(brightness);
+    if (!libcameraCamera->open(deviceIndex, width, height)) {
         LOG_ERROR("failed to open libcamera device ", deviceIndex);
-        libcamera_.reset();
+        libcameraCamera.reset();
         return false;
     }
-    captureFailCount_ = 0;
+    captureFailCount = 0;
     return true;
 #else
-    if (capture_.isOpened()) {
-        capture_.release();
+    if (capture.isOpened()) {
+        capture.release();
     }
 
     // On Linux the default backend is GStreamer, whose pipeline fails to start
     // for plain UVC webcams, so talk to the device through V4L2 and fall back to
     // the default backend when it is unavailable.
 #ifdef __linux__
-    capture_.open(deviceIndex, cv::CAP_V4L2);
-    if (!capture_.isOpened()) {
-        capture_.open(deviceIndex);
+    capture.open(deviceIndex, cv::CAP_V4L2);
+    if (!capture.isOpened()) {
+        capture.open(deviceIndex);
     }
 #else
-    capture_.open(deviceIndex);
+    capture.open(deviceIndex);
 #endif
-    if (!capture_.isOpened()) {
+    if (!capture.isOpened()) {
         LOG_ERROR("failed to open camera device ", deviceIndex);
         return false;
     }
-    captureFailCount_ = 0;
+    captureFailCount = 0;
 
     // A device only supports a fixed set of modes: the driver picks the closest
     // one, so the resolution read back is authoritative, not the request.
-    capture_.set(cv::CAP_PROP_FRAME_WIDTH, width);
-    capture_.set(cv::CAP_PROP_FRAME_HEIGHT, height);
+    capture.set(cv::CAP_PROP_FRAME_WIDTH, width);
+    capture.set(cv::CAP_PROP_FRAME_HEIGHT, height);
 
-    const int actualWidth = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_WIDTH));
-    const int actualHeight = static_cast<int>(capture_.get(cv::CAP_PROP_FRAME_HEIGHT));
+    const int actualWidth = static_cast<int>(capture.get(cv::CAP_PROP_FRAME_WIDTH));
+    const int actualHeight = static_cast<int>(capture.get(cv::CAP_PROP_FRAME_HEIGHT));
     if (actualWidth != width || actualHeight != height) {
         LOG_WARNING("camera ", deviceIndex, " does not support ",
                     width, "x", height, ", using ", actualWidth, "x", actualHeight);
@@ -285,7 +285,7 @@ bool ArucoDetector::initCamera(int deviceIndex, int width, int height) {
 
     // The negotiated pixel format tells whether the backend can decode what the
     // device emits (a raw Bayer/Y10 node cannot be read as BGR).
-    const int fourcc = static_cast<int>(capture_.get(cv::CAP_PROP_FOURCC));
+    const int fourcc = static_cast<int>(capture.get(cv::CAP_PROP_FOURCC));
     char fourccText[5] = {0};
     for (int i = 0; i < 4; ++i) {
         fourccText[i] = static_cast<char>((fourcc >> (8 * i)) & 0xFF);
@@ -297,53 +297,53 @@ bool ArucoDetector::initCamera(int deviceIndex, int width, int height) {
 }
 
 bool ArucoDetector::isCameraOpen() const {
-    std::lock_guard<std::mutex> lock(captureMutex_);
+    std::lock_guard<std::mutex> lock(captureMutex);
 #ifdef CAMERA_USE_LIBCAMERA
-    return libcamera_ && libcamera_->isOpen();
+    return libcameraCamera && libcameraCamera->isOpen();
 #else
-    return capture_.isOpened();
+    return capture.isOpened();
 #endif
 }
 
 void ArucoDetector::releaseCamera() {
-    std::lock_guard<std::mutex> lock(captureMutex_);
+    std::lock_guard<std::mutex> lock(captureMutex);
 #ifdef CAMERA_USE_LIBCAMERA
-    if (libcamera_) {
-        libcamera_->close();
-        libcamera_.reset();
+    if (libcameraCamera) {
+        libcameraCamera->close();
+        libcameraCamera.reset();
     }
 #else
-    if (capture_.isOpened()) {
-        capture_.release();
+    if (capture.isOpened()) {
+        capture.release();
     }
 #endif
 }
 
 bool ArucoDetector::captureFrame(cv::Mat& outFrame) {
-    std::lock_guard<std::mutex> lock(captureMutex_);
+    std::lock_guard<std::mutex> lock(captureMutex);
 
 #ifdef CAMERA_USE_LIBCAMERA
-    if (!libcamera_ || !libcamera_->isOpen()) {
+    if (!libcameraCamera || !libcameraCamera->isOpen()) {
         return false;
     }
 
     RawFrame raw;
-    if (!libcamera_->captureFrame(raw) || !convertToGray(raw, outFrame)) {
+    if (!libcameraCamera->captureFrame(raw) || !convertToGray(raw, outFrame)) {
         outFrame.release();
-        reportCaptureFailure(captureFailCount_);
-        ++captureFailCount_;
+        reportCaptureFailure(captureFailCount);
+        ++captureFailCount;
         return false;
     }
 #else
-    if (!capture_.isOpened()) {
+    if (!capture.isOpened()) {
         return false;
     }
 
-    capture_ >> outFrame;
+    capture >> outFrame;
     if (outFrame.empty()) {
         outFrame.release();
-        reportCaptureFailure(captureFailCount_);
-        ++captureFailCount_;
+        reportCaptureFailure(captureFailCount);
+        ++captureFailCount;
         return false;
     }
 
@@ -355,10 +355,10 @@ bool ArucoDetector::captureFrame(cv::Mat& outFrame) {
     }
 #endif
 
-    if (captureFailCount_ > 0) {
+    if (captureFailCount > 0) {
         LOG_GREEN_INFO("camera delivered a frame after ",
-                       captureFailCount_, " empty reads");
-        captureFailCount_ = 0;
+                       captureFailCount, " empty reads");
+        captureFailCount = 0;
     }
     return true;
 }
@@ -377,7 +377,7 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
     std::vector<std::vector<cv::Point2f>> markerCorners;
     std::vector<int> ids;
 
-    detector_->detectMarkers(frame, markerCorners, ids);
+    detector->detectMarkers(frame, markerCorners, ids);
 
     results.reserve(ids.size());
     for (size_t i = 0; i < ids.size(); ++i) {
@@ -385,10 +385,10 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         result.id = ids[i];
         result.corners = markerCorners[i];
 
-        auto sizeIt = markerSizes_.find(result.id);
-        if (sizeIt != markerSizes_.end() && calibrated_) {
+        auto sizeIt = markerSizes.find(result.id);
+        if (sizeIt != markerSizes.end() && calibrated) {
             const std::vector<cv::Point3f> objectPoints = markerObjectPoints(sizeIt->second);
-            cv::solvePnP(objectPoints, result.corners, cameraMatrix_, distCoeffs_,
+            cv::solvePnP(objectPoints, result.corners, cameraMatrix, distCoeffs,
                          result.rvec, result.tvec, false);
             result.hasPose = true;
         }

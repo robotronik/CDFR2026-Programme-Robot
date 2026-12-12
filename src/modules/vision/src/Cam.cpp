@@ -100,24 +100,24 @@ position_t robotToCamera(const position_t& robotPose) {
 }
 
 void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFilePath) {
-    id_ = camNumber;
-    if (id_ < 0) {
+    id = camNumber;
+    if (id < 0) {
         LOG_INFO("Emulating Cam");
         return;
     }
 
-    if (!detector_.loadCalibration(calibrationFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load calibration from ", calibrationFilePath);
+    if (!detector.loadCalibration(calibrationFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load calibration from ", calibrationFilePath);
     }
-    detector_.setMarkerSize(kGameElementId, GAME_ELEMENT_TAG_MM);
-    vision::ArucoLocalizer::registerLandmarkTags(detector_);
+    detector.setMarkerSize(kGameElementId, GAME_ELEMENT_TAG_MM);
+    vision::ArucoLocalizer::registerLandmarkTags(detector);
 
 #ifndef DISABLE_FEATURE_LOCALISATION
-    if (!featuresLocalizer_.loadCalibration(calibrationFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load the feature localiser calibration");
+    if (!featuresLocalizer.loadCalibration(calibrationFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load the feature localiser calibration");
     }
-    if (!featuresLocalizer_.loadMap(mapFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load the feature map from ", mapFilePath);
+    if (!featuresLocalizer.loadMap(mapFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load the feature map from ", mapFilePath);
     }
 #else
     (void)mapFilePath; // Only the feature localiser uses the field map.
@@ -129,78 +129,78 @@ Cam::~Cam() {
 }
 
 void Cam::start() {
-    if (id_ < 0 || running_.load()) {
+    if (id < 0 || running.load()) {
         return;
     }
 
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        detections_.clear();
-        hasLocalisation_ = false;
-        frame_.release();
+        std::lock_guard<std::mutex> lock(mutex);
+        detections.clear();
+        hasLocalisation = false;
+        frame.release();
     }
 
-    running_.store(true);
-    worker_ = std::thread(&Cam::workerLoop, this);
-    LOG_GREEN_INFO("Cam ", id_, " started");
+    running.store(true);
+    worker = std::thread(&Cam::workerLoop, this);
+    LOG_GREEN_INFO("Cam ", id, " started");
 }
 
 void Cam::stop() {
-    running_.store(false);
+    running.store(false);
     // The worker thread releases the camera itself (see workerLoop): libcamera
     // requires the device to be closed on the same thread that opened it.
-    if (worker_.joinable()) {
-        worker_.join();
+    if (worker.joinable()) {
+        worker.join();
     }
 }
 
 void Cam::setPrior(const position_t& robotPose) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    priorRobot_ = robotPose;
-    hasPrior_ = true;
+    std::lock_guard<std::mutex> lock(mutex);
+    priorRobot = robotPose;
+    hasPrior = true;
 }
 
 void Cam::workerLoop() {
     // Open the camera on the capture thread: libcamera requires every camera
     // operation (open, configure, start, dispatch) to run on one thread.
-    if (!detector_.isCameraOpen() && !detector_.initCamera(id_, kCameraWidth, kCameraHeight)) {
-        LOG_ERROR("Cam ", id_, " failed to open camera");
-        running_.store(false);
+    if (!detector.isCameraOpen() && !detector.initCamera(id, kCameraWidth, kCameraHeight)) {
+        LOG_ERROR("Cam ", id, " failed to open camera");
+        running.store(false);
         return;
     }
 
-    while (running_.load()) {
-        cv::Mat frame;
-        if (!detector_.captureFrame(frame)) {
+    while (running.load()) {
+        cv::Mat captured;
+        if (!detector.captureFrame(captured)) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
 
-        const std::vector<vision::DetectionResult> detections = detector_.detect(frame);
+        const std::vector<vision::DetectionResult> found = detector.detect(captured);
 
         vision::CameraPosition arucoPosition;
-        const bool hasAruco = vision::ArucoLocalizer::locate(detections, arucoPosition);
+        const bool hasAruco = vision::ArucoLocalizer::locate(found, arucoPosition);
         vision::CameraPosition position = arucoPosition;
         bool localised = hasAruco;
 
 #ifndef DISABLE_FEATURE_LOCALISATION
         // Snapshot the prior so setPrior() from another thread cannot race the
         // feature localiser.
-        position_t priorRobot;
-        bool hasPrior;
+        position_t priorPose;
+        bool usePrior;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            priorRobot = priorRobot_;
-            hasPrior = hasPrior_;
+            std::lock_guard<std::mutex> lock(mutex);
+            priorPose = priorRobot;
+            usePrior = hasPrior;
         }
 
-        if (hasPrior) {
-            const position_t cameraPrior = robotToCamera(priorRobot);
-            featuresLocalizer_.setPrior({cameraPrior.x, cameraPrior.y, CAMERA_HEIGHT_MM,
+        if (usePrior) {
+            const position_t cameraPrior = robotToCamera(priorPose);
+            featuresLocalizer.setPrior({cameraPrior.x, cameraPrior.y, CAMERA_HEIGHT_MM,
                                          cameraPrior.a});
         }
         vision::CameraPosition featurePosition;
-        const bool hasFeature = featuresLocalizer_.locate(frame, featurePosition, hasPrior);
+        const bool hasFeature = featuresLocalizer.locate(captured, featurePosition, usePrior);
 
         // Prefer the feature result, else the markers.
         localised = hasFeature || hasAruco;
@@ -209,66 +209,66 @@ void Cam::workerLoop() {
         }
 #endif
 
-        std::lock_guard<std::mutex> lock(mutex_);
-        detections_ = detections;
-        frame_ = frame;
-        hasLocalisation_ = localised;
+        std::lock_guard<std::mutex> lock(mutex);
+        detections = found;
+        frame = captured;
+        hasLocalisation = localised;
         if (localised) {
-            localisation_.x = position.x;
-            localisation_.y = position.y;
-            localisation_.a = position.heading;
+            localisation.x = position.x;
+            localisation.y = position.y;
+            localisation.a = position.heading;
         }
     }
 
     // Released on the opening thread (see the note above).
-    detector_.releaseCamera();
+    detector.releaseCamera();
 }
 
 bool Cam::getLocalisation(position_t& cameraPose) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!hasLocalisation_) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!hasLocalisation) {
         return false;
     }
-    cameraPose = localisation_;
+    cameraPose = localisation;
     return true;
 }
 
 std::vector<vision::DetectionResult> Cam::getDetections() const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return detections_;
+    std::lock_guard<std::mutex> lock(mutex);
+    return detections;
 }
 
 bool Cam::getPreview(std::vector<uchar>& jpeg) const {
     cv::Mat annotated;
-    std::vector<vision::DetectionResult> detections;
+    std::vector<vision::DetectionResult> markers;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (frame_.empty()) {
-            LOG_DEBUG("Cam ", id_, " has no frame to preview");
+        std::lock_guard<std::mutex> lock(mutex);
+        if (frame.empty()) {
+            LOG_DEBUG("Cam ", id, " has no frame to preview");
             return false;
         }
         // Encode outside the lock so the capture thread is not stalled.
-        annotated = frame_.clone();
-        detections = detections_;
+        annotated = frame.clone();
+        markers = detections;
     }
 
-    drawDetections(annotated, detections);
+    drawDetections(annotated, markers);
     return cv::imencode(".jpg", annotated, jpeg);
 }
 
 bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
-    cv::Mat frame;
+    cv::Mat snapshot;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (frame_.empty()) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (frame.empty()) {
             return false;
         }
-        // Shallow copy: the capture thread rebinds frame_ instead of writing into
+        // Shallow copy: the capture thread rebinds frame instead of writing into
         // the buffer this reference points to.
-        frame = frame_;
+        snapshot = frame;
     }
 
-    return cv::imencode(".jpg", frame, jpeg);
+    return cv::imencode(".jpg", snapshot, jpeg);
 }
 
 bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
@@ -307,8 +307,8 @@ bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
 std::vector<GameElement> Cam::getGameElements(const position_t& cameraPose) const {
     std::vector<GameElement> elements;
 
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const vision::DetectionResult& detection : detections_) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const vision::DetectionResult& detection : detections) {
         GameElement element;
         if (gameElementFromTag(detection, cameraPose, element)) {
             elements.push_back(element);

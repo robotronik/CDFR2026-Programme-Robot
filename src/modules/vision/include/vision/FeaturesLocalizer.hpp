@@ -34,7 +34,7 @@ public:
 
     // Odometry estimate of the robot's pose; the match is restricted to the
     // window around it.
-    void setPrior(const CameraPosition& prior) { prior_ = prior; }
+    void setPrior(const CameraPosition& value) { prior = value; }
 
     // Camera intrinsics; the capture -> ground warp is built from camera_matrix.
     bool loadCalibration(const std::string& cameraFilePath);
@@ -50,27 +50,27 @@ public:
 private:
     bool buildWarper(const cv::Size& size);
 
-    CameraPosition prior_;
+    CameraPosition prior;
 
-    cv::Mat camera_matrix_;
-    cv::Mat dist_coeffs_;
-    bool calibrated_ = false;
+    cv::Mat camera_matrix;
+    cv::Mat dist_coeffs;
+    bool calibrated = false;
 
-    GroundWarper warper_;
-    cv::Size warper_size_;
+    GroundWarper warper;
+    cv::Size warper_size;
 
     // Precomputed capture-pixel -> patch-pixel maps (undistortion and ground
     // warp folded into one remap), built once per frame size.
-    cv::Mat capture_to_patch_x_;
-    cv::Mat capture_to_patch_y_;
+    cv::Mat capture_to_patch_x;
+    cv::Mat capture_to_patch_y;
 
-    double map_mm_per_px_ = 1.0;
-    cv::Point2d map_origin_px_;
-    cv::Mat map_descriptors_;
-    std::vector<cv::Point2d> map_points_px_;
+    double map_mm_per_px = 1.0;
+    cv::Point2d map_origin_px;
+    cv::Mat map_descriptors;
+    std::vector<cv::Point2d> map_points_px;
 
-    cv::Ptr<cv::AKAZE> detector_;
-    cv::Ptr<cv::BFMatcher> matcher_;
+    cv::Ptr<cv::AKAZE> detector;
+    cv::Ptr<cv::BFMatcher> matcher;
 };
 
 } // namespace vision

@@ -76,12 +76,12 @@ public:
     bool getRawPreview(std::vector<uchar>& jpeg) const;
 
     // Controls
-    void setExposureValue(float ev) { detector_.setExposureValue(ev); }
-    void setContrast(float contrast) { detector_.setContrast(contrast); }
-    void setBrightness(float brightness) { detector_.setBrightness(brightness); }
-    float getExposureValue() const { return detector_.getExposureValue(); }
-    float getContrast() const { return detector_.getContrast(); }
-    float getBrightness() const { return detector_.getBrightness(); }
+    void setExposureValue(float ev) { detector.setExposureValue(ev); }
+    void setContrast(float contrast) { detector.setContrast(contrast); }
+    void setBrightness(float brightness) { detector.setBrightness(brightness); }
+    float getExposureValue() const { return detector.getExposureValue(); }
+    float getContrast() const { return detector.getContrast(); }
+    float getBrightness() const { return detector.getBrightness(); }
 
     // Game elements in the latest frame, placed from the given camera pose.
     std::vector<GameElement> getGameElements(const position_t& cameraPose) const;
@@ -95,20 +95,20 @@ public:
 private:
     void workerLoop();
 
-    int id_ = -1;
-    std::atomic<bool> running_{false};
-    std::thread worker_;
+    int id = -1;
+    std::atomic<bool> running{false};
+    std::thread worker;
 
     // Owns the capture device; detects the markers for the preview and elements.
-    vision::ArucoDetector detector_;
-    vision::FeaturesLocalizer featuresLocalizer_;
+    vision::ArucoDetector detector;
+    vision::FeaturesLocalizer featuresLocalizer;
 
-    mutable std::mutex mutex_;
-    std::vector<vision::DetectionResult> detections_;
-    cv::Mat frame_;
-    bool hasLocalisation_ = false;
-    position_t localisation_ = {0.0, 0.0, 0.0};
+    mutable std::mutex mutex;
+    std::vector<vision::DetectionResult> detections;
+    cv::Mat frame;
+    bool hasLocalisation = false;
+    position_t localisation = {0.0, 0.0, 0.0};
 
-    bool hasPrior_ = false;
-    position_t priorRobot_ = {0.0, 0.0, 0.0};
+    bool hasPrior = false;
+    position_t priorRobot = {0.0, 0.0, 0.0};
 };

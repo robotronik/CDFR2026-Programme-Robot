@@ -55,38 +55,38 @@ public:
     void setExposureValue(float ev);
     void setContrast(float contrast);
     void setBrightness(float brightness);
-    float getExposureValue() const { return exposureValue_; }
-    float getContrast() const { return contrast_; }
-    float getBrightness() const { return brightness_; }
+    float getExposureValue() const { return exposureValue; }
+    float getContrast() const { return contrast; }
+    float getBrightness() const { return brightness; }
 
     // Detects markers on a grayscale frame (CV_8UC1). Anything else is rejected:
     // the whole capture path is single-channel.
     std::vector<DetectionResult> detect(const cv::Mat& frame);
 
 private:
-    cv::Ptr<cv::aruco::ArucoDetector> detector_;
+    cv::Ptr<cv::aruco::ArucoDetector> detector;
 
-    cv::Mat cameraMatrix_;
-    cv::Mat distCoeffs_;
-    bool calibrated_ = false;
+    cv::Mat cameraMatrix;
+    cv::Mat distCoeffs;
+    bool calibrated = false;
 
-    std::map<int, double> markerSizes_;
+    std::map<int, double> markerSizes;
 
 #ifdef CAMERA_USE_LIBCAMERA
     // On the Pi 5 the OV9281 sits behind the PiSP ISP, so the raw V4L2 node only
     // yields frames OpenCV cannot decode; libcamera drives the full pipeline.
-    std::unique_ptr<LibcameraCamera> libcamera_;
+    std::unique_ptr<LibcameraCamera> libcameraCamera;
 #else
-    cv::VideoCapture capture_;
+    cv::VideoCapture capture;
 #endif
-    float exposureValue_ = 1.5f;
-    float contrast_ = 1.3f;
-    float brightness_ = 0.0f;
+    float exposureValue = 1.5f;
+    float contrast = 1.3f;
+    float brightness = 0.0f;
 
-    mutable std::mutex captureMutex_;
+    mutable std::mutex captureMutex;
     // Consecutive failed frame reads, to report a camera that opened but never
-    // delivers frames. Guarded by captureMutex_.
-    int captureFailCount_ = 0;
+    // delivers frames. Guarded by captureMutex.
+    int captureFailCount = 0;
 };
 
 } // namespace vision
