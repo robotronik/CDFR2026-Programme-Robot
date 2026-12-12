@@ -42,6 +42,8 @@ class Robot {
         TeamColor colorTeam = TeamColor::None;
         int calibrationAge = 0;
         bool mastStatus = false;
+        // Skip the OTOS calibration moves and reuse the saved values (default).
+        bool skipOtosCalibration = true;
 
         TableState table;
         Navigation navigation;
@@ -61,6 +63,8 @@ class Robot {
         bool hasColorRequest = false;
         TeamColor requestedColor = TeamColor::None;
         bool hasStopRequest = false;
+        bool hasOtosCalibrationRequest = false;
+        bool requestedOtosCalibrationSkip = true;
 
         // Internal helpers.
         bool homeActuators();
@@ -99,6 +103,8 @@ class Robot {
         // main-thread consumers that apply them.
         void requestColor(TeamColor color);
         void requestStop();
+        // Enable/disable the OTOS calibration moves (true: skip and reuse saved values).
+        void requestOtosCalibration(bool skip);
 };
 
 // Serialize the robot-owned match state (team colour, mast, state, ...).
