@@ -10,7 +10,6 @@ class ActuatorsControl {
         void setPumpState(bool state, int pumpIdx);
         void setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
-        bool moveColumnsElevator(int level);
         bool homeActuators();
         void enableActuators();
         void disableActuators();
