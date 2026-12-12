@@ -606,6 +606,10 @@ void RestAPI::start() {
             manual_currentFunc = [face] { return face->disableElectro(1); };
         else if (req_value == "Electro3Off")
             manual_currentFunc = [face] { return face->disableElectro(2); };
+        else if (req_value == "GrabStone")
+            manual_currentFunc = [face] { return face->grabStone(); };
+        else if (req_value == "DropAllStones")
+            manual_currentFunc = [face] { return face->dropAllStonesAndWait(); };
         else if (req_value == "TowerInitial")
             manual_currentFunc = [face] { return face->rotate(0); };
         else if (req_value == "TowerPosition")

@@ -97,7 +97,7 @@ bool ActuatorsControl::moveColumnsElevator(int level) {
 
 // Returns true if actuators are home
 bool ActuatorsControl::homeActuators() {
-    return true; // add specific home if needed proper home is done in the different faces
+    return deployBackGripper(false);
 }
 
 void ActuatorsControl::enableActuators() {
@@ -117,13 +117,13 @@ void ActuatorsControl::disableActuators() {
 }
 
 // ------------------------------------------------------
-//                   Walls CONTROL
+//                   Faces Control
 // ------------------------------------------------------
 
 bool Wall::home() {
     disableAllElectro();
     actuators.setPumpState(false, idx.pumpIdx);
-    return actuators.deployBackGripper(false);
+    return true;
 }
 
 bool ActuatorFace::releaseStone(int index) {
@@ -168,10 +168,6 @@ bool ActuatorFace::disableAllElectro() {
         actuators.setElectroState(false, idx.electroIdx[i]);
     return true;
 }
-
-// ------------------------------------------------------
-//                   Towers CONTROL
-// ------------------------------------------------------
 
 bool Tower::home() {
     disableAllElectro();
