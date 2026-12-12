@@ -55,6 +55,12 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define EV_9_NUM             9
 #define EV_10_NUM            10
 
+// Valid id ranges for the generic /set_pump and /set_ev routes.
+#define PUMP_ID_MIN          PUMP_3_NUM
+#define PUMP_ID_MAX          PUMP_1_NUM
+#define EV_ID_MIN            EV_1_NUM
+#define EV_ID_MAX            EV_10_NUM
+
 
 #define TABLE_X_MAX 1000
 #define TABLE_Y_MAX 1500

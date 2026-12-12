@@ -568,6 +568,62 @@ void RestAPI::start() {
         return jsonMessage("Successful");
     });
 
+    // Define a route for a POST request to enable/disable a pump
+    CROW_ROUTE(app, "/set_pump").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
+        json req_data;
+        if (!parseBody(req, req_data))
+            return jsonError(400, "Invalid JSON");
+
+        if (robot.state() != RobotState::Manual)
+            return jsonError(400, "Cannot control a pump when not in MANUAL mode");
+        if (!req_data.contains("id") || !req_data.contains("state"))
+            return jsonError(400, "Missing pump id or state");
+
+        const int req_id = req_data["id"];
+        const bool req_state = req_data["state"];
+        if (req_id < PUMP_ID_MIN || req_id > PUMP_ID_MAX)
+            return jsonError(400, "Pump id out of range");
+        if (manual_currentFunc != nullptr)
+            return jsonError(400, "Another action is currently running, cannot execute the requested action");
+
+        // Run from the main control loop, like the other manual actions, so the
+        // I2C bus is not driven from the HTTP thread.
+        manual_currentFunc = [this, req_id, req_state] {
+            robot.actuators.setPumpState(req_state, req_id);
+            return true;
+        };
+
+        return jsonMessage("Successful");
+    });
+
+    // Define a route for a POST request to enable/disable an electrovalve
+    CROW_ROUTE(app, "/set_ev").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
+        json req_data;
+        if (!parseBody(req, req_data))
+            return jsonError(400, "Invalid JSON");
+
+        if (robot.state() != RobotState::Manual)
+            return jsonError(400, "Cannot control an electrovalve when not in MANUAL mode");
+        if (!req_data.contains("id") || !req_data.contains("state"))
+            return jsonError(400, "Missing electrovalve id or state");
+
+        const int req_id = req_data["id"];
+        const bool req_state = req_data["state"];
+        if (req_id < EV_ID_MIN || req_id > EV_ID_MAX)
+            return jsonError(400, "Electrovalve id out of range");
+        if (manual_currentFunc != nullptr)
+            return jsonError(400, "Another action is currently running, cannot execute the requested action");
+
+        // Run from the main control loop, like the other manual actions, so the
+        // I2C bus is not driven from the HTTP thread.
+        manual_currentFunc = [this, req_id, req_state] {
+            robot.actuators.setElectroState(req_state, req_id);
+            return true;
+        };
+
+        return jsonMessage("Successful");
+    });
+
     // Define a route for a POST request to test action functions
     CROW_ROUTE(app, "/test_action").methods(crow::HTTPMethod::POST)([this](const crow::request& req) {
         json req_data;
@@ -582,31 +638,12 @@ void RestAPI::start() {
         std::string req_value = req_data["value"];
 
         // Face-specific actions run on the face chosen on the control page.
-        ActuatorFace* face = robot.actuatorFace(req_data.value("face", 0));
-        if (face == nullptr)
+        const int req_face = req_data.value("face", 0);
+        if (req_face < 0 || req_face >= GRIPPER_COUNT)
             return jsonError(400, "Invalid actuator face");
+        ActuatorFace* face = robot.actuatorFaces[req_face];
 
-        if (req_value == "PumpOn")
-            manual_currentFunc = [face] { return face->grabStone(); };
-        else if (req_value == "PumpOff1")
-            manual_currentFunc = [face] { return face->releaseStone(0); };
-        else if (req_value == "PumpOff2")
-            manual_currentFunc = [face] { return face->releaseStone(1); };
-        else if (req_value == "PumpOff3")
-            manual_currentFunc = [face] { return face->releaseStone(2); };
-        else if (req_value == "Electro1On")
-            manual_currentFunc = [face] { return face->enableElectro(0); };
-        else if (req_value == "Electro2On")
-            manual_currentFunc = [face] { return face->enableElectro(1); };
-        else if (req_value == "Electro3On")
-            manual_currentFunc = [face] { return face->enableElectro(2); };
-        else if (req_value == "Electro1Off")
-            manual_currentFunc = [face] { return face->disableElectro(0); };
-        else if (req_value == "Electro2Off")
-            manual_currentFunc = [face] { return face->disableElectro(1); };
-        else if (req_value == "Electro3Off")
-            manual_currentFunc = [face] { return face->disableElectro(2); };
-        else if (req_value == "GrabStone")
+        if (req_value == "GrabStone")
             manual_currentFunc = [face] {
                 face->grabStone();
                 face->fillStones();

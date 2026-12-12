@@ -141,39 +141,52 @@
             </div>
         </div>
 
+        <div class="label-section">
+            Control a pump
+        </div>
+        <div class="row mb-3">
+            <div class="col">
+                <select id="pump-select" class="form-select" aria-label="Pump">
+                    <option value=8>Pump 1</option>
+                    <option value=7>Pump 2</option>
+                    <option value=6>Pump 3</option>
+                </select>
+            </div>
+            <div class="col">
+                <button type="button" class="btn btn-success w-100" onclick="sendSetPump(true)">Enable</button>
+            </div>
+            <div class="col">
+                <button type="button" class="btn btn-danger w-100" onclick="sendSetPump(false)">Disable</button>
+            </div>
+        </div>
+
+        <div class="label-section">
+            Control an electrovalve
+        </div>
+        <div class="row mb-3">
+            <div class="col">
+                <select id="ev-select" class="form-select" aria-label="Electrovalve">
+                    <option value=1>EV 1</option>
+                    <option value=2>EV 2</option>
+                    <option value=3>EV 3</option>
+                    <option value=4>EV 4</option>
+                    <option value=5>EV 5</option>
+                    <option value=6>EV 6</option>
+                    <option value=7>EV 7</option>
+                    <option value=8>EV 8</option>
+                    <option value=9>EV 9</option>
+                    <option value=10>EV 10</option>
+                </select>
+            </div>
+            <div class="col">
+                <button type="button" class="btn btn-success w-100" onclick="sendSetEV(true)">Enable</button>
+            </div>
+            <div class="col">
+                <button type="button" class="btn btn-danger w-100" onclick="sendSetEV(false)">Disable</button>
+            </div>
+        </div>
+
         <div class="row g-3 mb-3">
-            <div class="col-12 col-lg-6">
-                <div class="form-label">Pump</div>
-                <div class="btn-group w-100" role="group" aria-label="Pump">
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOn')">Pump On</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff1')">Release EV1</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff2')">Release EV2</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff3')">Release EV3</button>
-                </div>
-            </div>
-            <div class="col-12">
-                <div class="form-label">Electrovalves</div>
-                <div class="row g-2">
-                    <div class="col-12 col-md-4">
-                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 1">
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro1On')">Valve 1 On</button>
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro1Off')">Valve 1 Off</button>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-4">
-                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 2">
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro2On')">Valve 2 On</button>
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro2Off')">Valve 2 Off</button>
-                        </div>
-                    </div>
-                    <div class="col-12 col-md-4">
-                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 3">
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro3On')">Valve 3 On</button>
-                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro3Off')">Valve 3 Off</button>
-                        </div>
-                    </div>
-                </div>
-            </div>
             <div class="col-12 col-lg-6">
                 <div class="label-section">
                     Control faces
@@ -501,6 +514,40 @@
                 buttons.forEach(b => b.classList.remove('active'));
                 button.classList.add('active');
             }
+        }
+
+        const pump_select = document.getElementById("pump-select");
+        const ev_select = document.getElementById("ev-select");
+
+        // Generic pump / electrovalve control, by hardware id.
+        function sendSetActuator(route, id, state) {
+            fetch(route, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ id: id, state: state })
+            })
+            .then(response => {
+                if (!response.ok) {
+                    return response.json().then(errorData => {
+                        throw new Error(errorData.message || 'Something went wrong!');
+                    });
+                }
+                return response.json();
+            })
+            .catch((error) => {
+                console.error('Error:', error);
+                appendAlert(error, 'danger');
+            });
+        }
+
+        function sendSetPump(state) {
+            sendSetActuator('/set_pump', Number(pump_select.value), state);
+        }
+
+        function sendSetEV(state) {
+            sendSetActuator('/set_ev', Number(ev_select.value), state);
         }
 
         // Actuator face the manual actions apply to (index into GRIPPER_POSITION)
