@@ -1,6 +1,5 @@
 #include "restAPI/restAPI.hpp"
 #include <fstream>
-#include <memory>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -622,12 +621,11 @@ void RestAPI::start() {
         else if (req_value == "CalibrateCamera") {
             // Stepped from the main loop; it drives directly, so navigation is
             // paused while a manual action runs (see Robot::step in Manual).
-            auto started = std::make_shared<bool>(false);
-            manual_currentFunc = [this, started] {
-                if (!*started) {
+            manual_currentFunc = [this, started = false]() mutable {
+                if (!started) {
                     robot.drive.enable();
                     robot.sensor.cam.start();
-                    *started = true;
+                    started = true;
                 }
                 return calibrateCamera(robot);
             };

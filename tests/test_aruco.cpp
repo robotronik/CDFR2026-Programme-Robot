@@ -247,8 +247,10 @@ bool test_game_element_cube_center() {
     // Known stone placements on the table (x, y in mm, heading in deg); every
     // capture is one of them. An upright stone whose marker reads like a field
     // tag reports a yaw of ~90 deg, so the expected yaw is heading + 90.
-    struct Stone { double x, y, heading; };
-    const Stone stones[] = {
+    struct stone_t {
+        double x, y, heading;
+    };
+    const stone_t stones[] = {
         {0.0, 0.0, 0.0},
         {300.0, -400.0, 0.0},
         {0.0, 0.0, 30.0},
@@ -308,7 +310,7 @@ bool test_game_element_cube_center() {
         // wrong, matching more than one means the data is ambiguous.
         const GameElement& a = elements[0];
         int matches = 0;
-        for (const Stone& stone : stones) {
+        for (const stone_t& stone : stones) {
             const double positionError = std::sqrt(std::pow(a.x - stone.x, 2) +
                                                    std::pow(a.y - stone.y, 2) +
                                                    std::pow(a.z - kStoneHeightMm, 2));

@@ -257,9 +257,6 @@ bool Robot::step() {
             // asking until the fix lands (which resets the calibration age).
             navigation.go();
         } else if (!has_calib) {
-            // if (calibrateCamera(*this))
-            //     LOG_GREEN_INFO("Camera calibration successful");
-
             // Move to the calibration poses, then back to the strategy starting position
             if (calibrateOtos(*this, actions.currentStrategy()->startingPosition())) {
                 LOG_GREEN_INFO("Calibration successful");

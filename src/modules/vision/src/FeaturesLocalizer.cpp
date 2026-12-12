@@ -15,12 +15,10 @@ namespace vision {
 
 namespace {
 
-// Working grid. The map and the rectified patch are both resampled to this
+// Working grid. The map and the patch are both resampled to this
 // millimetre-per-pixel value, so a match between them is a rigid motion with no
-// scale term. 1.5 mm/px is the accuracy/speed knee: it localises nearly every
-// capture (including the harshest low-light ones) at roughly twice the AKAZE cost
-// of 2 mm/px. Coarser grids lose those marginal captures; finer ones (1-1.25)
-// cost much more without solving more.
+// scale term. Coarser grids lose the harder captures; finer ones cost more
+// without solving more.
 constexpr double kMmPerPx = 1.5;
 
 // Illumination normalisation applied to the map and every patch before AKAZE.
@@ -28,50 +26,33 @@ constexpr double kMmPerPx = 1.5;
 // the local brightness frame to frame; neither is stable for a detector. A box
 // high-pass removes the smooth illumination (glare) and CLAHE stretches the
 // remaining local contrast, so the same markings are detected across lighting.
-// Neither half is optional: raw frames solve 34/44, high-pass alone 40/44, CLAHE
-// alone 39/44, both 43-44/44.
 constexpr int kHighpassKernel = 15;      // box size, pixels (odd)
-// How far the high-pass is stretched before the AKAZE threshold sees it. The
-// high-pass is only a few grey levels deep, so the output looks washed out; that
-// is expected and costs nothing, because AKAZE reads gradient structure, not
-// visual contrast. Stretching further is a plain linear gain, identical on the
-// map and on every patch, so it raises signal and noise together: 1.5 buys ~50%
-// more keypoints and ~30% more inliers for ~2 ms, but loses the marginal
-// bare-table capture the coverage assert needs, so 1.0 stays.
+// Linear gain on the high-pass. It raises signal and noise together, so it
+// stays at 1.0.
 constexpr double kHighpassGain = 1.0;
-// A low clip limit keeps CLAHE from amplifying noise in the flat panels, which
-// cuts the map to fewer, cleaner keypoints: 0.5 solves every capture at ~20 ms
-// against 43/44 at ~25 ms for 1.5, at the same accuracy against ArUco. The cost
-// is geometric support: without a prior the sparser map gives up one solve and
-// admits a 180-degree mise-match (1.0-1.5 do not).
+// A low clip limit keeps CLAHE from amplifying noise in the flat panels, so the
+// map keeps fewer, cleaner keypoints.
 constexpr double kClaheClip = 0.5;       // CLAHE clip limit
 constexpr int kClaheTile = 8;            // CLAHE tile grid
 
 // Fraction of the camera footprint rectangle kept as the working patch. The
 // footprint is a trapezoid, so the full rectangle is mostly black; cropping
 // keeps the usable ground while cutting AKAZE cost (which scales with area).
-// 0.85 costs one fix of 43 and roughly a quarter of the per-frame time; 0.7 is
-// about twice as fast again but drops several of the low-light captures.
 constexpr double kPatchCrop = 0.85;
 
 // AKAZE with binary MLDB descriptors. The size is required at its full 486-bit
-// width, not a tuning knob: OpenCV silently returns a 1-byte descriptor
-// otherwise.
+// width: OpenCV silently returns a 1-byte descriptor otherwise.
 //
 // The detection threshold is the response floor for a keypoint. Illumination
-// normalisation lifts the faint markings well above this floor, so it can be
-// high enough to keep the keypoint count (and thus the matching cost) low. The
-// folded capture->patch remap resamples once (sharper than undistort + warp), so
-// this is retuned for that image.
+// normalisation lifts the faint markings well above this floor, so it can stay
+// high enough to keep the keypoint count (and matching cost) low.
 constexpr float kAkazeThreshold = 0.0002f;
 constexpr int kAkazeDescriptorSize = 486;
 constexpr int kAkazeDescriptorChannels = 3;
 
-// Two scale layers per octave instead of AKAZE's default four. Only the finest
-// scales carry usable detail on this map -- the coarser octaves contribute no
-// additional keypoints -- so the extra layers cost detection time for nothing.
-// Measured on the 44 captures against the four-layer fit: the same solves, the
-// same poses (median 1 mm, max 6.5 mm), ~25 ms instead of ~38 ms.
+// Two scale layers per octave instead of AKAZE's default four: only the finest
+// scales carry usable detail on this map, so the extra layers cost detection
+// time for no extra keypoints.
 constexpr int kAkazeOctaveLayers = 2;
 
 // Lowe's ratio test, raised for AKAZE's more selective descriptors.
@@ -84,8 +65,7 @@ constexpr int kRansacMaxIters = 5000;
 constexpr int kRansacRefineIters = 10;
 // A fix needs at least this many consistent inliers. Below it a spurious rigid
 // fit (repetitive field texture) is too likely, and a missing fix is preferred
-// over a wrong one. Measured against the ArUco pose on the frames where both
-// localisers succeed, 15 gives no wrong fixes while keeping coverage.
+// over a wrong one.
 constexpr double kMinInliers = 15.0;
 constexpr double kMinInlierSpanMm = 300.0;
 
@@ -523,30 +503,12 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     // For each patch pixel, walk back through the warp to the undistorted image,
     // then look up where that point came from in the raw capture.
     cv::Mat undistortX, undistortY;
-    if (dist_coeffs_.empty()) {
-        cv::Mat gridX(size, CV_32F), gridY(size, CV_32F);
-        for (int r = 0; r < size.height; ++r) {
-            for (int c = 0; c < size.width; ++c) {
-                gridX.at<float>(r, c) = static_cast<float>(c);
-                gridY.at<float>(r, c) = static_cast<float>(r);
-            }
-        }
-        undistortX = gridX;
-        undistortY = gridY;
-    } else {
-        cv::initUndistortRectifyMap(camera_matrix_, dist_coeffs_, cv::noArray(),
-                                    camera_matrix_, size, CV_32FC1,
-                                    undistortX, undistortY);
-    }
+    cv::initUndistortRectifyMap(camera_matrix_, dist_coeffs_, cv::noArray(),
+                                camera_matrix_, size, CV_32FC1, undistortX, undistortY);
 
     cv::Mat homographyInv;
     cv::invert(warper_.homography, homographyInv);
-    cv::Matx33d patchToUndistorted;
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            patchToUndistorted(r, c) = homographyInv.at<double>(r, c);
-        }
-    }
+    const cv::Matx33d patchToUndistorted(homographyInv.ptr<double>());
     cv::Mat patchGridX(warper_.out_size, CV_32F), patchGridY(warper_.out_size, CV_32F);
     for (int r = 0; r < warper_.out_size.height; ++r) {
         for (int c = 0; c < warper_.out_size.width; ++c) {

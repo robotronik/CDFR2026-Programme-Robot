@@ -249,20 +249,20 @@ namespace {
 
 // Optical frame (x right, y down, z forward) to a body frame (x forward,
 // y left, z up), so the Euler angles read as the physical camera mounting.
-const cv::Matx33d kOpticalToBody(
+const cv::Matx33d OPTICAL_TO_BODY(
      0.0, -1.0,  0.0,
      0.0,  0.0, -1.0,
      1.0,  0.0,  0.0);
 
 // Landmark tag frame to the table frame, matching ArucoLocalizer: the tags lie
 // flat on the table with their axes swapped onto the field axes.
-const cv::Matx33d kTagToTable(
+const cv::Matx33d TAG_TO_TABLE(
      0.0, -1.0, 0.0,
      1.0,  0.0, 0.0,
      0.0,  0.0, 1.0);
 
 // One calibration pose per colour-side tag: the robot turns to face each tag.
-constexpr int kCalibrationPoses = 2;
+constexpr int CALIBRATION_POSES = 2;
 
 cv::Matx33d rotationZ(double angleDeg) {
     const double a = angleDeg * DEG_TO_RAD;
@@ -293,13 +293,7 @@ cv::Matx33d meanRotation(const std::vector<cv::Matx33d>& rotations) {
         mean = u * fix * vt;
     }
 
-    cv::Matx33d result;
-    for (int row = 0; row < 3; ++row) {
-        for (int col = 0; col < 3; ++col) {
-            result(row, col) = mean.at<double>(row, col);
-        }
-    }
-    return result;
+    return cv::Matx33d(mean.ptr<double>());
 }
 
 // ZYX Euler angles (degrees) of a body -> reference rotation.
@@ -398,7 +392,7 @@ bool calibrateCamera(Robot& robot) {
 
     static int step = 0;
     static position_t start = {0.0, 0.0, 0.0};
-    static position_t targets[kCalibrationPoses];
+    static position_t targets[CALIBRATION_POSES];
     static std::vector<int> sideTagIds;
     static int targetIndex = 0;
     static std::vector<CameraSample> samples;
@@ -422,16 +416,16 @@ bool calibrateCamera(Robot& robot) {
                 sideTags.push_back(entry.second);
             }
         }
-        if (sideTags.size() != kCalibrationPoses) {
+        if (sideTags.size() != CALIBRATION_POSES) {
             LOG_ERROR("Camera calibration found ", sideTags.size(),
-                      " colour-side tags, expected ", kCalibrationPoses);
+                      " colour-side tags, expected ", CALIBRATION_POSES);
             return true;
         }
 
         start = robot.drive.position;
 
         // Turn in place to face each colour-side tag: only those tags are read.
-        for (int i = 0; i < kCalibrationPoses; ++i) {
+        for (int i = 0; i < CALIBRATION_POSES; ++i) {
             const double heading = normalize_angle(
                 position_angle(start, {sideTags[i].x, sideTags[i].y, 0.0}) * RAD_TO_DEG);
             targets[i] = {start.x, start.y, heading};
@@ -442,7 +436,7 @@ bool calibrateCamera(Robot& robot) {
         targetIndex = 0;
         step = 1;
 
-        LOG_GREEN_INFO("Camera calibration: facing the ", kCalibrationPoses,
+        LOG_GREEN_INFO("Camera calibration: facing the ", CALIBRATION_POSES,
                        " colour-side tags, headings ", targets[0].a, " and ", targets[1].a,
                        " deg, robot at (", start.x, ", ", start.y, ")");
     } break;
@@ -471,9 +465,9 @@ bool calibrateCamera(Robot& robot) {
                     }
                     cv::Matx33d tagToCamera;
                     cv::Rodrigues(detection.rvec, tagToCamera);
-                    const cv::Matx33d cameraToTable = kTagToTable * tagToCamera.t();
+                    const cv::Matx33d cameraToTable = TAG_TO_TABLE * tagToCamera.t();
                     const cv::Matx33d cameraToRobot = rotationZ(-robotPos.a) * cameraToTable;
-                    mountRotations.push_back(cameraToRobot * kOpticalToBody);
+                    mountRotations.push_back(cameraToRobot * OPTICAL_TO_BODY);
 
                     if (!sample.hasHeight) {
                         // Camera position in the tag frame; z is the height above
@@ -492,7 +486,7 @@ bool calibrateCamera(Robot& robot) {
             }
 
             ++targetIndex;
-            if (targetIndex >= kCalibrationPoses) {
+            if (targetIndex >= CALIBRATION_POSES) {
                 step = 2;
             }
         }
