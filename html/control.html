@@ -144,19 +144,39 @@
         <div class="label-section">
             Activate a predefined action sequence
         </div>
+        <button type="button" class="btn btn-outline-success mb-3" onclick="sendAction('FillStones')">Fill Stones</button>
+        <button type="button" class="btn btn-warning mb-3" onclick="sendAction('RunGate')">Run Gate Sequence</button>
         <div class="row g-3 mb-3">
             <div class="col-12 col-lg-6">
                 <div class="form-label">Pump</div>
                 <div class="btn-group w-100" role="group" aria-label="Pump">
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOn')">On</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff')">Off</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOn')">Pump On</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff1')">Release EV1</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff2')">Release EV2</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'PumpOff3')">Release EV3</button>
                 </div>
             </div>
-            <div class="col-12 col-lg-6">
-                <div class="form-label">Electro</div>
-                <div class="btn-group w-100" role="group" aria-label="Electro">
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ElectroOn')">On</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ElectroOff')">Off</button>
+            <div class="col-12">
+                <div class="form-label">Electrovalves</div>
+                <div class="row g-2">
+                    <div class="col-12 col-md-4">
+                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 1">
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro1On')">Valve 1 On</button>
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro1Off')">Valve 1 Off</button>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 2">
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro2On')">Valve 2 On</button>
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro2Off')">Valve 2 Off</button>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="btn-group w-100" role="group" aria-label="Electrovalve 3">
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro3On')">Valve 3 On</button>
+                            <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'Electro3Off')">Valve 3 Off</button>
+                        </div>
+                    </div>
                 </div>
             </div>
             <div class="col-12 col-lg-6">
@@ -164,7 +184,7 @@
                 <div class="btn-group w-100" role="group" aria-label="Tower">
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerInitial')">Initial</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerPosition')">Position</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerGate')">Gate</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'GraalPosition')">Graal Position</button>
                 </div>
             </div>
             <div class="col-12 col-lg-6">
@@ -173,6 +193,14 @@
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockInitial')">Initial</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGate')">Gate</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGraal')">Graal</button>
+                </div>
+            </div>
+            <div class="col-12 col-lg-6">
+                <div class="form-label">Gate Arm</div>
+                <div class="btn-group w-100" role="group" aria-label="Gate Arm">
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMin')">Min</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMiddle')">Middle</button>
+                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMax')">Max</button>
                 </div>
             </div>
             <div class="col-12 col-lg-6">

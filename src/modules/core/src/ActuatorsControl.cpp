@@ -2,6 +2,8 @@
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
 #include "utils/logger.hpp"
+#include <algorithm>
+#include <cmath>
 
 ActuatorsControl::ActuatorsControl(Arduino& arduino)
     : arduino(arduino) {
@@ -113,28 +115,44 @@ void ActuatorsControl::disableActuators() {
 // ------------------------------------------------------
 
 bool Wall::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     return deployBackGripper(false);
 }
 
-bool ActuatorFace::releaseStone() {
-    if (!enableElectro() || !actuator.setPumpState(false, idx.pumpIdx)) 
+bool ActuatorFace::releaseStone(int index) {
+    if (!enableElectro(index) || !actuator.setPumpState(false, idx.pumpIdx))
         return false;
     clearStones();
     return true;
 }
 
 bool ActuatorFace::grabStone() {
-    return disableElectro() && actuator.setPumpState(true, idx.pumpIdx);
+    return disableElectro(-1) && actuator.setPumpState(true, idx.pumpIdx);
 }
 
-bool ActuatorFace::enableElectro() {
-    return actuator.setElectroState(true, idx.electroIdx[0]);
+bool ActuatorFace::enableElectro(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    return actuator.setElectroState(true, idx.electroIdx[index]);
 }
 
-bool ActuatorFace::disableElectro() {
-    return actuator.setElectroState(false, idx.electroIdx[0]);
+bool ActuatorFace::disableElectro(int index) {
+    if (index < -1 || index >= 3) {
+        LOG_ERROR("Invalid electrovalve index: ", index);
+        return false;
+    }
+    if (index >= 0)
+        return actuator.setElectroState(false, idx.electroIdx[index]);
+
+    bool success = true;
+    for (int i = 0; i < 3; i++) {
+        const bool disabled = actuator.setElectroState(false, idx.electroIdx[i]);
+        success = disabled && success;
+    }
+    return success;
 }
 
 bool ActuatorFace::deployBackGripper(bool state) {
@@ -145,34 +163,64 @@ bool ActuatorFace::deployBackGripper(bool state) {
 // ------------------------------------------------------
 
 bool Tower::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
 bool ActuatorFace::dropStone(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_ERROR("Invalid stone index: ", index);
+        return false;
+    }
     if (!actuator.setElectroState(true, idx.electroIdx[index])) 
         return false;
     setStone(index, false);
     if (!hasAnyStone()) 
-        actuator.setPumpState(false, idx.pumpIdx);
-    bool ok = true;
-    for (int i = 0; i < 3; i++)
-        ok = actuator.setElectroState(false, idx.electroIdx[i]) && ok;
-    return ok;
+        return actuator.setPumpState(false, idx.pumpIdx);
+    return true;
 }
 
-bool ActuatorFace::rotate(int position) {
-    constexpr int ANGLES[3] = {180, // Position 0 : Initial position
-                               90,  // Position 1 : Tower Position
-                               0};  // Position 2 : Gate Position
+// θ2 (deg, 0 = arm pointing down) for a tilt θ1 (deg, 0 flat .. 90 up); NaN if out of reach
+static double armAngle(double theta1, bool makeGate = false) {
+    constexpr double L1 = 320 + 20, L4 = 52, L5 = 76, L6 = 42.75, L8 = 220, d = 86.75;
+    const double L3 = makeGate ? 212.6 - 20 : 212.6; // rotation centre is lower for the gate
+    const double L7 = makeGate ? 56 - 20 : 56;       // linear arm height
+    const double t = theta1 * DEG_TO_RAD;
+    const double e = d - L6;
+    const double v = L8 + L7 - L3 * std::cos(t) - L1 / 2 * std::sin(t);
+    const double r2 = e * e + v * v;
+    return (std::atan2(e, v) + std::acos((L4 * L4 - L5 * L5 + r2) / (2 * L4 * std::sqrt(r2)))) * RAD_TO_DEG;
+}
+
+bool ActuatorFace::rotate(int position, bool makeGate) {
+    constexpr int SPEED = 100;
+    constexpr int ARM_DOWN = 0;
+    constexpr int ARM_TOWER_END = 20; // servo 2 once the tower rotation is done
 
     if (position < 0 || position > 2) {
         LOG_ERROR("Invalid tower position: ", position);
         return false;
     }
+    if (position == 2) { // Graal
+        return actuator.moveServoAndWait(idx.servoIdx[0], 0, SPEED);
+    }
 
-    return actuator.moveServoAndWait(idx.servoIdx[0], ANGLES[position], 50);
+    // 0: box flat (servo 180), 1: tower (servo 90). θ1 moves 10° at a time, the arm follows.
+    const int theta1 = rotateSequenceStep * 10;
+    const double theta2 = armAngle(theta1, makeGate);
+    // Out of reach (NaN): arm at servo max, θ1 keeps moving
+    // Clamp: the servo stops at 180, a target above it never reads back and blocks the sequence
+    int armCommand = std::isnan(theta2) ? 180 : std::min(180, ARM_DOWN + (int)std::lround(theta2));
+    const int target = position == 1 ? 9 : 0; // 9 * 10° = 90°
+    if (position == 1 && rotateSequenceStep == target) armCommand = ARM_TOWER_END;
+    const bool rotationDone = actuator.moveServoAndWait(idx.servoIdx[0], 180 - theta1, SPEED);
+    const bool armDone = actuator.moveServoAndWait(idx.servoIdx[2], armCommand, 360);
+    if (!rotationDone || !armDone) return false;
+
+    if (rotateSequenceStep == target) return true;
+    rotateSequenceStep += rotateSequenceStep < target ? 1 : -1;
+    return false;
 }
 
 // ------------------------------------------------------
@@ -180,7 +228,7 @@ bool ActuatorFace::rotate(int position) {
 // ------------------------------------------------------
 
 bool Gate::home() {
-    disableElectro();
+    disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
     bool a = rotate(0);
     bool b = flipBlock(0);
@@ -188,8 +236,8 @@ bool Gate::home() {
 }
 
 bool Gate::flipBlock(int position) {
-    constexpr int ANGLES[3] = {90, // Position 0 : Initial position
-                               60,  // Position 1 : Gate Position
+    constexpr int ANGLES[3] = {100, // Position 0 : Initial position
+                               50,  // Position 1 : Gate Position
                                20};  // Position 2 : Graal Position
 
     if (position < 0 || position > 2) {

@@ -50,19 +50,23 @@ class ActuatorFace {
             return false;
         }
 
-        bool releaseStone();
+        bool releaseStone(int index);
         bool grabStone();
-        bool enableElectro();
-        bool disableElectro();
+        bool enableElectro(int index);
+        bool disableElectro(int index);
         bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool rotate(int position);
+        bool MinPositionArmTower(int position);
 
         virtual bool home() = 0;
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
         ActuatorsControl& actuator;
+
+    private:
+        int rotateSequenceStep = 0;
 };
 
 class Wall : public ActuatorFace {
