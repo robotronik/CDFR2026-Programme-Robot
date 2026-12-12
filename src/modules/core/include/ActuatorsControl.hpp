@@ -34,6 +34,7 @@ class ActuatorFace {
         virtual ~ActuatorFace() = default;
 
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
+        bool disabled = false; // true when the face has no actuator wired (skip it)
         position_t offset;
         void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {
@@ -44,7 +45,7 @@ class ActuatorFace {
             for (int i = 0; i < 3; i++)
                 stones[i] = true;
         }
-        bool hasAnyStone() {
+        bool hasAnyStone() const {
             for (int i = 0; i < 3; i++)
                 if (stones[i]) return true;
             return false;

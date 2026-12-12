@@ -48,7 +48,7 @@ class Robot {
         ActionFSM actions;
 
     private:
-        ActuatorFace* actuatorFaces[2];
+        ActuatorFace* actuatorFaces[GRIPPER_COUNT];
 
         // Match state machine.
         RobotState currentState = RobotState::Init;

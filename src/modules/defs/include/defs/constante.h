@@ -126,3 +126,21 @@ const position_t QUARRY_POSITION[] = {
     position_t{ .x =  500, .y =    0, .a = 270}  // 9
 };
 const int QUARRY_ZONE_COUNT = sizeof(QUARRY_POSITION) / sizeof(position_t);
+
+// Gripper faces in the robot frame (x forward, y left, mm, deg).
+// Ordered wall1-4 then gate1-2.
+const position_t GRIPPER_POSITION[] = {
+    position_t{ .x =  142, .y = -165, .a =    0}, // wall1
+    position_t{ .x =  142, .y =  165, .a =    0}, // wall2
+    position_t{ .x = -280, .y = -165, .a =  180}, // wall3
+    position_t{ .x = -280, .y =  165, .a =  180}, // wall4
+    position_t{ .x =  -70, .y =  120, .a =  120}, // gate1
+    position_t{ .x =  -70, .y = -120, .a = -120}  // gate2
+};
+const int GRIPPER_COUNT = sizeof(GRIPPER_POSITION) / sizeof(position_t);
+
+// A stone block: 320 mm long along the gripper face, 110 mm wide.
+const double STONE_LENGTH = 320;
+const double STONE_WIDTH = 110;
+// Distance from a gripper face to the centre of the stone it carries.
+const double STONE_CENTER_OFFSET_MM = STONE_WIDTH / 2;
