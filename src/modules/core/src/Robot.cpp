@@ -19,6 +19,14 @@
 
 namespace {
 // Actuator pin assignments, only needed to build the faces.
+const ActuatorFace::actuatorsIdx_t IDX_GATE{
+    .pumpIdx = PUMP_1_NUM,
+    .electroIdx = {EV_7_NUM, EV_6_NUM, EV_5_NUM},
+    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, SERVO_SPIN_3}};
+const ActuatorFace::actuatorsIdx_t IDX_TOWER{
+    .pumpIdx = -1,
+    .electroIdx = {-1, -1, -1},
+    .servoIdx = {SERVO_SPIN_4, SERVO_NUM_6, SERVO_NUM_7}};
 const ActuatorFace::actuatorsIdx_t IDX_WALL1{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
@@ -35,14 +43,6 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL4{
     .pumpIdx = -1,
     .electroIdx = {-1, -1, -1},
     .servoIdx = {-1, -1, -1}};
-const ActuatorFace::actuatorsIdx_t IDX_GATE1{
-    .pumpIdx = PUMP_1_NUM,
-    .electroIdx = {EV_7_NUM, EV_6_NUM, EV_5_NUM},
-    .servoIdx = {SERVO_SPIN_1, SERVO_SPIN_2, SERVO_SPIN_3}};
-const ActuatorFace::actuatorsIdx_t IDX_GATE2{
-    .pumpIdx = -1,
-    .electroIdx = {-1, -1, -1},
-    .servoIdx = {SERVO_SPIN_4, SERVO_NUM_6, SERVO_NUM_7}};
 } // namespace
 
 Robot::Robot()
@@ -50,28 +50,28 @@ Robot::Robot()
       sensor(arduino),
       drive(),
       actuators(arduino),
-      wall1(IDX_WALL1, GRIPPER_POSITION[0], actuators),
-      wall2(IDX_WALL2, GRIPPER_POSITION[1], actuators),
-      wall3(IDX_WALL3, GRIPPER_POSITION[2], actuators),
-      wall4(IDX_WALL4, GRIPPER_POSITION[3], actuators),
-      gate1(IDX_GATE1, GRIPPER_POSITION[4], actuators),
-      gate2(IDX_GATE2, GRIPPER_POSITION[5], actuators),
+      gate(IDX_GATE, GRIPPER_POSITION[0], actuators),
+      tower(IDX_TOWER, GRIPPER_POSITION[1], actuators),
+      wall1(IDX_WALL1, GRIPPER_POSITION[2], actuators),
+      wall2(IDX_WALL2, GRIPPER_POSITION[3], actuators),
+      wall3(IDX_WALL3, GRIPPER_POSITION[4], actuators),
+      wall4(IDX_WALL4, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
       actions(*this) {
-    // Order matches GRIPPER_POSITION: wall1-4 then gate1-2.
-    actuatorFaces[0] = &wall1;
-    actuatorFaces[1] = &wall2;
-    actuatorFaces[2] = &wall3;
-    actuatorFaces[3] = &wall4;
-    actuatorFaces[4] = &gate1;
-    actuatorFaces[5] = &gate2;
-    // Only wall1 is used on this robot
+    // Order matches GRIPPER_POSITION: gate, tower, then wall1-4.
+    actuatorFaces[0] = &gate;
+    actuatorFaces[1] = &tower;
+    actuatorFaces[2] = &wall1;
+    actuatorFaces[3] = &wall2;
+    actuatorFaces[4] = &wall3;
+    actuatorFaces[5] = &wall4;
+    // Only gate is wired on this robot
+    wall1.disabled = true;
     wall2.disabled = true;
     wall3.disabled = true;
     wall4.disabled = true;
-    gate1.disabled = true;
-    gate2.disabled = true;
+    tower.disabled = true;
 }
 
 Robot::~Robot() = default;

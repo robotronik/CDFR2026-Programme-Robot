@@ -128,14 +128,14 @@ const position_t QUARRY_POSITION[] = {
 const int QUARRY_ZONE_COUNT = sizeof(QUARRY_POSITION) / sizeof(position_t);
 
 // Gripper faces in the robot frame (x forward, y left, mm, deg).
-// Ordered wall1-4 then gate1-2.
+// Ordered gate, tower, then wall1-4.
 const position_t GRIPPER_POSITION[] = {
+    position_t{ .x =  -70, .y = -120, .a = -120}, // gate
+    position_t{ .x =  -70, .y =  120, .a =  120}, // tower
     position_t{ .x =  142, .y = -165, .a =    0}, // wall1
     position_t{ .x =  142, .y =  165, .a =    0}, // wall2
     position_t{ .x = -280, .y = -165, .a =  180}, // wall3
-    position_t{ .x = -280, .y =  165, .a =  180}, // wall4
-    position_t{ .x =  -70, .y =  120, .a =  120}, // gate1
-    position_t{ .x =  -70, .y = -120, .a = -120}  // gate2
+    position_t{ .x = -280, .y =  165, .a =  180}  // wall4
 };
 const int GRIPPER_COUNT = sizeof(GRIPPER_POSITION) / sizeof(position_t);
 

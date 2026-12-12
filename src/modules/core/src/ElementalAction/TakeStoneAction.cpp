@@ -219,7 +219,7 @@ bool TakeStoneAction::errorManagement() {
 }
 
 void TakeStoneAction::reset() {
-    selected_face = &robot.gate1;
+    selected_face = &robot.gate;
     value = 23; // TODO change to be max value of points the opponent can make with 3 stones
     state = TakeStoneState::APPROACH;
     approachStartTime = 0;
