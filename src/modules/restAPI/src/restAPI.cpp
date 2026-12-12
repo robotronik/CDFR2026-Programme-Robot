@@ -8,7 +8,6 @@
 #include <net/if.h>
 
 #include "Robot.hpp"
-#include "actions/ElementalAction/BuildAction.hpp"
 #include "utils/logger.hpp"
 #include "TableState.hpp"
 #include "i2c/Arduino.hpp"
@@ -610,12 +609,6 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.gate1.rotate(1); };
         else if (req_value == "GraalPosition")
             manual_currentFunc = [this] { return robot.gate1.rotate(2); };
-        else if (req_value == "ArmMiddle" || req_value == "ArmElevate")
-            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(1); };
-        else if (req_value == "ArmMin" || req_value == "ArmLower")
-            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(0); };
-        else if (req_value == "ArmMax")
-            manual_currentFunc = [this] { return robot.gate1.MinPositionArmTower(2); };
         else if (req_value == "BlockInitial")
             manual_currentFunc = [this] { return robot.gate1.flipBlock(0); };
         else if (req_value == "BlockGate")
@@ -632,18 +625,6 @@ void RestAPI::start() {
                 robot.gate1.fillStones();
                 return true;
             };
-        else if (req_value == "RunGate") {
-            static BuildAction gateAction(robot, ConstructionType::Gate, &robot.gate1);
-            manual_currentFunc = [] {
-                const ReturnFSM result = gateAction.runGate();
-                if (result == ReturnFSM::Error) {
-                    LOG_ERROR("Manual gate sequence failed");
-                    gateAction.reset();
-                    return true;
-                }
-                return result == ReturnFSM::Done;
-            };
-        }
         else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 

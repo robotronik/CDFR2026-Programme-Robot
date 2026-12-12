@@ -57,7 +57,6 @@ class ActuatorFace {
         bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool rotate(int position);
-        bool MinPositionArmTower(int position);
 
         virtual bool home() = 0;
 

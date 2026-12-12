@@ -145,7 +145,6 @@
             Activate a predefined action sequence
         </div>
         <button type="button" class="btn btn-outline-success mb-3" onclick="sendAction('FillStones')">Fill Stones</button>
-        <button type="button" class="btn btn-warning mb-3" onclick="sendAction('RunGate')">Run Gate Sequence</button>
         <div class="row g-3 mb-3">
             <div class="col-12 col-lg-6">
                 <div class="form-label">Pump</div>
@@ -193,14 +192,6 @@
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockInitial')">Initial</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGate')">Gate</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGraal')">Graal</button>
-                </div>
-            </div>
-            <div class="col-12 col-lg-6">
-                <div class="form-label">Gate Arm</div>
-                <div class="btn-group w-100" role="group" aria-label="Gate Arm">
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMin')">Min</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMiddle')">Middle</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'ArmMax')">Max</button>
                 </div>
             </div>
             <div class="col-12 col-lg-6">
