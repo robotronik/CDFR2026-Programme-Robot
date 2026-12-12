@@ -141,6 +141,9 @@
             </div>
         </div>
 
+        <div class="label-section">
+            Control faces
+        </div>
         <div class="row g-3 mb-3">
             <div class="col-12 col-lg-6">
                 <div class="form-label">Pump</div>
@@ -181,7 +184,14 @@
                 <button type="button" class="btn btn-outline-success" onclick="sendAction('FillStones')">Fill Stones</button>
             </div>
             <div class="col-12 col-lg-6">
-                <div class="form-label">Tower</div>
+                <select id="face-select" class="form-select mb-1" aria-label="Actuator face">
+                    <option value=0>Gate</option>
+                    <option value=1>Tower</option>
+                    <option value=2>Wall 1</option>
+                    <option value=3>Wall 2</option>
+                    <option value=4>Wall 3</option>
+                    <option value=5>Wall 4</option>
+                </select>
                 <div class="btn-group w-100" role="group" aria-label="Tower">
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerInitial')">Initial</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerPosition')">Position</button>
@@ -495,13 +505,18 @@
             }
         }
 
+        // Actuator face the manual actions apply to (index into GRIPPER_POSITION)
+        function selectedFace() {
+            return Number(document.getElementById('face-select').value);
+        }
+
         function sendAction(action) {
             return fetch('/test_action', {
                 method: 'POST', // HTTP method
                 headers: {
                     'Content-Type': 'application/json' // Define the content type as JSON
                 },
-                body: JSON.stringify({ value: action })
+                body: JSON.stringify({ value: action, face: selectedFace() })
             })
             .then(response => {
                 if (!response.ok) {

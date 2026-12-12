@@ -47,6 +47,9 @@ class Robot {
         Navigation navigation;
         ActionFSM actions;
 
+        // Actuator face by index (see GRIPPER_POSITION); nullptr if out of range.
+        ActuatorFace* actuatorFace(int index) const;
+
     private:
         ActuatorFace* actuatorFaces[GRIPPER_COUNT];
 

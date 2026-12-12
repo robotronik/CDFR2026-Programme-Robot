@@ -581,40 +581,45 @@ void RestAPI::start() {
 
         std::string req_value = req_data["value"];
 
+        // Face-specific actions run on the face chosen on the control page.
+        ActuatorFace* face = robot.actuatorFace(req_data.value("face", 0));
+        if (face == nullptr)
+            return jsonError(400, "Invalid actuator face");
+
         if (req_value == "PumpOn")
-            manual_currentFunc = [this] { return robot.gate.grabStone(); };
+            manual_currentFunc = [face] { return face->grabStone(); };
         else if (req_value == "PumpOff1")
-            manual_currentFunc = [this] { return robot.gate.releaseStone(0); };
+            manual_currentFunc = [face] { return face->releaseStone(0); };
         else if (req_value == "PumpOff2")
-            manual_currentFunc = [this] { return robot.gate.releaseStone(1); };
+            manual_currentFunc = [face] { return face->releaseStone(1); };
         else if (req_value == "PumpOff3")
-            manual_currentFunc = [this] { return robot.gate.releaseStone(2); };
+            manual_currentFunc = [face] { return face->releaseStone(2); };
         else if (req_value == "Electro1On")
-            manual_currentFunc = [this] { return robot.gate.enableElectro(0); };
+            manual_currentFunc = [face] { return face->enableElectro(0); };
         else if (req_value == "Electro2On")
-            manual_currentFunc = [this] { return robot.gate.enableElectro(1); };
+            manual_currentFunc = [face] { return face->enableElectro(1); };
         else if (req_value == "Electro3On")
-            manual_currentFunc = [this] { return robot.gate.enableElectro(2); };
+            manual_currentFunc = [face] { return face->enableElectro(2); };
         else if (req_value == "Electro1Off")
-            manual_currentFunc = [this] { return robot.gate.disableElectro(0); };
+            manual_currentFunc = [face] { return face->disableElectro(0); };
         else if (req_value == "Electro2Off")
-            manual_currentFunc = [this] { return robot.gate.disableElectro(1); };
+            manual_currentFunc = [face] { return face->disableElectro(1); };
         else if (req_value == "Electro3Off")
-            manual_currentFunc = [this] { return robot.gate.disableElectro(2); };
+            manual_currentFunc = [face] { return face->disableElectro(2); };
         else if (req_value == "TowerInitial")
-            manual_currentFunc = [this] { return robot.gate.rotate(0); };
+            manual_currentFunc = [face] { return face->rotate(0); };
         else if (req_value == "TowerPosition")
-            manual_currentFunc = [this] { return robot.gate.rotate(1); };
+            manual_currentFunc = [face] { return face->rotate(1); };
         else if (req_value == "GraalPosition")
-            manual_currentFunc = [this] { return robot.gate.rotate(2); };
+            manual_currentFunc = [face] { return face->rotate(2); };
         else if (req_value == "DeployBackGripper")
             manual_currentFunc = [this] { return robot.actuators.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
             manual_currentFunc = [this] { return robot.actuators.deployBackGripper(false); };
         else if (req_value == "FillStones")
-            manual_currentFunc = [this] {
-                robot.gate.grabStone();
-                robot.gate.fillStones();
+            manual_currentFunc = [face] {
+                face->grabStone();
+                face->fillStones();
                 return true;
             };
         else if (req_value != "Test")

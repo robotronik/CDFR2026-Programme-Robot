@@ -76,6 +76,11 @@ Robot::Robot()
 
 Robot::~Robot() = default;
 
+ActuatorFace* Robot::actuatorFace(int index) const {
+    if (index < 0 || index >= GRIPPER_COUNT) return nullptr;
+    return actuatorFaces[index];
+}
+
 bool Robot::homeActuators() {
     actuators.homeActuators();
     bool allHomed = true;
