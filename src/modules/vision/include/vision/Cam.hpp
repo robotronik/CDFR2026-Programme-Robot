@@ -22,18 +22,22 @@ constexpr double OFFSET_CAM_A = 0.0;
 constexpr double GAME_ELEMENT_SIDE_MM = 110.0;
 constexpr double GAME_ELEMENT_TAG_MM = 80.0;
 
-// A game element's table pose in millimetres and degrees. The yaw follows the
-// marker's own axes (a flat marker oriented like the field tags reads ~90 deg).
+// A game element (110 mm cube) on the table: its planar pose, stacking level and
+// whether it stands on an edge. `pos` is in millimetres and degrees; `pos.a` is
+// the stone heading (the marker's own yaw minus the 90 deg marker offset).
 struct GameElement {
-    // TODO: reuse position_t and model height as steps (1,2,3 + a vertical flag),
-    // moving this to structs.hpp so the mat logic can share it.
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-    double roll = 0.0;
-    double pitch = 0.0;
-    double yaw = 0.0;
+    position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
+    int heightLevel = 0;              // 0..3: a flat stone sits at z = 55 + level*110 mm
+    bool vertical = false;            // standing on an edge (marked face turned upward)
 };
+
+// Fills `element` from a cube pose in the table frame: x/y/z in mm, the marker
+// yaw in deg and the marker normal's z in the table frame. Sets the planar pose
+// (heading = yaw - 90), the vertical flag (normal far from horizontal) and the
+// stacking level (from z; 0 when vertical, since a vertical stone stands on the
+// table at z = 0).
+void fillGameElement(GameElement& element, double x, double y, double z, double yaw,
+                     double normalZ);
 
 // Table-pose conversion between the camera frame and the robot frame, which are
 // offset by (OFFSET_CAM_X, OFFSET_CAM_Y) and OFFSET_CAM_A.

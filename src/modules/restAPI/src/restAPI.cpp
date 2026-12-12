@@ -276,9 +276,10 @@ void RestAPI::start() {
 
     // --------------------------- Camera Routes ---------------------------
 
-    // Game elements (ArUco id 13 markers) seen by the camera, as full poses on
-    // the table. Placed from the camera's own localisation when it has one,
-    // otherwise from the robot's known position.
+    // Game elements (ArUco id 13 markers) seen by the camera, as planar poses on
+    // the table plus their stacking level and vertical flag. Placed from the
+    // camera's own localisation when it has one, otherwise from the robot's
+    // known position.
     CROW_ROUTE(app, "/objects")
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
@@ -288,7 +289,11 @@ void RestAPI::start() {
         const std::vector<GameElement> elements = robot.sensor.cam.getGameElements(camera_pos);
         json objects = json::array();
         for (const GameElement& element : elements) {
-            objects.push_back(json{{"x", element.x}, {"y", element.y}, {"z", element.z}, {"roll", element.roll}, {"pitch", element.pitch}, {"yaw", element.yaw}});
+            objects.push_back(json{{"x", element.pos.x},
+                                   {"y", element.pos.y},
+                                   {"a", element.pos.a},
+                                   {"level", element.heightLevel},
+                                   {"vertical", element.vertical}});
         }
         json response;
         response["objects"] = objects;

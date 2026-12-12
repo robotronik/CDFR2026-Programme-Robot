@@ -1,5 +1,6 @@
 #include "vision/Cam.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 
@@ -197,7 +198,7 @@ void Cam::workerLoop() {
         if (usePrior) {
             const position_t cameraPrior = robotToCamera(priorPose);
             featuresLocalizer.setPrior({cameraPrior.x, cameraPrior.y, CAMERA_HEIGHT_MM,
-                                         cameraPrior.a});
+                                        cameraPrior.a});
         }
         vision::CameraPosition featurePosition;
         const bool hasFeature = featuresLocalizer.locate(captured, featurePosition, usePrior);
@@ -271,6 +272,26 @@ bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
     return cv::imencode(".jpg", snapshot, jpeg);
 }
 
+void fillGameElement(GameElement& element, double x, double y, double z, double yaw,
+                     double normalZ) {
+    element.pos = {x, y, vision::normalizeAngle(yaw - 90.0)};
+
+    // The marked face's outward normal is roughly horizontal on a flat stone and
+    // roughly vertical on one standing on an edge (cos 45 deg = 0.7 cutoff).
+    constexpr double kVerticalNormalZ = 0.7;
+    element.vertical = std::fabs(normalZ) > kVerticalNormalZ;
+
+    // A flat stone at level n sits at z = 55 + 110n; a vertical stone stands on
+    // the table (z = 0), i.e. level 0.
+    if (element.vertical) {
+        element.heightLevel = 0;
+    } else {
+        constexpr double kHalfSideMm = GAME_ELEMENT_SIDE_MM / 2.0;
+        element.heightLevel = std::clamp(
+            static_cast<int>(std::lround((z - kHalfSideMm) / GAME_ELEMENT_SIDE_MM)), 0, 3);
+    }
+}
+
 bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
                              const position_t& cameraPose,
                              GameElement& element) {
@@ -292,15 +313,11 @@ bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
     const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
     const cv::Vec3d cubePosition = tagPosition - (GAME_ELEMENT_SIDE_MM / 2.0) * normal;
 
-    cv::Mat rqR, rqQ;
-    const cv::Vec3d euler = cv::RQDecomp3x3(elementToTable, rqR, rqQ);
-
-    element.x = cubePosition[0];
-    element.y = cubePosition[1];
-    element.z = cubePosition[2];
-    element.roll = euler[0];
-    element.pitch = euler[1];
-    element.yaw = euler[2];
+    // Heading of the marker's x axis in the table frame; fillGameElement applies
+    // the 90 deg marker offset and the normal's tilt for the vertical flag.
+    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * vision::kRadToDeg;
+    fillGameElement(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
+                    elementToTable(2, 2));
     return true;
 }
 

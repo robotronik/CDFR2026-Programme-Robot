@@ -220,10 +220,10 @@ bool test_camera_robot_conversion() {
 
 // gameElementFromTag() must report the cube's centre, not the marker's. The
 // captures in tests/data/aruco_blocs (aruco_stones) show the 110 mm stone in
-// three known table placements, all at z = 55 mm: upright at the origin, upright
-// at (300, -400), and at the origin turned 30 deg. The real OV9281 calibration
-// drives the pose, so each recovered centre must land on one of those known
-// placements rather than on a marker face.
+// three known table placements, all lying flat on the table (level 0): upright
+// at the origin, upright at (300, -400), and at the origin turned 30 deg. The
+// real OV9281 calibration drives the pose, so each recovered element must land on
+// one of those known placements rather than on a marker face.
 bool test_game_element_cube_center() {
     const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
@@ -245,8 +245,8 @@ bool test_game_element_cube_center() {
     detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
     // Known stone placements on the table (x, y in mm, heading in deg); every
-    // capture is one of them. An upright stone whose marker reads like a field
-    // tag reports a yaw of ~90 deg, so the expected yaw is heading + 90.
+    // capture is one of them. pos.a is the stone heading, so the expected
+    // heading is the placement heading; a flat stone reads level 0, not vertical.
     struct stone_t {
         double x, y, heading;
     };
@@ -255,7 +255,6 @@ bool test_game_element_cube_center() {
         {300.0, -400.0, 0.0},
         {0.0, 0.0, 30.0},
     };
-    constexpr double kStoneHeightMm = 55.0;
     constexpr double kPositionToleranceMm = 20.0;
     constexpr double kYawToleranceDeg = 15.0;
 
@@ -294,9 +293,8 @@ bool test_game_element_cube_center() {
             for (size_t j = i + 1; j < elements.size(); ++j) {
                 const GameElement& a = elements[i];
                 const GameElement& b = elements[j];
-                const double spread = std::sqrt(std::pow(a.x - b.x, 2) +
-                                                std::pow(a.y - b.y, 2) +
-                                                std::pow(a.z - b.z, 2));
+                const double spread = std::sqrt(std::pow(a.pos.x - b.pos.x, 2) +
+                                                std::pow(a.pos.y - b.pos.y, 2));
                 if (spread > 15.0) {
                     LOG_ERROR("Game element test - ", name,
                               ": two visible tags disagree on the cube centre: ", spread, " mm");
@@ -305,24 +303,25 @@ bool test_game_element_cube_center() {
             }
         }
 
-        // Match the recovered centre to one of the known placements. A good fix
+        // Match the recovered element to one of the known placements. A good fix
         // lands on exactly one of them; matching none means the coordinates are
         // wrong, matching more than one means the data is ambiguous.
         const GameElement& a = elements[0];
         int matches = 0;
         for (const stone_t& stone : stones) {
-            const double positionError = std::sqrt(std::pow(a.x - stone.x, 2) +
-                                                   std::pow(a.y - stone.y, 2) +
-                                                   std::pow(a.z - kStoneHeightMm, 2));
-            const double yawError =
-                std::fabs(std::remainder(a.yaw - (stone.heading + 90.0), 360.0));
-            if (positionError <= kPositionToleranceMm && yawError <= kYawToleranceDeg) {
+            const double positionError = std::sqrt(std::pow(a.pos.x - stone.x, 2) +
+                                                   std::pow(a.pos.y - stone.y, 2));
+            const double headingError =
+                std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
+            if (positionError <= kPositionToleranceMm && headingError <= kYawToleranceDeg &&
+                a.heightLevel == 0 && !a.vertical) {
                 ++matches;
             }
         }
 
-        LOG_INFO("Game element test - ", name, ": cube centre (", a.x, ", ", a.y, ", ",
-                 a.z, ") mm, yaw ", a.yaw, " deg, faces = ", elements.size(),
+        LOG_INFO("Game element test - ", name, ": pos (", a.pos.x, ", ", a.pos.y,
+                 ") mm, heading ", a.pos.a, " deg, level ", a.heightLevel,
+                 ", vertical ", a.vertical, ", faces = ", elements.size(),
                  ", known placements matched = ", matches);
 
         if (matches != 1) {
