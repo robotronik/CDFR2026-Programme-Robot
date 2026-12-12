@@ -193,6 +193,7 @@ static double armAngle(double theta1) {
 
 bool ActuatorFace::rotate(int position) {
     constexpr int TOWER_POSITION_STEP = 9;
+    constexpr int TOWER_ROTATION_EXTRA_DEGREES = 5;
     constexpr int ARM_LOW_POSITION = 20;
 
     if (position < 0 || position > 2) {
@@ -200,14 +201,15 @@ bool ActuatorFace::rotate(int position) {
         return false;
     }
     if (position == 2) // Graal
-        return actuator.moveServoAndWait(idx.servoIdx[0], 0, 360);
+        return actuator.moveServoAndWait(idx.servoIdx[0], 0, 360); //position servo Graal : 0°
     const int tiltAngle = rotateSequenceStep * 10;
     const double calculatedArmAngle = armAngle(tiltAngle);
     int armCommand = std::isnan(calculatedArmAngle) ? 180 : std::min(180, (int)std::lround(calculatedArmAngle));
     const bool atTarget = position == 1 ? rotateSequenceStep == TOWER_POSITION_STEP : rotateSequenceStep == 0;
     if (atTarget) armCommand = ARM_LOW_POSITION;
 
-    const int rotationServoTarget = 180 - tiltAngle;
+    const int towerOffset = rotateSequenceStep == TOWER_POSITION_STEP ? TOWER_ROTATION_EXTRA_DEGREES : 0;
+    const int rotationServoTarget = 180 - tiltAngle - towerOffset;
     const bool rotationDone = actuator.moveServoAndWait(idx.servoIdx[0], rotationServoTarget, 360);
     const bool armDone = actuator.moveServoAndWait(idx.servoIdx[2], armCommand, 360);
     if (!rotationDone || !armDone) return false;
