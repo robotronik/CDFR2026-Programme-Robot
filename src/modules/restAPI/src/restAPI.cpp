@@ -607,7 +607,11 @@ void RestAPI::start() {
         else if (req_value == "Electro3Off")
             manual_currentFunc = [face] { return face->disableElectro(2); };
         else if (req_value == "GrabStone")
-            manual_currentFunc = [face] { return face->grabStone(); };
+            manual_currentFunc = [face] {
+                face->grabStone();
+                face->fillStones();
+                return true;
+            };
         else if (req_value == "DropAllStones")
             manual_currentFunc = [face] { return face->dropAllStonesAndWait(); };
         else if (req_value == "TowerInitial")
@@ -620,12 +624,6 @@ void RestAPI::start() {
             manual_currentFunc = [this] { return robot.actuators.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
             manual_currentFunc = [this] { return robot.actuators.deployBackGripper(false); };
-        else if (req_value == "FillStones")
-            manual_currentFunc = [face] {
-                face->grabStone();
-                face->fillStones();
-                return true;
-            };
         else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 
