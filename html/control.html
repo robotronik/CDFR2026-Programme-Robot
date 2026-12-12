@@ -141,10 +141,6 @@
             </div>
         </div>
 
-        <div class="label-section">
-            Activate a predefined action sequence
-        </div>
-        <button type="button" class="btn btn-outline-success mb-3" onclick="sendAction('FillStones')">Fill Stones</button>
         <div class="row g-3 mb-3">
             <div class="col-12 col-lg-6">
                 <div class="form-label">Pump</div>
@@ -178,20 +174,18 @@
                     </div>
                 </div>
             </div>
+            <div class="col-12">
+                <div class="label-section">
+                    Activate a predefined action sequence
+                </div>
+                <button type="button" class="btn btn-outline-success" onclick="sendAction('FillStones')">Fill Stones</button>
+            </div>
             <div class="col-12 col-lg-6">
                 <div class="form-label">Tower</div>
                 <div class="btn-group w-100" role="group" aria-label="Tower">
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerInitial')">Initial</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'TowerPosition')">Position</button>
                     <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'GraalPosition')">Graal Position</button>
-                </div>
-            </div>
-            <div class="col-12 col-lg-6">
-                <div class="form-label">Block</div>
-                <div class="btn-group w-100" role="group" aria-label="Block">
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockInitial')">Initial</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGate')">Gate</button>
-                    <button type="button" class="btn btn-outline-success" onclick="sendSwitchAction(this, 'BlockGraal')">Graal</button>
                 </div>
             </div>
             <div class="col-12 col-lg-6">

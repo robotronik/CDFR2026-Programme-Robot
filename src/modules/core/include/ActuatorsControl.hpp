@@ -87,5 +87,4 @@ class Gate : public ActuatorFace {
         Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
             : ActuatorFace(idx, offset, actuator) {}
         bool home() override;
-        bool flipBlock(int position);
 };

@@ -9,7 +9,7 @@
 #include "navigation/pathfind.hpp"
 #include "utils/logger.hpp"
 #include "utils/utils.h"
-#include <cmath>
+#include <math.h>
 
 BuildAction::BuildAction(Robot& robot, ConstructionType type, ActuatorFace* face)
     : robot(robot), type(type), face(face) {
@@ -230,8 +230,8 @@ ReturnFSM BuildAction::runGate() {
 
         const double faceAngle = (robot.drive.position.a + gate->offset.a) * DEG_TO_RAD;
         gateTarget = robot.drive.position;
-        gateTarget.x -= 100 * std::sin(faceAngle);
-        gateTarget.y += 100 * std::cos(faceAngle);
+        gateTarget.x -= 100 * sin(faceAngle);
+        gateTarget.y += 100 * cos(faceAngle);
         ++step;
         gateStepStartTime = _millis();
         return ReturnFSM::Working;
@@ -257,8 +257,8 @@ ReturnFSM BuildAction::runGate() {
 
         const double faceAngle = (robot.drive.position.a + gate->offset.a) * DEG_TO_RAD;
         gateTarget = robot.drive.position;
-        gateTarget.x += 100 * std::sin(faceAngle);
-        gateTarget.y -= 100 * std::cos(faceAngle);
+        gateTarget.x += 100 * sin(faceAngle);
+        gateTarget.y -= 100 * cos(faceAngle);
         ++step;
         gateStepStartTime = _millis();
         return ReturnFSM::Working;
@@ -278,9 +278,7 @@ ReturnFSM BuildAction::runGate() {
     }
 
     case 4: {
-        const bool rotationDone = gate->rotate(2);
-        const bool blockDone = gate->flipBlock(1);
-        if (!rotationDone || !blockDone) return ReturnFSM::Working;
+        if (!gate->rotate(2)) return ReturnFSM::Working;
         ++step;
         gateStepStartTime = _millis();
         return ReturnFSM::Working;

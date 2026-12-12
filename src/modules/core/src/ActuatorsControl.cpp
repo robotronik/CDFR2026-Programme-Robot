@@ -2,8 +2,9 @@
 #include "ActuatorsControl.hpp"
 #include "i2c/Arduino.hpp"
 #include "utils/logger.hpp"
-#include <algorithm>
-#include <cmath>
+#include <math.h>
+
+#define MIN(a, b) (((a) < (b)) ? (a) : (b))
 
 ActuatorsControl::ActuatorsControl(Arduino& arduino)
     : arduino(arduino) {
@@ -186,9 +187,9 @@ static double armAngle(double theta1) {
     constexpr double L1 = 320 + 20, L4 = 52, L5 = 76, L6 = 42.75, L8 = 220, d = 86.75, L3 = 212.6, L7 = 56;
     const double t = theta1 * DEG_TO_RAD;
     const double e = d - L6;
-    const double v = L8 + L7 - L3 * std::cos(t) - L1 / 2 * std::sin(t);
+    const double v = L8 + L7 - L3 * cos(t) - L1 / 2 * sin(t);
     const double r2 = e * e + v * v;
-    return (std::atan2(e, v) + std::acos((L4 * L4 - L5 * L5 + r2) / (2 * L4 * std::sqrt(r2)))) * RAD_TO_DEG;
+    return (atan2(e, v) + acos((L4 * L4 - L5 * L5 + r2) / (2 * L4 * sqrt(r2)))) * RAD_TO_DEG;
 }
 
 bool ActuatorFace::rotate(int position) {
@@ -204,7 +205,7 @@ bool ActuatorFace::rotate(int position) {
         return actuator.moveServoAndWait(idx.servoIdx[0], 0, 360); //position servo Graal : 0°
     const int tiltAngle = rotateSequenceStep * 10;
     const double calculatedArmAngle = armAngle(tiltAngle);
-    int armCommand = std::isnan(calculatedArmAngle) ? 180 : std::min(180, (int)std::lround(calculatedArmAngle));
+    int armCommand = isnan(calculatedArmAngle) ? 180 : MIN(180, (int)lround(calculatedArmAngle));
     const bool atTarget = position == 1 ? rotateSequenceStep == TOWER_POSITION_STEP : rotateSequenceStep == 0;
     if (atTarget) armCommand = ARM_LOW_POSITION;
 
@@ -227,20 +228,5 @@ bool ActuatorFace::rotate(int position) {
 bool Gate::home() {
     disableElectro(-1);
     actuator.setPumpState(false, idx.pumpIdx);
-    bool a = rotate(0);
-    bool b = flipBlock(0);
-    return a && b;
-}
-
-bool Gate::flipBlock(int position) {
-    constexpr int ANGLES[3] = {100, // Position 0 : Initial position
-                               50,  // Position 1 : Gate Position
-                               20};  // Position 2 : Graal Position
-
-    if (position < 0 || position > 2) {
-        LOG_ERROR("Invalid gate block flip position: ", position);
-        return false;
-    }
-
-    return actuator.moveServoAndWait(idx.servoIdx[1], ANGLES[position], 360);
+    return rotate(0);
 }
