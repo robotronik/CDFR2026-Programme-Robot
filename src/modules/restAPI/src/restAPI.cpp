@@ -608,9 +608,9 @@ void RestAPI::start() {
         else if (req_value == "GraalPosition")
             manual_currentFunc = [this] { return robot.gate.rotate(2); };
         else if (req_value == "DeployBackGripper")
-            manual_currentFunc = [this] { return robot.wall2.deployBackGripper(true); };
+            manual_currentFunc = [this] { return robot.actuators.deployBackGripper(true); };
         else if (req_value == "RetractBackGripper")
-            manual_currentFunc = [this] { return robot.wall2.deployBackGripper(false); };
+            manual_currentFunc = [this] { return robot.actuators.deployBackGripper(false); };
         else if (req_value == "FillStones")
             manual_currentFunc = [this] {
                 robot.gate.grabStone();

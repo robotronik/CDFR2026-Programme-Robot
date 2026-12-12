@@ -10,6 +10,7 @@ class ActuatorsControl {
         void setPumpState(bool state, int pumpIdx);
         void setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
+        bool deployBackGripper(bool state);
         bool moveColumnsElevator(int level);
         bool homeActuators();
         void enableActuators();
@@ -57,7 +58,6 @@ class ActuatorFace {
         bool disableElectro(int index);
         bool enableAllElectro();
         bool disableAllElectro();
-        bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool dropAllStonesAndWait();
         bool rotate(int position);

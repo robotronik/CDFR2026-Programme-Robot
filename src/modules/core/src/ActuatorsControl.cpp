@@ -40,6 +40,10 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     return s == target;
 }
 
+bool ActuatorsControl::deployBackGripper(bool state) {
+    return moveServoAndWait(SERVO_CLAW_CLOSE_1, state ? 0 : 120, 360);
+}
+
 // ------------------------------------------------------
 //                  PUMP CONTROL
 // ------------------------------------------------------
@@ -119,7 +123,7 @@ void ActuatorsControl::disableActuators() {
 bool Wall::home() {
     disableAllElectro();
     actuator.setPumpState(false, idx.pumpIdx);
-    return deployBackGripper(false);
+    return actuator.deployBackGripper(false);
 }
 
 bool ActuatorFace::releaseStone(int index) {
@@ -165,9 +169,6 @@ bool ActuatorFace::disableAllElectro() {
     return true;
 }
 
-bool ActuatorFace::deployBackGripper(bool state) {
-    return actuator.moveServoAndWait(idx.servoIdx[0], state ? 0 : 120, 360);
-}
 // ------------------------------------------------------
 //                   Towers CONTROL
 // ------------------------------------------------------
