@@ -11,12 +11,6 @@
 #include "vision/Angles.hpp"
 #include "vision/CaptureDevice.hpp"
 
-// The AKAZE feature localiser is disabled: the camera localises on the ArUco
-// markers only. Comment out to run both localisers again.
-#ifndef DISABLE_FEATURE_LOCALISATION
-#define DISABLE_FEATURE_LOCALISATION
-#endif
-
 namespace {
 
 // Rotation from the camera's optical frame (x right, y down, z forward) to the
@@ -78,16 +72,12 @@ void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFi
     detector.registerLandmarkTags();
     controls = vision::loadCameraControls(calibrationFilePath);
 
-#ifndef DISABLE_FEATURE_LOCALISATION
     if (!featuresLocalizer.loadCalibration(calibrationFilePath)) {
         LOG_ERROR("Cam ", id, " failed to load the feature localiser calibration");
     }
     if (!featuresLocalizer.loadMap(mapFilePath)) {
         LOG_ERROR("Cam ", id, " failed to load the feature map from ", mapFilePath);
     }
-#else
-    (void)mapFilePath; // Only the feature localiser uses the field map.
-#endif
 }
 
 Cam::Cam(int width, int height)
@@ -202,7 +192,6 @@ void Cam::workerLoop() {
         vision::CameraPosition position = arucoPosition;
         bool localised = hasArucoPosition;
 
-#ifndef DISABLE_FEATURE_LOCALISATION
         // Snapshot the prior so setPrior() from another thread cannot race the
         // feature localiser.
         position_t priorPose;
@@ -226,7 +215,6 @@ void Cam::workerLoop() {
         if (hasFeature) {
             position = featurePosition;
         }
-#endif
 
         std::lock_guard<std::mutex> lock(mutex);
         detections = found;
