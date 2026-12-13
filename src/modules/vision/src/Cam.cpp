@@ -297,13 +297,15 @@ void fillGameElement(GameElement& element, double x, double y, double z, double 
 
 bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
                              const position_t& cameraPose,
-                             GameElement& element) {
+                             GameElement& element,
+                             double cameraHeightMm,
+                             double cameraPitchDeg) {
     if (detection.id != kGameElementId || !detection.hasPose) {
         return false;
     }
 
-    const cv::Matx33d cameraToTable = cameraToTableRotation(cameraPose.a, CAMERA_PITCH_DEG);
-    const cv::Vec3d cameraPosition{cameraPose.x, cameraPose.y, CAMERA_HEIGHT_MM};
+    const cv::Matx33d cameraToTable = cameraToTableRotation(cameraPose.a, cameraPitchDeg);
+    const cv::Vec3d cameraPosition{cameraPose.x, cameraPose.y, cameraHeightMm};
 
     cv::Matx33d elementToCamera;
     cv::Rodrigues(detection.rvec, elementToCamera);

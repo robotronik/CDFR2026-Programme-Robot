@@ -63,21 +63,32 @@ std::string findCapture(const std::string& subdir, const std::string& name) {
     return {};
 }
 
+// Camera geometry encoded in a capture filename.
+struct capture_t {
+    position_t camera = {0.0, 0.0, 0.0};
+    double height = CAMERA_HEIGHT_MM; // mm
+    double pitch = CAMERA_PITCH_DEG;  // deg
+};
+
 // Reads the camera pose from a capture filename; false when a field is missing.
-bool parseCapturePose(const std::string& name, position_t& cameraPose) {
+bool parseCapture(const std::string& name, capture_t& capture) {
     const auto field = [&](const std::string& key) -> const char* {
         const size_t at = name.find(key);
         return at == std::string::npos ? nullptr : name.c_str() + at + key.size();
     };
     const char* x = field("_x");
     const char* y = field("_y");
+    const char* height = field("_height");
     const char* yaw = field("_yaw");
-    if (x == nullptr || y == nullptr || yaw == nullptr) {
+    const char* pitch = field("_pitch");
+    if (x == nullptr || y == nullptr || height == nullptr || yaw == nullptr || pitch == nullptr) {
         return false;
     }
-    cameraPose.x = std::stod(x);
-    cameraPose.y = std::stod(y);
-    cameraPose.a = std::stod(yaw);
+    capture.camera.x = std::stod(x);
+    capture.camera.y = std::stod(y);
+    capture.camera.a = std::stod(yaw);
+    capture.height = std::stod(height);
+    capture.pitch = std::stod(pitch);
     return true;
 }
 
@@ -221,9 +232,12 @@ bool test_camera_robot_conversion() {
 // gameElementFromTag() must report the cube's centre and its derived level and
 // vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show the
 // 110 mm stone in known table placements: flat (level 0) at the origin, flat at
-// (300, -400), flat at the origin turned 30 deg, and one standing on an edge
-// (vertical) at the origin. The real OV9281 calibration drives the pose, so each
-// recovered element must land on exactly one placement.
+// (300, -400), flat at the origin turned 30 deg, one standing on an edge
+// (vertical) at the origin, and a three-block tower at the origin turned -30 deg
+// (levels 0, 1 and 2). Camera height and pitch come from each filename, so the
+// tower's 480 mm capture reconstructs at its real height. The real OV9281
+// calibration drives the pose, so each recovered face must land on exactly one
+// placement.
 bool test_game_element_cube_center() {
     const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
@@ -244,25 +258,30 @@ bool test_game_element_cube_center() {
     }
     detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
-    // Known stone placements on the table (x, y in mm, heading in deg). `vertical`
-    // tells the flat and the standing stone at the origin apart. Every capture is
-    // one of them, all at level 0.
+    // Known stone placements on the table (x, y in mm, heading in deg, and the
+    // stacking level). Every detected face must land on exactly one of them; the
+    // flat and the standing stone at the origin differ by `vertical`, and the
+    // three blocks of the tower by `level`.
     struct stone_t {
         double x, y, heading;
+        int level;
         bool vertical;
     };
     const stone_t stones[] = {
-        {0.0, 0.0, 0.0, false},
-        {300.0, -400.0, 0.0, false},
-        {0.0, 0.0, 30.0, false},
-        {0.0, 0.0, 0.0, true},
+        {0.0, 0.0, 0.0, 0, false},
+        {300.0, -400.0, 0.0, 0, false},
+        {0.0, 0.0, 30.0, 0, false},
+        {0.0, 0.0, 0.0, 0, true},
+        {0.0, 0.0, -30.0, 0, false}, // tower, bottom block
+        {0.0, 0.0, -30.0, 1, false}, // tower, middle block
+        {0.0, 0.0, -30.0, 2, false}, // tower, top block
     };
     constexpr double kPositionToleranceMm = 20.0;
     constexpr double kYawToleranceDeg = 15.0;
 
     for (const std::string& name : captures) {
-        position_t cameraPose = {0.0, 0.0, 0.0};
-        if (!parseCapturePose(name, cameraPose)) {
+        capture_t capture;
+        if (!parseCapture(name, capture)) {
             LOG_ERROR("Game element test - cannot read camera pose from ", name);
             return false;
         }
@@ -280,7 +299,8 @@ bool test_game_element_cube_center() {
         std::vector<GameElement> elements;
         for (const vision::DetectionResult& detection : detections) {
             GameElement element;
-            if (Cam::gameElementFromTag(detection, cameraPose, element)) {
+            if (Cam::gameElementFromTag(detection, capture.camera, element, capture.height,
+                                        capture.pitch)) {
                 elements.push_back(element);
             }
         }
@@ -305,32 +325,52 @@ bool test_game_element_cube_center() {
             }
         }
 
-        // Match the recovered element to one of the known placements. A good fix
-        // lands on exactly one of them; matching none means the coordinates are
-        // wrong, matching more than one means the data is ambiguous.
-        const GameElement& a = elements[0];
-        int matches = 0;
-        for (const stone_t& stone : stones) {
-            const double positionError = std::sqrt(std::pow(a.pos.x - stone.x, 2) +
-                                                   std::pow(a.pos.y - stone.y, 2));
-            const double headingError =
-                std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
-            if (positionError <= kPositionToleranceMm && headingError <= kYawToleranceDeg &&
-                a.heightLevel == 0 && a.vertical == stone.vertical) {
-                ++matches;
+        // Every recovered face must match exactly one known placement; matching
+        // none means the coordinates/level are wrong, matching more than one means
+        // the data is ambiguous.
+        bool levelSeen[4] = {false, false, false, false};
+        bool ok = true;
+        for (const GameElement& a : elements) {
+            int matches = 0;
+            for (const stone_t& stone : stones) {
+                const double positionError = std::sqrt(std::pow(a.pos.x - stone.x, 2) +
+                                                       std::pow(a.pos.y - stone.y, 2));
+                const double headingError =
+                    std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
+                if (positionError <= kPositionToleranceMm && headingError <= kYawToleranceDeg &&
+                    a.heightLevel == stone.level && a.vertical == stone.vertical) {
+                    ++matches;
+                }
+            }
+            if (matches != 1) {
+                LOG_ERROR("Game element test - ", name, ": face at (", a.pos.x, ", ", a.pos.y,
+                          ") mm, heading ", a.pos.a, ", level ", a.heightLevel, ", vertical ",
+                          a.vertical, " matches ", matches, " placements, expected 1");
+                ok = false;
+            }
+            levelSeen[a.heightLevel] = true;
+        }
+        if (!ok) {
+            return false;
+        }
+
+        // A tower is seen bottom-up with no gap: levels 0..top must all be present.
+        int topLevel = 0;
+        for (int level = 0; level < 4; ++level) {
+            if (levelSeen[level]) {
+                topLevel = level;
+            }
+        }
+        for (int level = 0; level <= topLevel; ++level) {
+            if (!levelSeen[level]) {
+                LOG_ERROR("Game element test - ", name, ": levels up to ", topLevel,
+                          " detected but level ", level, " is missing");
+                return false;
             }
         }
 
-        LOG_INFO("Game element test - ", name, ": pos (", a.pos.x, ", ", a.pos.y,
-                 ") mm, heading ", a.pos.a, " deg, level ", a.heightLevel,
-                 ", vertical ", a.vertical, ", faces = ", elements.size(),
-                 ", known placements matched = ", matches);
-
-        if (matches != 1) {
-            LOG_ERROR("Game element test - ", name, ": cube centre matches ", matches,
-                      " known stone placements, expected 1");
-            return false;
-        }
+        LOG_INFO("Game element test - ", name, ": ", elements.size(), " faces, top level ",
+                 topLevel);
     }
 
     return true;

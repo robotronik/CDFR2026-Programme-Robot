@@ -92,10 +92,14 @@ public:
     std::vector<GameElement> getGameElements(const position_t& cameraPose) const;
 
     // Places one detection as the centre of its cube. False when it is not a
-    // game element with a usable pose.
+    // game element with a usable pose. The camera height and pitch default to the
+    // mounted geometry; the tests override them for captures taken at other
+    // heights.
     static bool gameElementFromTag(const vision::DetectionResult& detection,
                                    const position_t& cameraPose,
-                                   GameElement& element);
+                                   GameElement& element,
+                                   double cameraHeightMm = CAMERA_HEIGHT_MM,
+                                   double cameraPitchDeg = CAMERA_PITCH_DEG);
 
 private:
     void workerLoop();
