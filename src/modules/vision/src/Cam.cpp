@@ -81,8 +81,7 @@ void Cam::start() {
 
 void Cam::stop() {
     running.store(false);
-    // The worker thread releases the camera itself (see workerLoop): libcamera
-    // requires the device to be closed on the same thread that opened it.
+    // libcamera must close the device on the thread that opened it (workerLoop).
     if (worker.joinable()) {
         worker.join();
     }
@@ -134,8 +133,7 @@ float Cam::getBrightness() const {
 }
 
 void Cam::workerLoop() {
-    // Open the camera on the capture thread: libcamera requires every camera
-    // operation (open, configure, start, dispatch, close) to run on one thread.
+    // libcamera needs every camera call on one thread, so open here.
     {
         std::lock_guard<std::mutex> lock(captureMutex);
         capture = vision::makeCaptureDevice();
@@ -167,8 +165,7 @@ void Cam::workerLoop() {
         vision::CameraPosition position = arucoPosition;
         bool localised = hasArucoPosition;
 
-        // Snapshot the prior so setPrior() from another thread cannot race the
-        // feature localiser.
+        // Snapshot the prior under the lock so setPrior() cannot race it.
         position_t priorPose;
         bool usePrior;
         {
@@ -185,7 +182,6 @@ void Cam::workerLoop() {
         vision::CameraPosition featurePosition;
         const bool hasFeature = featuresLocalizer.locate(captured, featurePosition, usePrior);
 
-        // Prefer the feature result, else the markers.
         localised = hasFeature || hasArucoPosition;
         if (hasFeature) {
             position = featurePosition;
@@ -202,7 +198,7 @@ void Cam::workerLoop() {
         }
     }
 
-    // Closed on the opening thread (see the note above).
+    // Closed on the opening thread (see above).
     std::lock_guard<std::mutex> lock(captureMutex);
     capture->close();
 }
@@ -228,8 +224,7 @@ bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
         if (frame.empty()) {
             return false;
         }
-        // Shallow copy: the capture thread rebinds frame instead of writing into
-        // the buffer this reference points to.
+        // Shallow copy: the worker rebinds frame, never writes through it.
         snapshot = frame;
     }
 
