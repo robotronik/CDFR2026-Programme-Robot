@@ -328,13 +328,13 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
 } // namespace
 
 cv::Point2d GroundWarper::robotMm(const cv::Point2d& px) const {
-    const double rawX = px.x * mm_per_px + x0;
-    const double rawY = px.y * mm_per_px + y0;
+    const double rawX = px.x * mmPerPx + x0;
+    const double rawY = px.y * mmPerPx + y0;
     return cv::Point2d(-rawY, -rawX);
 }
 
 cv::Point2d GroundWarper::cameraPatchPx() const {
-    return cv::Point2d(-x0 / mm_per_px, -y0 / mm_per_px);
+    return cv::Point2d(-x0 / mmPerPx, -y0 / mmPerPx);
 }
 
 FeaturesLocalizer::FeaturesLocalizer()
@@ -349,22 +349,22 @@ bool FeaturesLocalizer::loadCalibration(const std::string& cameraFilePath) {
         LOG_ERROR("failed to open calibration file ", cameraFilePath);
         return false;
     }
-    fs["camera_matrix"] >> camera_matrix;
-    fs["dist_coeffs"] >> dist_coeffs;
+    fs["camera_matrix"] >> cameraMatrix;
+    fs["dist_coeffs"] >> distCoeffs;
     fs.release();
 
-    if (camera_matrix.rows != 3 || camera_matrix.cols != 3) {
+    if (cameraMatrix.rows != 3 || cameraMatrix.cols != 3) {
         LOG_ERROR("calibration file ", cameraFilePath,
-                  " has no usable camera_matrix");
-        camera_matrix.release();
-        dist_coeffs.release();
+                  " has no usable cameraMatrix");
+        cameraMatrix.release();
+        distCoeffs.release();
         calibrated = false;
         return false;
     }
-    camera_matrix.convertTo(camera_matrix, CV_64F);
-    dist_coeffs.convertTo(dist_coeffs, CV_64F);
+    cameraMatrix.convertTo(cameraMatrix, CV_64F);
+    distCoeffs.convertTo(distCoeffs, CV_64F);
     calibrated = true;
-    warper_size = cv::Size();
+    warperSize = cv::Size();
     LOG_INFO("loaded calibration from ", cameraFilePath);
     return true;
 }
@@ -386,22 +386,22 @@ bool FeaturesLocalizer::loadMap(const std::string& mapFilePath) {
                    0.0, 0.0, cv::INTER_AREA);
     }
 
-    map_mm_per_px = FIELD_WIDTH_MM / static_cast<double>(gray.cols);
-    map_origin_px = cv::Point2d(gray.cols / 2.0 - 0.5, gray.rows / 2.0 - 0.5);
+    mapMmPerPx = FIELD_WIDTH_MM / static_cast<double>(gray.cols);
+    mapOriginPx = cv::Point2d(gray.cols / 2.0 - 0.5, gray.rows / 2.0 - 0.5);
 
     // Same normalisation as the patches, so descriptors compare.
     const cv::Mat normalized = normalizeIllumination(gray);
 
     std::vector<cv::KeyPoint> keypoints;
-    detector->detectAndCompute(normalized, cv::noArray(), keypoints, map_descriptors);
-    map_points_px.clear();
-    map_points_px.reserve(keypoints.size());
+    detector->detectAndCompute(normalized, cv::noArray(), keypoints, mapDescriptors);
+    mapPointsPx.clear();
+    mapPointsPx.reserve(keypoints.size());
     for (const cv::KeyPoint& kp : keypoints) {
-        map_points_px.push_back(kp.pt);
+        mapPointsPx.push_back(kp.pt);
     }
 
     LOG_INFO("map ", mapFilePath, " ", gray.cols, "x", gray.rows,
-             " (", map_mm_per_px, " mm/px), ", map_points_px.size(), " keypoints");
+             " (", mapMmPerPx, " mm/px), ", mapPointsPx.size(), " keypoints");
     return true;
 }
 
@@ -410,15 +410,15 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
         return false;
     }
 
-    cv::Matx33d cameraMatrix;
+    cv::Matx33d intrinsics;
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
-            cameraMatrix(r, c) = camera_matrix.at<double>(r, c);
+            intrinsics(r, c) = cameraMatrix.at<double>(r, c);
         }
     }
 
     const cv::Matx33d H =
-        captureHomography(cameraMatrix, CAMERA_PITCH_DEG, CAMERA_HEIGHT_MM);
+        captureHomography(intrinsics, CAMERA_PITCH_DEG, CAMERA_HEIGHT_MM);
 
     double x0, y0, x1, y1;
     groundBounds(H, size.width, size.height, x0, y0, x1, y1);
@@ -439,10 +439,10 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     y1 = cy + halfH;
 
     const double scale = 1.0 / kMmPerPx;
-    warper.mm_per_px = kMmPerPx;
+    warper.mmPerPx = kMmPerPx;
     warper.x0 = x0;
     warper.y0 = y0;
-    warper.out_size = cv::Size(
+    warper.outSize = cv::Size(
         std::max(1, static_cast<int>(std::lround((x1 - x0) * scale))),
         std::max(1, static_cast<int>(std::lround((y1 - y0) * scale))));
 
@@ -450,43 +450,43 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
                         0.0, scale, -y0 * scale,
                         0.0, 0.0, 1.0);
     warper.homography = cv::Mat(S * H).clone();
-    warper_size = size;
+    warperSize = size;
 
     // Fold undistortion + ground warp into one capture->patch remap.
     cv::Mat undistortX, undistortY;
-    cv::initUndistortRectifyMap(camera_matrix, dist_coeffs, cv::noArray(),
-                                camera_matrix, size, CV_32FC1, undistortX, undistortY);
+    cv::initUndistortRectifyMap(cameraMatrix, distCoeffs, cv::noArray(),
+                                cameraMatrix, size, CV_32FC1, undistortX, undistortY);
 
     cv::Mat homographyInv;
     cv::invert(warper.homography, homographyInv);
     const cv::Matx33d patchToUndistorted(homographyInv.ptr<double>());
-    cv::Mat patchGridX(warper.out_size, CV_32F), patchGridY(warper.out_size, CV_32F);
-    for (int r = 0; r < warper.out_size.height; ++r) {
-        for (int c = 0; c < warper.out_size.width; ++c) {
+    cv::Mat patchGridX(warper.outSize, CV_32F), patchGridY(warper.outSize, CV_32F);
+    for (int r = 0; r < warper.outSize.height; ++r) {
+        for (int c = 0; c < warper.outSize.width; ++c) {
             const cv::Vec3d q = patchToUndistorted * cv::Vec3d(c, r, 1.0);
             patchGridX.at<float>(r, c) = static_cast<float>(q[0] / q[2]);
             patchGridY.at<float>(r, c) = static_cast<float>(q[1] / q[2]);
         }
     }
-    cv::remap(undistortX, capture_to_patch_x, patchGridX, patchGridY, cv::INTER_LINEAR);
-    cv::remap(undistortY, capture_to_patch_y, patchGridX, patchGridY, cv::INTER_LINEAR);
+    cv::remap(undistortX, captureToPatchX, patchGridX, patchGridY, cv::INTER_LINEAR);
+    cv::remap(undistortY, captureToPatchY, patchGridX, patchGridY, cv::INTER_LINEAR);
 
     // Outside the undistorted frame there is no data: map far away so it stays black.
     cv::Mat patchValid = (patchGridX >= 0.0f) &
                          (patchGridX <= static_cast<float>(size.width - 1)) &
                          (patchGridY >= 0.0f) &
                          (patchGridY <= static_cast<float>(size.height - 1));
-    capture_to_patch_x.setTo(-1e6f, ~patchValid);
-    capture_to_patch_y.setTo(-1e6f, ~patchValid);
+    captureToPatchX.setTo(-1e6f, ~patchValid);
+    captureToPatchY.setTo(-1e6f, ~patchValid);
 
-    LOG_INFO("warp ", warper.out_size.width, "x",
-             warper.out_size.height, " at ", kMmPerPx, " mm/px");
+    LOG_INFO("warp ", warper.outSize.width, "x",
+             warper.outSize.height, " at ", kMmPerPx, " mm/px");
     return true;
 }
 
 bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
                                bool hasStartingPosition) {
-    if (!calibrated || frame.empty() || map_points_px.empty()) {
+    if (!calibrated || frame.empty() || mapPointsPx.empty()) {
         return false;
     }
     if (frame.channels() != 1) {
@@ -494,12 +494,12 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
                   frame.channels(), " channels");
         return false;
     }
-    if (warper_size != frame.size() && !buildWarper(frame.size())) {
+    if (warperSize != frame.size() && !buildWarper(frame.size())) {
         return false;
     }
 
     cv::Mat rectified;
-    cv::remap(frame, rectified, capture_to_patch_x, capture_to_patch_y,
+    cv::remap(frame, rectified, captureToPatchX, captureToPatchY,
               cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0));
 
     // Detect on the normalised patch; cameraViewWindow uses the raw one.
@@ -521,20 +521,20 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
 
     // Restrict to the prior's window, else the whole map.
     std::vector<int> candidates;
-    candidates.reserve(map_points_px.size());
+    candidates.reserve(mapPointsPx.size());
     cv::Rect2d window;
     if (hasStartingPosition && cameraViewWindow(rectified, warper, prior, 0.0,
                                                 kPriorYawSlackDeg, window)) {
-        for (int i = 0; i < static_cast<int>(map_points_px.size()); ++i) {
-            const cv::Point2d mm = mapPxToFieldMm(map_points_px[i], map_origin_px,
-                                                  map_mm_per_px);
+        for (int i = 0; i < static_cast<int>(mapPointsPx.size()); ++i) {
+            const cv::Point2d mm = mapPxToFieldMm(mapPointsPx[i], mapOriginPx,
+                                                  mapMmPerPx);
             if (mm.x >= window.x && mm.x <= window.x + window.width &&
                 mm.y >= window.y && mm.y <= window.y + window.height) {
                 candidates.push_back(i);
             }
         }
     } else {
-        for (int i = 0; i < static_cast<int>(map_points_px.size()); ++i) {
+        for (int i = 0; i < static_cast<int>(mapPointsPx.size()); ++i) {
             candidates.push_back(i);
         }
     }
@@ -542,13 +542,13 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         return false;
     }
 
-    cv::Mat candidateDescriptors(candidates.size(), map_descriptors.cols,
-                                 map_descriptors.type());
+    cv::Mat candidateDescriptors(candidates.size(), mapDescriptors.cols,
+                                 mapDescriptors.type());
     std::vector<cv::Point2d> candidatePoints;
     candidatePoints.reserve(candidates.size());
     for (int k = 0; k < static_cast<int>(candidates.size()); ++k) {
-        map_descriptors.row(candidates[k]).copyTo(candidateDescriptors.row(k));
-        candidatePoints.push_back(map_points_px[candidates[k]]);
+        mapDescriptors.row(candidates[k]).copyTo(candidateDescriptors.row(k));
+        candidatePoints.push_back(mapPointsPx[candidates[k]]);
     }
 
     std::vector<int> queryIdx, trainIdx;
@@ -569,7 +569,7 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
     }
 
     position = poseFromTransform(transform, warper.cameraPatchPx(),
-                                 map_origin_px, map_mm_per_px);
+                                 mapOriginPx, mapMmPerPx);
 
     // Reject a turn the prior rules out.
     if (hasStartingPosition &&

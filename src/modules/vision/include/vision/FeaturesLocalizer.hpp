@@ -13,10 +13,10 @@ namespace vision {
 // Constant capture pixel -> ground mapping, built once per frame size. Ground
 // positions are in the robot frame (x forwards, y left, origin under the camera).
 struct GroundWarper {
-    double mm_per_px = 4.0;
+    double mmPerPx = 4.0;
     double x0 = 0.0; // ground bounds, millimetres
     double y0 = 0.0;
-    cv::Size out_size;
+    cv::Size outSize;
     cv::Mat homography; // CV_64F 3x3, capture pixel -> ground mm
 
     cv::Point2d robotMm(const cv::Point2d& px) const;
@@ -44,20 +44,20 @@ private:
 
     CameraPosition prior;
 
-    cv::Mat camera_matrix;
-    cv::Mat dist_coeffs;
+    cv::Mat cameraMatrix;
+    cv::Mat distCoeffs;
     bool calibrated = false;
 
     GroundWarper warper;
-    cv::Size warper_size;
+    cv::Size warperSize;
 
-    cv::Mat capture_to_patch_x;
-    cv::Mat capture_to_patch_y;
+    cv::Mat captureToPatchX;
+    cv::Mat captureToPatchY;
 
-    double map_mm_per_px = 1.0;
-    cv::Point2d map_origin_px;
-    cv::Mat map_descriptors;
-    std::vector<cv::Point2d> map_points_px;
+    double mapMmPerPx = 1.0;
+    cv::Point2d mapOriginPx;
+    cv::Mat mapDescriptors;
+    std::vector<cv::Point2d> mapPointsPx;
 
     cv::Ptr<cv::AKAZE> detector;
     cv::Ptr<cv::BFMatcher> matcher;

@@ -42,7 +42,7 @@ grayscale frame and returns the markers.
 
 Filter **after** the warp: a fixed kernel only has uniform scale there.
 
-## `calibrate_camera()`
+## `calibrateCamera()`
 
 Manual (`calibration.cpp`): the robot rotates in place to view the two
 colour-side tags, then logs the camera offset (x, y, a), height and Euler
@@ -51,10 +51,17 @@ rotation. Run after moving the camera; update `OFFSET_CAM_*` from the output.
 ## Tests
 
 `tests/data/{aruco_loc,features,aruco_blocs}`; `./build.sh test` (or
-`robot_tests aruco|features`). Both are strict: **every** capture in the set must
-localise (**features 42/42**, **ArUco 11/11**), so a single miss is a failure.
-`tests/data/features_no_field` holds two bare-table frames that are deliberately
-not in the set — they show only a sliver of field, and a fix cannot be supported.
+`robot_tests aruco|features`). The localiser tests are strict: **every** capture
+must localise (**features 42/42**, **ArUco 11/11**), so a single miss is a
+failure. `tests/data/features_no_field` holds two bare-table frames deliberately
+not in the set — they show only a sliver of field, where a fix cannot be
+supported.
+
+The `aruco_blocs` captures exercise the stone placement: flat stones (level 0),
+a single vertical stone, a three-stone wall (levels 0–2) and a door (two vertical
+pillars + a level-3 lintel). Each capture carries its expected stones; every
+visible face must match exactly one and every stone must be seen (camera height
+and pitch come from the filename).
 
 The features test runs whole-map (no prior); without a prior the near-symmetric
 field texture admits a 180° mise-match, so one of the fixes is one. The test
