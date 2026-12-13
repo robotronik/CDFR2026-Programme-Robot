@@ -31,9 +31,6 @@ public:
     Cam(int width, int height);
     ~Cam();
 
-    Cam(const Cam&) = delete;
-    Cam& operator=(const Cam&) = delete;
-
     // Selects the camera and loads its calibrations. A negative camNumber
     // emulates a camera that is never started.
     void init(int camNumber, const char* calibrationFilePath, const char* mapFilePath);
