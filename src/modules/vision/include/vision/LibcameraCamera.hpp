@@ -9,11 +9,9 @@
 #include <libcamera/formats.h>
 #include <libcamera/libcamera.h>
 
-#include "vision/RawFrame.hpp"
+#include "vision/CaptureDevice.hpp"
 
-// The 24-bit packed RGB/BGR format constants were renamed in libcamera 0.3:
-// RGB888/BGR888 became RGB24/BGR24. CMake probes the installed header and
-// defines the selector, so the frame converters compile against either.
+// RGB888/BGR888 became RGB24/BGR24 in libcamera 0.3; CMake picks the selector.
 #ifdef CAMERA_LIBCAMERA_FORMAT_RGB24
 #  define CAMERA_FORMAT_RGB24 libcamera::formats::RGB24
 #  define CAMERA_FORMAT_BGR24 libcamera::formats::BGR24
@@ -24,77 +22,70 @@
 
 namespace vision {
 
-// libcamera capture backend: owns the camera and the whole capture pipeline
-// (configuration, buffers, request queue). On the Pi 5 the OV9281 sits behind the
-// PiSP ISP, so the plain V4L2 node only exposes raw Bayer frames OpenCV cannot
-// decode; libcamera drives the sensor -> ISP -> frame pipeline.
-//
-// Deriving from libcamera::Object is required: libcamera delivers
-// requestCompleted on its own internal thread, and only an Object's signal
-// connection is marshalled onto the thread that created it (the capture thread
-// that pumps the dispatcher). The latest frame is copied into an owned buffer
-// that stays valid until the next capture.
-class LibcameraCamera : public libcamera::Object {
+// Non-owning view of one captured frame (`data`: packed pixels, `stride` bytes
+// per row); valid until the next capture.
+struct RawFrame {
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    int format = 0;
+    const uint8_t* data = nullptr;
+};
+
+// libcamera capture backend (Pi 5). Owns the camera pipeline; derives from
+// libcamera::Object so requestCompleted is marshalled onto this thread.
+class LibcameraCamera : public libcamera::Object, public CaptureDevice {
 public:
     LibcameraCamera() = default;
-    ~LibcameraCamera();
+    ~LibcameraCamera() override;
 
     LibcameraCamera(const LibcameraCamera&) = delete;
     LibcameraCamera& operator=(const LibcameraCamera&) = delete;
 
-    // Starts the camera manager, acquires a camera and configures it for the
-    // requested size (clamped to what the sensor can deliver).
-    bool open(int deviceIndex, int width, int height);
+    bool open(int deviceIndex, int width, int height) override;
+    void close() override;
+    bool isOpen() const override { return opened; }
 
-    // Stops and releases everything acquired by open().
-    void close();
+    void setExposureValue(float ev) override;
+    void setContrast(float contrast) override;
+    void setBrightness(float brightness) override;
 
-    bool isOpen() const { return open_; }
-
-    // Controls
-    void setExposureValue(float ev);
-    void setContrast(float contrast);
-    void setBrightness(float brightness);
-
-    // Waits for the next frame (bounded by a timeout) into `out`. False on
-    // timeout or error.
-    bool captureFrame(RawFrame& out);
+    // Next frame as grayscale CV_8UC1; false on timeout or unsupported format.
+    bool captureFrame(cv::Mat& outFrame) override;
 
 private:
     bool configure(int width, int height);
     bool allocateBuffers();
     void queueAll();
     void onRequestCompleted(libcamera::Request* request);
+    bool grabRaw(RawFrame& out);
     void fillRawFrame(RawFrame& out) const;
     void applyControls(libcamera::Request* request) const;
 
-    float exposureValue_ = 1.5f;
-    float contrast_ = 1.3f;
-    float brightness_ = 0.0f;
+    float exposureValue = 1.5f;
+    float contrast = 1.3f;
+    float brightness = 0.0f;
 
-    std::unique_ptr<libcamera::CameraManager> manager_;
-    std::shared_ptr<libcamera::Camera> camera_;
-    std::unique_ptr<libcamera::CameraConfiguration> config_;
-    libcamera::Stream* stream_ = nullptr;
-    std::unique_ptr<libcamera::FrameBufferAllocator> allocator_;
-    std::vector<std::unique_ptr<libcamera::Request>> requests_;
+    std::unique_ptr<libcamera::CameraManager> manager;
+    std::shared_ptr<libcamera::Camera> camera;
+    std::unique_ptr<libcamera::CameraConfiguration> config;
+    libcamera::Stream* stream = nullptr;
+    std::unique_ptr<libcamera::FrameBufferAllocator> allocator;
+    std::vector<std::unique_ptr<libcamera::Request>> requests;
 
-    const libcamera::FrameBuffer* ready_ = nullptr;
+    const libcamera::FrameBuffer* ready = nullptr;
 
-    bool open_ = false;
-    // libcamera 0.2 has no Camera::isRunning(); track it to stop/queue only once
-    // capture has started.
-    bool started_ = false;
+    bool opened = false;
+    // libcamera 0.2 has no Camera::isRunning().
+    bool started = false;
 
-    // Configured stream metrics, to interpret the completed frame's planes.
-    int width_ = 0;
-    int height_ = 0;
-    int stride_ = 0;
-    libcamera::PixelFormat pixelFormat_;
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    libcamera::PixelFormat pixelFormat;
 
-    // Owned copy of the latest frame, repacked so it outlives the mmap'ed camera
-    // buffer. Mutable because fillRawFrame() is const.
-    mutable std::vector<uint8_t> buffer_;
+    // Owned copy of the latest frame (mutable: fillRawFrame is const).
+    mutable std::vector<uint8_t> buffer;
 };
 
 } // namespace vision

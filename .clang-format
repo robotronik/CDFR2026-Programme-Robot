@@ -7,9 +7,12 @@
 BasedOnStyle: LLVM
 IndentWidth: 4
 ColumnLimit: 0
-# `public:`/`private:`/`protected:` indented one level inside the class, as in
-# the actions/, defs/ and navigation/ headers.
-IndentAccessModifiers: true
+# `public:`/`private:`/`protected:` at the class column, members one level in,
+# and struct members one level in (4 spaces), as in the vision/, i2c/, lidar/
+# and mat/matTypes headers. IndentAccessModifiers:true would push members to 8
+# spaces, which does not match the code.
+IndentAccessModifiers: false
+AccessModifierOffset: -4
 PointerAlignment: Left
 AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: WithoutElse

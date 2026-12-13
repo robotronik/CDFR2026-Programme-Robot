@@ -8,47 +8,70 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "defs/constante.h"
 #include "utils/logger.hpp"
-#include "vision/Angles.hpp"
 
 namespace vision {
 
 namespace {
 
-// Working grid. The map and the rectified patch are both resampled to this
-// millimetre-per-pixel value, so a match between them is a rigid motion with no
-// scale term.
-constexpr double kMmPerPx = 2.0;
+// Working grid (mm/px): map and patch share it, so a match is scale-free.
+constexpr double kMmPerPx = 1.5;
 
-// AKAZE with binary MLDB descriptors. The size is required at its full 486-bit
-// width, not a tuning knob: OpenCV silently returns a 1-byte descriptor
-// otherwise.
-//
-// The detection threshold is the response floor for a keypoint. Lowering it lets
-// AKAZE latch onto fainter structure, which the low-contrast field markings
-// need; this is the highest value that still localises every capture in the test
-// set.
+// Box high-pass (removes glare) + CLAHE (local contrast) before AKAZE, on the
+// map and every patch, so the same markings are detected across lighting.
+constexpr int kHighpassKernel = 15;      // box size, pixels (odd)
+// High-pass gain; raises signal and noise together, so stays at 1.0.
+constexpr double kHighpassGain = 1.0;
+// Low clip limit: stops CLAHE amplifying noise in flat panels.
+constexpr double kClaheClip = 0.5;       // CLAHE clip limit
+constexpr int kClaheTile = 8;            // CLAHE tile grid
+
+// Cropped fraction of the (trapezoid) footprint; the rest is mostly black.
+constexpr double kPatchCrop = 0.85;
+
+// AKAZE MLDB; the 486-bit width is required or OpenCV returns 1-byte descriptors.
 constexpr float kAkazeThreshold = 0.0002f;
 constexpr int kAkazeDescriptorSize = 486;
 constexpr int kAkazeDescriptorChannels = 3;
 
-// Lowe's ratio test, raised for AKAZE's more selective descriptors.
-constexpr float kRatioTest = 0.9f;
+// Two octave layers: coarser scales add no keypoints on this map.
+constexpr int kAkazeOctaveLayers = 2;
+
+// Lowe's ratio test.
+constexpr float kRatioTest = 0.95f;
 
 // RANSAC fit of the map-to-patch rigid motion.
 constexpr double kRansacMm = 8.0;
 constexpr double kRansacConfidence = 0.999;
 constexpr int kRansacMaxIters = 5000;
 constexpr int kRansacRefineIters = 10;
-constexpr double kMinInliers = 25.0;
+// Minimum inliers; prefer no fix over a spurious one.
+constexpr double kMinInliers = 15.0;
 constexpr double kMinInlierSpanMm = 300.0;
 
-// Odometry prior slack: how far the true pose may be from the prior. The window
-// sweeps the patch footprint through this yaw range.
+// Odometry prior yaw slack.
 constexpr double kPriorYawSlackDeg = 15.0;
 
-// Bounding box grown point by point; the 1e18 seeds let the first point set both
-// extremes.
+// Reject a fitted turn the prior rules out (the texture admits 180 deg flips).
+constexpr double kPriorHeadingToleranceDeg = 25.0;
+
+cv::Mat normalizeIllumination(const cv::Mat& gray) {
+    cv::Mat background;
+    cv::boxFilter(gray, background, CV_8U, cv::Size(kHighpassKernel, kHighpassKernel));
+    cv::Mat highpass;
+    cv::subtract(gray, background, highpass, cv::noArray(), CV_16S);
+    cv::Mat normalized;
+    highpass.convertTo(normalized, CV_8U, kHighpassGain, 128.0);
+
+    cv::Ptr<cv::CLAHE> clahe = cv::createCLAHE(kClaheClip,
+                                               cv::Size(kClaheTile, kClaheTile));
+    cv::Mat out;
+    clahe->apply(normalized, out);
+    return out;
+}
+
+// Bounding box grown point by point.
 struct Bounds2d {
     double minX = 1e18, minY = 1e18;
     double maxX = -1e18, maxY = -1e18;
@@ -65,10 +88,9 @@ struct Bounds2d {
     double height() const { return maxY - minY; }
 };
 
-// Camera-to-ground rotation with columns (right, up, forward), looking along -Z
-// and pitched down.
+// Camera-to-ground rotation (columns: right, up, forward), pitched down.
 cv::Matx33d cameraRotation(double pitchDeg) {
-    const double p = pitchDeg * kDegToRad;
+    const double p = pitchDeg * DEG_TO_RAD;
     const double cp = std::cos(p);
     const double sp = std::sin(p);
     return cv::Matx33d(
@@ -77,30 +99,24 @@ cv::Matx33d cameraRotation(double pitchDeg) {
          0.0,  -sp,  -cp);
 }
 
-// Pixel -> ground millimetre homography, from the camera intrinsics and the
-// mounting; works for any lens since the intrinsics come from the calibration.
+// Pixel -> ground mm homography from the calibrated intrinsics.
 cv::Matx33d captureHomography(const cv::Matx33d& cameraMatrix,
                               double pitchDeg, double heightMm) {
     cv::Matx33d kInv = cameraMatrix.inv();
-    // Negate the vertical row so image rows, which grow downward, stay
-    // consistent with the camera's up axis.
+    // Negate the vertical row (image rows grow downward).
     kInv(1, 0) = -kInv(1, 0);
     kInv(1, 1) = -kInv(1, 1);
     kInv(1, 2) = -kInv(1, 2);
     const cv::Matx33d m = cameraRotation(pitchDeg) * kInv;
 
-    const double camY = heightMm / 1000.0;
-    const cv::Matx33d h(
-        -camY * m(0, 0), -camY * m(0, 1), -camY * m(0, 2),
-        -camY * m(2, 0), -camY * m(2, 1), -camY * m(2, 2),
-              m(1, 0),        m(1, 1),        m(1, 2));
-    const cv::Matx33d to_mm(1000.0, 0.0, 0.0, 0.0, 1000.0, 0.0, 0.0, 0.0, 1.0);
-    return to_mm * h;
+    // Height in mm: the pixel->mm scaling and the 1/1000 in `m` cancel.
+    return cv::Matx33d(
+        -heightMm * m(0, 0), -heightMm * m(0, 1), -heightMm * m(0, 2),
+        -heightMm * m(2, 0), -heightMm * m(2, 1), -heightMm * m(2, 2),
+               m(1, 0),             m(1, 1),             m(1, 2));
 }
 
-// Ground area a capture covers, as (x0, y0, x1, y1) millimetres. Sampled on a
-// grid, not at the corners: rows behind the camera project far off to the sides.
-// The third homogeneous coordinate is the depth, negative for a real hit.
+// Ground area (x0, y0, x1, y1) mm a capture covers, sampled on a grid.
 void groundBounds(const cv::Matx33d& H, int width, int height,
                   double& x0, double& y0, double& x1, double& y1) {
     constexpr int kSamples = 65;
@@ -127,15 +143,14 @@ void groundBounds(const cv::Matx33d& H, int width, int height,
     y1 = bounds.maxY;
 }
 
-// Map pixels -> field millimetres: x right, y up, origin at the field centre.
+// Map pixels -> field mm (x right, y up, origin at the field centre).
 cv::Point2d mapPxToFieldMm(const cv::Point2d& px, const cv::Point2d& originPx,
                            double mmPerPx) {
     return cv::Point2d((px.x - originPx.x) * mmPerPx,
                        (originPx.y - px.y) * mmPerPx);
 }
 
-// Mutually-best matches that also pass the ratio test. Returns index arrays
-// into the two descriptor sets.
+// Mutually-best matches passing the ratio test; index arrays into the inputs.
 void matchFeatures(const cv::Mat& queryDesc, const cv::Mat& trainDesc,
                    cv::BFMatcher& matcher, float ratio,
                    std::vector<int>& queryIdx, std::vector<int>& trainIdx) {
@@ -174,8 +189,7 @@ void matchFeatures(const cv::Mat& queryDesc, const cv::Mat& trainDesc,
     }
 }
 
-// RANSAC fit of train = R(theta) * query + t with the scale fixed at 1. Returns
-// false when the fit is too weak or drifts off unit scale.
+// RANSAC fit train = R*query + t (scale fixed at 1).
 bool solveRigid(const std::vector<cv::Point2d>& query,
                 const std::vector<cv::Point2d>& train,
                 cv::Mat& transform, cv::Mat& inlierMask) {
@@ -210,16 +224,14 @@ bool solveRigid(const std::vector<cv::Point2d>& query,
         return false;
     }
 
-    // RANSAC fixes the scale at 1; a self-consistent wrong scale could otherwise
-    // shrink the patch onto a similar region and pass.
+    // Scale is fixed at 1: a wrong scale could otherwise pass.
     const double scale = std::hypot(transform.at<double>(0, 0),
                                     transform.at<double>(1, 0));
     if (scale < 0.9 || scale > 1.1) {
         return false;
     }
 
-    // A tight inlier cluster is how repeated texture passes everything else; a
-    // real fix has matches spread across the patch.
+    // Require inliers spread across the patch (not a tight, repeated-texture cluster).
     Bounds2d spread;
     for (int i = 0; i < inlierMask.rows; ++i) {
         if (!mask[i]) {
@@ -233,8 +245,7 @@ bool solveRigid(const std::vector<cv::Point2d>& query,
     return true;
 }
 
-// Robot field pose: the camera's patch pixel pushed through the patch->map
-// transform lands on the map point under the camera.
+// Robot field pose from the patch->map transform.
 CameraPosition poseFromTransform(const cv::Mat& transform,
                                  const cv::Point2d& cameraPatchPx,
                                  const cv::Point2d& mapOriginPx,
@@ -251,17 +262,14 @@ CameraPosition poseFromTransform(const cv::Mat& transform,
     position.x = mm.x;
     position.y = mm.y;
     position.z = CAMERA_HEIGHT_MM;
-    // Both images use x right / y down, so the fitted angle is clockwise and the
-    // field yaw anticlockwise; the quarter turn reconciles the axes.
+    // Fitted angle is clockwise (y down); field yaw is anticlockwise.
     position.heading = normalizeAngle(
         90.0 - std::atan2(transform.at<double>(1, 0),
-                          transform.at<double>(0, 0)) * kRadToDeg);
+                          transform.at<double>(0, 0)) * RAD_TO_DEG);
     return position;
 }
 
-// Field-mm box the camera could be seeing from the prior: the patch footprint
-// projected into the robot frame, swept through the yaw slack and grown by the
-// position slack. False when the patch has no ground, so the whole map is used.
+// Field-mm window the prior could be seeing; false when the patch has no ground.
 bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
                       const CameraPosition& prior, double positionSlackMm,
                       double yawSlackDeg, cv::Rect2d& window) {
@@ -291,7 +299,6 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
     if (yawSlackDeg <= 0.0) {
         angles.push_back(0.0);
     } else {
-        // Nine samples across the slack, endpoints included.
         for (int i = 0; i < 9; ++i) {
             angles.push_back(-yawSlackDeg + 2.0 * yawSlackDeg * i / 8.0);
         }
@@ -299,7 +306,7 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
 
     Bounds2d bounds;
     for (double a : angles) {
-        const double r = (prior.heading + a) * kDegToRad;
+        const double r = (prior.heading + a) * DEG_TO_RAD;
         const double c = std::cos(r);
         const double s = std::sin(r);
         for (const cv::Point2d& p : robot) {
@@ -319,27 +326,21 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
 
 } // namespace
 
-cv::Mat GroundWarper::warp(const cv::Mat& gray) const {
-    cv::Mat out;
-    cv::warpPerspective(gray, out, homography, out_size, cv::INTER_LINEAR,
-                        cv::BORDER_CONSTANT, cv::Scalar(0));
-    return out;
-}
-
 cv::Point2d GroundWarper::robotMm(const cv::Point2d& px) const {
-    const double rawX = px.x * mm_per_px + x0;
-    const double rawY = px.y * mm_per_px + y0;
+    const double rawX = px.x * mmPerPx + x0;
+    const double rawY = px.y * mmPerPx + y0;
     return cv::Point2d(-rawY, -rawX);
 }
 
 cv::Point2d GroundWarper::cameraPatchPx() const {
-    return cv::Point2d(-x0 / mm_per_px, -y0 / mm_per_px);
+    return cv::Point2d(-x0 / mmPerPx, -y0 / mmPerPx);
 }
 
 FeaturesLocalizer::FeaturesLocalizer()
-    : detector_(cv::AKAZE::create(cv::AKAZE::DESCRIPTOR_MLDB, kAkazeDescriptorSize,
-                                  kAkazeDescriptorChannels, kAkazeThreshold)),
-      matcher_(cv::makePtr<cv::BFMatcher>(cv::NORM_HAMMING, false)) {}
+    : detector(cv::AKAZE::create(cv::AKAZE::DESCRIPTOR_MLDB, kAkazeDescriptorSize,
+                                  kAkazeDescriptorChannels, kAkazeThreshold,
+                                  /* nOctaves = */ 4, kAkazeOctaveLayers)),
+      matcher(cv::makePtr<cv::BFMatcher>(cv::NORM_HAMMING, false)) {}
 
 bool FeaturesLocalizer::loadCalibration(const std::string& cameraFilePath) {
     cv::FileStorage fs(cameraFilePath, cv::FileStorage::READ);
@@ -347,22 +348,22 @@ bool FeaturesLocalizer::loadCalibration(const std::string& cameraFilePath) {
         LOG_ERROR("failed to open calibration file ", cameraFilePath);
         return false;
     }
-    fs["camera_matrix"] >> camera_matrix_;
-    fs["dist_coeffs"] >> dist_coeffs_;
+    fs["camera_matrix"] >> cameraMatrix;
+    fs["dist_coeffs"] >> distCoeffs;
     fs.release();
 
-    if (camera_matrix_.rows != 3 || camera_matrix_.cols != 3) {
+    if (cameraMatrix.rows != 3 || cameraMatrix.cols != 3) {
         LOG_ERROR("calibration file ", cameraFilePath,
-                  " has no usable camera_matrix");
-        camera_matrix_.release();
-        dist_coeffs_.release();
-        calibrated_ = false;
+                  " has no usable cameraMatrix");
+        cameraMatrix.release();
+        distCoeffs.release();
+        calibrated = false;
         return false;
     }
-    camera_matrix_.convertTo(camera_matrix_, CV_64F);
-    dist_coeffs_.convertTo(dist_coeffs_, CV_64F);
-    calibrated_ = true;
-    warper_size_ = cv::Size();
+    cameraMatrix.convertTo(cameraMatrix, CV_64F);
+    distCoeffs.convertTo(distCoeffs, CV_64F);
+    calibrated = true;
+    warperSize = cv::Size();
     LOG_INFO("loaded calibration from ", cameraFilePath);
     return true;
 }
@@ -374,7 +375,7 @@ bool FeaturesLocalizer::loadMap(const std::string& mapFilePath) {
         return false;
     }
 
-    // Resample the 1 mm/px file to kMmPerPx so the map and patch share a grid.
+    // Resample to kMmPerPx so the map and patch share a grid.
     const double nativeMmPerPx = FIELD_WIDTH_MM / gray.cols;
     if (std::fabs(nativeMmPerPx - kMmPerPx) > 1e-6) {
         const double factor = nativeMmPerPx / kMmPerPx;
@@ -384,19 +385,22 @@ bool FeaturesLocalizer::loadMap(const std::string& mapFilePath) {
                    0.0, 0.0, cv::INTER_AREA);
     }
 
-    map_mm_per_px_ = FIELD_WIDTH_MM / static_cast<double>(gray.cols);
-    map_origin_px_ = cv::Point2d(gray.cols / 2.0 - 0.5, gray.rows / 2.0 - 0.5);
+    mapMmPerPx = FIELD_WIDTH_MM / static_cast<double>(gray.cols);
+    mapOriginPx = cv::Point2d(gray.cols / 2.0 - 0.5, gray.rows / 2.0 - 0.5);
+
+    // Same normalisation as the patches, so descriptors compare.
+    const cv::Mat normalized = normalizeIllumination(gray);
 
     std::vector<cv::KeyPoint> keypoints;
-    detector_->detectAndCompute(gray, cv::noArray(), keypoints, map_descriptors_);
-    map_points_px_.clear();
-    map_points_px_.reserve(keypoints.size());
+    detector->detectAndCompute(normalized, cv::noArray(), keypoints, mapDescriptors);
+    mapPointsPx.clear();
+    mapPointsPx.reserve(keypoints.size());
     for (const cv::KeyPoint& kp : keypoints) {
-        map_points_px_.push_back(kp.pt);
+        mapPointsPx.push_back(kp.pt);
     }
 
     LOG_INFO("map ", mapFilePath, " ", gray.cols, "x", gray.rows,
-             " (", map_mm_per_px_, " mm/px), ", map_points_px_.size(), " keypoints");
+             " (", mapMmPerPx, " mm/px), ", mapPointsPx.size(), " keypoints");
     return true;
 }
 
@@ -405,15 +409,10 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
         return false;
     }
 
-    cv::Matx33d cameraMatrix;
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            cameraMatrix(r, c) = camera_matrix_.at<double>(r, c);
-        }
-    }
+    cv::Matx33d intrinsics(cameraMatrix.ptr<double>());
 
     const cv::Matx33d H =
-        captureHomography(cameraMatrix, CAMERA_PITCH_DEG, CAMERA_HEIGHT_MM);
+        captureHomography(intrinsics, CAMERA_PITCH_DEG, CAMERA_HEIGHT_MM);
 
     double x0, y0, x1, y1;
     groundBounds(H, size.width, size.height, x0, y0, x1, y1);
@@ -423,28 +422,65 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     x1 += pad;
     y1 += pad;
 
+    // Crop the footprint rectangle (mostly black) to kPatchCrop.
+    const double cx = 0.5 * (x0 + x1);
+    const double cy = 0.5 * (y0 + y1);
+    const double halfW = 0.5 * kPatchCrop * (x1 - x0);
+    const double halfH = 0.5 * kPatchCrop * (y1 - y0);
+    x0 = cx - halfW;
+    x1 = cx + halfW;
+    y0 = cy - halfH;
+    y1 = cy + halfH;
+
     const double scale = 1.0 / kMmPerPx;
-    warper_.mm_per_px = kMmPerPx;
-    warper_.x0 = x0;
-    warper_.y0 = y0;
-    warper_.out_size = cv::Size(
+    warper.mmPerPx = kMmPerPx;
+    warper.x0 = x0;
+    warper.y0 = y0;
+    warper.outSize = cv::Size(
         std::max(1, static_cast<int>(std::lround((x1 - x0) * scale))),
         std::max(1, static_cast<int>(std::lround((y1 - y0) * scale))));
 
     const cv::Matx33d S(scale, 0.0, -x0 * scale,
                         0.0, scale, -y0 * scale,
                         0.0, 0.0, 1.0);
-    warper_.homography = cv::Mat(S * H).clone();
-    warper_size_ = size;
+    warper.homography = cv::Mat(S * H).clone();
+    warperSize = size;
 
-    LOG_INFO("warp ", warper_.out_size.width, "x",
-             warper_.out_size.height, " at ", kMmPerPx, " mm/px");
+    // Fold undistortion + ground warp into one capture->patch remap.
+    cv::Mat undistortX, undistortY;
+    cv::initUndistortRectifyMap(cameraMatrix, distCoeffs, cv::noArray(),
+                                cameraMatrix, size, CV_32FC1, undistortX, undistortY);
+
+    cv::Mat homographyInv;
+    cv::invert(warper.homography, homographyInv);
+    const cv::Matx33d patchToUndistorted(homographyInv.ptr<double>());
+    cv::Mat patchGridX(warper.outSize, CV_32F), patchGridY(warper.outSize, CV_32F);
+    for (int r = 0; r < warper.outSize.height; ++r) {
+        for (int c = 0; c < warper.outSize.width; ++c) {
+            const cv::Vec3d q = patchToUndistorted * cv::Vec3d(c, r, 1.0);
+            patchGridX.at<float>(r, c) = static_cast<float>(q[0] / q[2]);
+            patchGridY.at<float>(r, c) = static_cast<float>(q[1] / q[2]);
+        }
+    }
+    cv::remap(undistortX, captureToPatchX, patchGridX, patchGridY, cv::INTER_LINEAR);
+    cv::remap(undistortY, captureToPatchY, patchGridX, patchGridY, cv::INTER_LINEAR);
+
+    // Outside the undistorted frame there is no data: map far away so it stays black.
+    cv::Mat patchValid = (patchGridX >= 0.0f) &
+                         (patchGridX <= static_cast<float>(size.width - 1)) &
+                         (patchGridY >= 0.0f) &
+                         (patchGridY <= static_cast<float>(size.height - 1));
+    captureToPatchX.setTo(-1e6f, ~patchValid);
+    captureToPatchY.setTo(-1e6f, ~patchValid);
+
+    LOG_INFO("warp ", warper.outSize.width, "x",
+             warper.outSize.height, " at ", kMmPerPx, " mm/px");
     return true;
 }
 
 bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
                                bool hasStartingPosition) {
-    if (!calibrated_ || frame.empty() || map_points_px_.empty()) {
+    if (!calibrated || frame.empty() || mapPointsPx.empty()) {
         return false;
     }
     if (frame.channels() != 1) {
@@ -452,24 +488,20 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
                   frame.channels(), " channels");
         return false;
     }
-    if (warper_size_ != frame.size() && !buildWarper(frame.size())) {
+    if (warperSize != frame.size() && !buildWarper(frame.size())) {
         return false;
     }
 
-    // Undistort first: the warp is a pinhole homography, so distortion would
-    // stretch the patch off the map's grid.
-    cv::Mat undistorted;
-    if (dist_coeffs_.empty()) {
-        undistorted = frame;
-    } else {
-        cv::undistort(frame, undistorted, camera_matrix_, dist_coeffs_);
-    }
+    cv::Mat rectified;
+    cv::remap(frame, rectified, captureToPatchX, captureToPatchY,
+              cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0));
 
-    const cv::Mat rectified = warper_.warp(undistorted);
+    // Detect on the normalised patch; cameraViewWindow uses the raw one.
+    const cv::Mat normalized = normalizeIllumination(rectified);
 
     std::vector<cv::KeyPoint> patchKeypoints;
     cv::Mat patchDescriptors;
-    detector_->detectAndCompute(rectified, cv::noArray(), patchKeypoints,
+    detector->detectAndCompute(normalized, cv::noArray(), patchKeypoints,
                                 patchDescriptors);
     if (patchKeypoints.empty() || patchDescriptors.empty()) {
         return false;
@@ -481,23 +513,22 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         patchPoints.push_back(kp.pt);
     }
 
-    // Restrict the map to the prior's view window; without a prior (or with a
-    // degenerate patch) the whole map is offered.
+    // Restrict to the prior's window, else the whole map.
     std::vector<int> candidates;
-    candidates.reserve(map_points_px_.size());
+    candidates.reserve(mapPointsPx.size());
     cv::Rect2d window;
-    if (hasStartingPosition && cameraViewWindow(rectified, warper_, prior_, 0.0,
+    if (hasStartingPosition && cameraViewWindow(rectified, warper, prior, 0.0,
                                                 kPriorYawSlackDeg, window)) {
-        for (int i = 0; i < static_cast<int>(map_points_px_.size()); ++i) {
-            const cv::Point2d mm = mapPxToFieldMm(map_points_px_[i], map_origin_px_,
-                                                  map_mm_per_px_);
+        for (int i = 0; i < static_cast<int>(mapPointsPx.size()); ++i) {
+            const cv::Point2d mm = mapPxToFieldMm(mapPointsPx[i], mapOriginPx,
+                                                  mapMmPerPx);
             if (mm.x >= window.x && mm.x <= window.x + window.width &&
                 mm.y >= window.y && mm.y <= window.y + window.height) {
                 candidates.push_back(i);
             }
         }
     } else {
-        for (int i = 0; i < static_cast<int>(map_points_px_.size()); ++i) {
+        for (int i = 0; i < static_cast<int>(mapPointsPx.size()); ++i) {
             candidates.push_back(i);
         }
     }
@@ -505,17 +536,17 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         return false;
     }
 
-    cv::Mat candidateDescriptors(candidates.size(), map_descriptors_.cols,
-                                 map_descriptors_.type());
+    cv::Mat candidateDescriptors(candidates.size(), mapDescriptors.cols,
+                                 mapDescriptors.type());
     std::vector<cv::Point2d> candidatePoints;
     candidatePoints.reserve(candidates.size());
     for (int k = 0; k < static_cast<int>(candidates.size()); ++k) {
-        map_descriptors_.row(candidates[k]).copyTo(candidateDescriptors.row(k));
-        candidatePoints.push_back(map_points_px_[candidates[k]]);
+        mapDescriptors.row(candidates[k]).copyTo(candidateDescriptors.row(k));
+        candidatePoints.push_back(mapPointsPx[candidates[k]]);
     }
 
     std::vector<int> queryIdx, trainIdx;
-    matchFeatures(patchDescriptors, candidateDescriptors, *matcher_, kRatioTest,
+    matchFeatures(patchDescriptors, candidateDescriptors, *matcher, kRatioTest,
                   queryIdx, trainIdx);
 
     std::vector<cv::Point2d> query, train;
@@ -531,8 +562,15 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         return false;
     }
 
-    position = poseFromTransform(transform, warper_.cameraPatchPx(),
-                                 map_origin_px_, map_mm_per_px_);
+    position = poseFromTransform(transform, warper.cameraPatchPx(),
+                                 mapOriginPx, mapMmPerPx);
+
+    // Reject a turn the prior rules out.
+    if (hasStartingPosition &&
+        std::fabs(normalizeAngle(position.heading - prior.heading)) >
+            kPriorHeadingToleranceDeg) {
+        return false;
+    }
     /*
     LOG_INFO("fix (", position.x, ", ", position.y,
              ") mm, heading ", position.heading, " deg, ", query.size(),

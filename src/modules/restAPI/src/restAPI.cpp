@@ -16,6 +16,7 @@
 #include "navigation/astar.hpp" // for astar_get_costmap_json
 #include "vision/Cam.hpp" // for vision functions
 #include "manual_mode.hpp" // for manual mode functions
+#include "actions/calibration.hpp" // for calibrateCamera
 
 #include <crow.h>
 #include "utils/json.hpp" // For handling JSON
@@ -275,19 +276,24 @@ void RestAPI::start() {
 
     // --------------------------- Camera Routes ---------------------------
 
-    // Game elements (ArUco id 13 markers) seen by the camera, as full poses on
-    // the table. Placed from the camera's own localisation when it has one,
-    // otherwise from the robot's known position.
+    // Stones (ArUco id 13 markers) seen by the camera, as planar poses on
+    // the table plus their stacking level and vertical flag. Placed from the
+    // camera's own localisation when it has one, otherwise from the robot's
+    // known position.
     CROW_ROUTE(app, "/objects")
     ([this]() {
         position_t camera_pos = {0.0, 0.0, 0.0};
         if (!robot.sensor.cam.getLocalisation(camera_pos)) {
             camera_pos = robotToCamera(robot.drive.position);
         }
-        const std::vector<GameElement> elements = robot.sensor.cam.getGameElements(camera_pos);
+        const std::vector<vision::StoneDetection> elements = robot.sensor.cam.getStoneDetections(camera_pos);
         json objects = json::array();
-        for (const GameElement& element : elements) {
-            objects.push_back(json{{"x", element.x}, {"y", element.y}, {"z", element.z}, {"roll", element.roll}, {"pitch", element.pitch}, {"yaw", element.yaw}});
+        for (const vision::StoneDetection& element : elements) {
+            objects.push_back(json{{"x", element.pos.x},
+                                   {"y", element.pos.y},
+                                   {"a", element.pos.a},
+                                   {"level", element.heightLevel},
+                                   {"vertical", element.vertical}});
         }
         json response;
         response["objects"] = objects;
@@ -330,17 +336,6 @@ void RestAPI::start() {
     });
 
     // Latest captured frame as a JPEG.
-    CROW_ROUTE(app, "/preview")
-    ([this]() {
-        std::vector<uchar> jpeg;
-        if (!robot.sensor.cam.getPreview(jpeg))
-            return jsonError(503, "No preview available");
-        crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
-        res.set_header("Content-Type", "image/jpeg");
-        return res;
-    });
-
-    // Latest captured frame as a JPEG, without the marker overlay.
     CROW_ROUTE(app, "/preview_raw")
     ([this]() {
         std::vector<uchar> jpeg;
@@ -617,6 +612,18 @@ void RestAPI::start() {
                 robot.gate1.fillStones();
                 return true;
             };
+        else if (req_value == "CalibrateCamera") {
+            // Stepped from the main loop; it drives directly, so navigation is
+            // paused while a manual action runs (see Robot::step in Manual).
+            manual_currentFunc = [this, started = false]() mutable {
+                if (!started) {
+                    robot.drive.enable();
+                    robot.sensor.cam.start();
+                    started = true;
+                }
+                return calibrateCamera(robot);
+            };
+        }
         else if (req_value != "Test")
             return jsonError(400, "Invalid action requested");
 

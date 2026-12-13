@@ -5,7 +5,7 @@
 SensorControl::SensorControl(Arduino& arduino)
     : arduino_(arduino),
       lidar(arduino),
-      cam(),
+      cam(1280, 800),
       mat() {
 }
 

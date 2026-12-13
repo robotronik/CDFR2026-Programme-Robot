@@ -2,9 +2,15 @@
 #include "Robot.hpp"
 #include "navigation/navigation.hpp"
 #include "vision/Cam.hpp"
+#include "vision/ArucoDetector.hpp"
 #include "utils/logger.hpp"
+#include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <vector>
+
+#include <opencv2/calib3d.hpp>
+#include <opencv2/core.hpp>
 
 bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
     Cam& cam = robot.sensor.cam;
@@ -231,6 +237,250 @@ bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
         if (ret == NavReturn::Done) {
             LOG_GREEN_INFO("OTOS calibration done, returned to home position");
             step = 0; // Reset for next time: the entry step re-applies skip_calibration
+            return true;
+        }
+    } break;
+    }
+
+    return false; // Not done
+}
+
+namespace {
+
+// Optical frame -> body frame (x forward, y left, z up) for the Euler angles.
+const cv::Matx33d OPTICAL_TO_BODY(
+     0.0, -1.0,  0.0,
+     0.0,  0.0, -1.0,
+     1.0,  0.0,  0.0);
+
+// Landmark tag frame -> table frame (tags lie flat, axes swapped).
+const cv::Matx33d TAG_TO_TABLE(
+     0.0, -1.0, 0.0,
+     1.0,  0.0, 0.0,
+     0.0,  0.0, 1.0);
+
+// One calibration pose per colour-side tag: the robot turns to face each tag.
+constexpr int CALIBRATION_POSES = 2;
+
+cv::Matx33d rotationZ(double angleDeg) {
+    const double a = angleDeg * DEG_TO_RAD;
+    const double c = std::cos(a);
+    const double s = std::sin(a);
+    return cv::Matx33d(c, -s, 0.0,
+                       s,  c, 0.0,
+                       0.0, 0.0, 1.0);
+}
+
+// Chordal L2 mean of rotations, projected back onto SO(3) via SVD.
+cv::Matx33d meanRotation(const std::vector<cv::Matx33d>& rotations) {
+    cv::Mat sum = cv::Mat::zeros(3, 3, CV_64F);
+    for (const cv::Matx33d& r : rotations) {
+        for (int row = 0; row < 3; ++row) {
+            for (int col = 0; col < 3; ++col) {
+                sum.at<double>(row, col) += r(row, col);
+            }
+        }
+    }
+
+    cv::Mat w, u, vt;
+    cv::SVD::compute(sum, w, u, vt);
+    cv::Mat mean = u * vt;
+    if (cv::determinant(mean) < 0.0) {
+        cv::Mat fix = cv::Mat::eye(3, 3, CV_64F);
+        fix.at<double>(2, 2) = -1.0;
+        mean = u * fix * vt;
+    }
+
+    return cv::Matx33d(mean.ptr<double>());
+}
+
+// ZYX Euler angles (degrees) of a body -> reference rotation.
+void eulerZYX(const cv::Matx33d& r, double& roll, double& pitch, double& yaw) {
+    yaw = std::atan2(r(1, 0), r(0, 0)) * RAD_TO_DEG;
+    pitch = std::asin(std::clamp(-r(2, 0), -1.0, 1.0)) * RAD_TO_DEG;
+    roll = std::atan2(r(2, 1), r(2, 2)) * RAD_TO_DEG;
+}
+
+struct CameraSample {
+    position_t robot;       // raw OTOS robot pose at rest
+    position_t camera;      // camera pose on the table from the landmark tags
+    double cameraHeight = 0.0; // camera height above the table, mm
+    bool hasHeight = false;
+};
+
+// Computes and logs the camera mount from the collected samples.
+void reportCameraCalibration(const std::vector<CameraSample>& samples,
+                             const std::vector<cv::Matx33d>& mountRotations) {
+    // Yaw offset: camera heading minus robot heading, averaged circularly.
+    double sumCos = 0.0;
+    double sumSin = 0.0;
+    for (const CameraSample& sample : samples) {
+        const double dyaw = (sample.camera.a - sample.robot.a) * DEG_TO_RAD;
+        sumCos += std::cos(dyaw);
+        sumSin += std::sin(dyaw);
+    }
+    const double offsetA = std::atan2(sumSin, sumCos) * RAD_TO_DEG;
+
+    // Compare each sample to the first: the Rz(a) difference cancels the unknown
+    // robot position, leaving a least-squares fit for the x/y offset.
+    const CameraSample& reference = samples.front();
+    const double refA = reference.robot.a * DEG_TO_RAD;
+    double denom = 0.0;
+    double numX = 0.0;
+    double numY = 0.0;
+    for (size_t i = 1; i < samples.size(); ++i) {
+        const double a = samples[i].robot.a * DEG_TO_RAD;
+        const double p = std::cos(a) - std::cos(refA);
+        const double q = std::sin(a) - std::sin(refA);
+        const double bx = samples[i].camera.x - reference.camera.x;
+        const double by = samples[i].camera.y - reference.camera.y;
+
+        denom += p * p + q * q;
+        numX += p * bx + q * by;
+        numY += -q * bx + p * by;
+    }
+    if (denom < 1e-6) {
+        LOG_ERROR("Camera calibration failed: the robot did not rotate between samples");
+        return;
+    }
+    const double offsetX = numX / denom;
+    const double offsetY = numY / denom;
+
+    LOG_GREEN_INFO("Camera offset in the robot frame: x=", offsetX, " mm, y=", offsetY,
+                   " mm, a=", offsetA, " deg");
+
+    double heightSum = 0.0;
+    int heightCount = 0;
+    for (const CameraSample& sample : samples) {
+        if (sample.hasHeight) {
+            heightSum += sample.cameraHeight;
+            ++heightCount;
+        }
+    }
+    if (heightCount > 0) {
+        LOG_GREEN_INFO("Camera height above the table: ", heightSum / heightCount, " mm");
+    }
+
+    if (mountRotations.empty()) {
+        LOG_WARNING("Camera calibration: no tag pose available for the Euler rotation");
+        return;
+    }
+    double roll = 0.0;
+    double pitch = 0.0;
+    double yaw = 0.0;
+    eulerZYX(meanRotation(mountRotations), roll, pitch, yaw);
+    LOG_GREEN_INFO("Camera mount Euler rotation (robot frame): roll=", roll, " deg, pitch=",
+                   pitch, " deg, yaw=", yaw, " deg");
+}
+
+} // namespace
+
+bool calibrateCamera(Robot& robot) {
+    Cam& cam = robot.sensor.cam;
+
+    // Turn in place to face the two colour-side tags; comparing the tag-derived
+    // camera pose with the raw OTOS pose recovers the offset, height and mount.
+
+    static int step = 0;
+    static position_t start = {0.0, 0.0, 0.0};
+    static position_t targets[CALIBRATION_POSES];
+    static std::vector<int> sideTagIds;
+    static int targetIndex = 0;
+    static std::vector<CameraSample> samples;
+    static std::vector<cv::Matx33d> mountRotations;
+
+    switch (step) {
+    case 0: {
+        if (robot.colorTeam == TeamColor::None) {
+            LOG_WARNING("Camera calibration needs a known team colour");
+            return true; // Nothing to do; avoid blocking the FSM.
+        }
+
+        // Colour-side tags share the y sign of the team's start.
+        const double sideSign = (robot.colorTeam == TeamColor::Yellow) ? -1.0 : 1.0;
+        sideTagIds.clear();
+        std::vector<cv::Point2d> sideTags;
+        for (const auto& entry : vision::ArucoDetector::landmarkTags()) {
+            if ((entry.second.y > 0.0) == (sideSign > 0.0)) {
+                sideTagIds.push_back(entry.first);
+                sideTags.push_back(entry.second);
+            }
+        }
+        if (sideTags.size() != CALIBRATION_POSES) {
+            LOG_ERROR("Camera calibration found ", sideTags.size(),
+                      " colour-side tags, expected ", CALIBRATION_POSES);
+            return true;
+        }
+
+        start = robot.drive.position;
+
+        for (int i = 0; i < CALIBRATION_POSES; ++i) {
+            const double heading = normalize_angle(
+                position_angle(start, {sideTags[i].x, sideTags[i].y, 0.0}) * RAD_TO_DEG);
+            targets[i] = {start.x, start.y, heading};
+        }
+
+        samples.clear();
+        mountRotations.clear();
+        targetIndex = 0;
+        step = 1;
+
+        LOG_GREEN_INFO("Camera calibration: facing the ", CALIBRATION_POSES,
+                       " colour-side tags, headings ", targets[0].a, " and ", targets[1].a,
+                       " deg, robot at (", start.x, ", ", start.y, ")");
+    } break;
+    case 1: {
+        // Drive directly: navigation would apply a camera fix and overwrite the OTOS heading.
+        if (robot.drive.drive(&targets[targetIndex], 1, false, true)) {
+            position_t cameraPos;
+            if (!cam.getLocalisation(cameraPos)) {
+                LOG_WARNING("Camera calibration: no camera localisation at ",
+                            targets[targetIndex].a, " deg");
+            } else {
+                const position_t robotPos = robot.drive.position;
+                CameraSample sample;
+                sample.robot = robotPos;
+                sample.camera = cameraPos;
+
+                // Height and mount from the colour-side tags only.
+                for (const vision::DetectionResult& detection : cam.getDetections()) {
+                    if (!detection.hasPose ||
+                        std::find(sideTagIds.begin(), sideTagIds.end(), detection.id) ==
+                            sideTagIds.end()) {
+                        continue;
+                    }
+                    cv::Matx33d tagToCamera;
+                    cv::Rodrigues(detection.rvec, tagToCamera);
+                    const cv::Matx33d cameraToTable = TAG_TO_TABLE * tagToCamera.t();
+                    const cv::Matx33d cameraToRobot = rotationZ(-robotPos.a) * cameraToTable;
+                    mountRotations.push_back(cameraToRobot * OPTICAL_TO_BODY);
+
+                    if (!sample.hasHeight) {
+                        // Camera z in the tag frame is the height above the table.
+                        const cv::Vec3d cameraInTag = -(tagToCamera.t() * detection.tvec);
+                        sample.cameraHeight = cameraInTag[2];
+                        sample.hasHeight = true;
+                    }
+                }
+                samples.push_back(sample);
+            }
+
+            ++targetIndex;
+            if (targetIndex >= CALIBRATION_POSES) {
+                step = 2;
+            }
+        }
+    } break;
+    case 2: {
+        // Back to the starting heading, then report.
+        if (robot.drive.drive(&start, 1, false, true)) {
+            if (samples.size() < 2) {
+                LOG_ERROR("Camera calibration failed: only ", samples.size(),
+                          " usable sample(s)");
+            } else {
+                reportCameraCalibration(samples, mountRotations);
+            }
+            step = 0;
             return true;
         }
     } break;

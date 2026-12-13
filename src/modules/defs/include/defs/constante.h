@@ -9,8 +9,9 @@
 // Position used before the opponent has been located (off the table).
 const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 
-#define RAD_TO_DEG 57.29577951
-#define DEG_TO_RAD 0.01745329252
+// Angle conversion factors, shared across modules.
+constexpr double RAD_TO_DEG = 57.29577951; // degrees per radian
+constexpr double DEG_TO_RAD = 0.01745329252; // radians per degree
 
 #define ROBOT_WIDTH 400
 #define OPPONENT_ROBOT_RADIUS 250

@@ -1,23 +1,18 @@
 #pragma once
 
 #include <map>
-#include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
 #include <opencv2/core.hpp>
 #include <opencv2/objdetect/aruco_detector.hpp>
-#include <opencv2/videoio.hpp>
 
-#ifdef CAMERA_USE_LIBCAMERA
-#  include "vision/LibcameraCamera.hpp"
-#endif
+#include "drive_interface.h"
+#include "vision/CameraGeometry.hpp"
 
 namespace vision {
 
-// One detected ArUco marker. `rvec`/`tvec` are set only when `hasPose` is true,
-// which needs a loaded calibration and a registered size for the id (mm).
+// One detected ArUco marker. `rvec`/`tvec` are set only when `hasPose` is true.
 struct DetectionResult {
     int id = -1;
     std::vector<cv::Point2f> corners;
@@ -26,67 +21,60 @@ struct DetectionResult {
     bool hasPose = false;
 };
 
-// ArUco marker detector. Owns the capture device, the marker dictionary and the
-// camera calibration; open a camera, then detect markers on a frame.
+// Stone geometry: a 110 mm cube carrying an 80 mm ArUco marker on each face.
+constexpr double STONE_SIDE_MM = 110.0;
+constexpr double STONE_TAG_MM = 80.0;
+
+// A stone on the table: planar pose (mm/deg, `pos.a` = heading), stacking level
+// and whether it stands on an edge.
+struct StoneDetection {
+    position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
+    int heightLevel = 0;              // 0..3: flat stone at z = 55 + level*110 mm
+    bool vertical = false;            // standing on an edge (marker x axis vertical)
+};
+
+// ArUco subsystem: detects markers, localises from the landmark tags and places
+// the stones. It never captures; Cam hands each frame over.
 class ArucoDetector {
 public:
     ArucoDetector();
-    ~ArucoDetector();
 
     ArucoDetector(const ArucoDetector&) = delete;
     ArucoDetector& operator=(const ArucoDetector&) = delete;
 
-    // Loads camera_matrix and dist_coeffs from an OpenCV YAML/XML file.
+    // Loads camera_matrix and dist_coeffs (needed for the marker poses).
     bool loadCalibration(const std::string& calibrationFilePath);
 
-    // Physical marker size in calibration units (mm). Pose is estimated only for
-    // ids with a registered size.
-    void setMarkerSize(int id, double size);
-
-    bool initCamera(int deviceIndex = 0, int width = 640, int height = 480);
-    bool isCameraOpen() const;
-    void releaseCamera();
-
-    // Thread-safe frame grab, grayscale. Returns false (and leaves `outFrame`
-    // empty) when the camera is closed or the frame cannot be read.
-    bool captureFrame(cv::Mat& outFrame);
-
-    // Controls
-    void setExposureValue(float ev);
-    void setContrast(float contrast);
-    void setBrightness(float brightness);
-    float getExposureValue() const { return exposureValue_; }
-    float getContrast() const { return contrast_; }
-    float getBrightness() const { return brightness_; }
-
-    // Detects markers on a grayscale frame (CV_8UC1). Anything else is rejected:
-    // the whole capture path is single-channel.
+    // Detects markers on a grayscale (CV_8UC1) frame.
     std::vector<DetectionResult> detect(const cv::Mat& frame);
 
+    // The four landmark tags (ids 20..23) at the table corners, and their size.
+    static constexpr double LANDMARK_TAG_MM = 100.0;
+    static const std::map<int, cv::Point2d>& landmarkTags();
+
+    // Field position (mm) of a known tag, or nullptr when unknown.
+    static const cv::Point2d* fieldPosition(int tagId);
+
+    // Camera position from detections; false when no pose-bearing landmark tag.
+    static bool locate(const std::vector<DetectionResult>& detections,
+                       CameraPosition& position);
+
+    // Places one detection as the centre of its stone; false when it is not a
+    // stone (ArUco id 13) with a usable pose. Height/pitch default to the mount.
+    static bool stoneDetectionFromTag(const DetectionResult& detection,
+                                      const position_t& cameraPose, StoneDetection& element,
+                                      double cameraHeightMm = CAMERA_HEIGHT_MM,
+                                      double cameraPitchDeg = CAMERA_PITCH_DEG);
+
 private:
-    cv::Ptr<cv::aruco::ArucoDetector> detector_;
+    static bool cameraPositionForTag(const DetectionResult& detection, double tagFieldX,
+                                     double tagFieldY, CameraPosition& position);
 
-    cv::Mat cameraMatrix_;
-    cv::Mat distCoeffs_;
-    bool calibrated_ = false;
+    cv::Ptr<cv::aruco::ArucoDetector> detector;
 
-    std::map<int, double> markerSizes_;
-
-#ifdef CAMERA_USE_LIBCAMERA
-    // On the Pi 5 the OV9281 sits behind the PiSP ISP, so the raw V4L2 node only
-    // yields frames OpenCV cannot decode; libcamera drives the full pipeline.
-    std::unique_ptr<LibcameraCamera> libcamera_;
-#else
-    cv::VideoCapture capture_;
-#endif
-    float exposureValue_ = 1.5f;
-    float contrast_ = 1.3f;
-    float brightness_ = 0.0f;
-
-    mutable std::mutex captureMutex_;
-    // Consecutive failed frame reads, to report a camera that opened but never
-    // delivers frames. Guarded by captureMutex_.
-    int captureFailCount_ = 0;
+    cv::Mat cameraMatrix;
+    cv::Mat distCoeffs;
+    bool calibrated = false;
 };
 
 } // namespace vision

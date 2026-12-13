@@ -3,78 +3,15 @@
 #include <chrono>
 #include <cmath>
 
-#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
 
+#include "defs/constante.h"
 #include "utils/logger.hpp"
-#include "vision/Angles.hpp"
-#include "vision/ArucoLocalizer.hpp"
-
-// The AKAZE feature localiser is disabled: the camera localises on the ArUco
-// markers only. Comment out to run both localisers again.
-#ifndef DISABLE_FEATURE_LOCALISATION
-#define DISABLE_FEATURE_LOCALISATION
-#endif
-
-namespace {
-
-constexpr int kCameraWidth = 1280;
-constexpr int kCameraHeight = 800;
-
-// Game element tag (id 13): its side sets the pose scale, the cube side places
-// the tag above the cube centre.
-constexpr int kGameElementId = 13;
-
-// Rotation from the camera's optical frame (x right, y down, z forward) to the
-// table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
-// `pitchDeg` down.
-cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
-    const double a = headingDeg * vision::kDegToRad;
-    const double p = pitchDeg * vision::kDegToRad;
-    const double ca = std::cos(a), sa = std::sin(a);
-    const double cp = std::cos(p), sp = std::sin(p);
-
-    // Columns are the camera axes expressed in the table frame.
-    return cv::Matx33d(
-         sa, -sp * ca, cp * ca,
-        -ca, -sp * sa, cp * sa,
-          0,      -cp,     -sp);
-}
-
-// Draws the detections on `image`, colour-coded by role.
-void drawDetections(cv::Mat& image, const std::vector<vision::DetectionResult>& detections) {
-    if (image.channels() == 1) {
-        cv::cvtColor(image, image, cv::COLOR_GRAY2BGR);
-    }
-
-    for (const vision::DetectionResult& detection : detections) {
-        if (detection.corners.size() < 4) {
-            continue;
-        }
-
-        cv::Scalar color(160, 160, 160);
-        if (detection.id == kGameElementId) {
-            color = cv::Scalar(0, 165, 255); // game element, orange
-        } else if (vision::ArucoLocalizer::fieldPosition(detection.id) != nullptr) {
-            color = cv::Scalar(0, 255, 0); // landmark tag, green
-        }
-
-        const std::vector<cv::Point> outline(detection.corners.begin(), detection.corners.end());
-        cv::polylines(image, std::vector<std::vector<cv::Point>>{outline}, true, color, 2, cv::LINE_AA);
-
-        // Label above the first corner (top-left by convention).
-        const cv::Point labelAt = outline[0] + cv::Point(0, -10);
-        cv::putText(image, std::to_string(detection.id), labelAt,
-                    cv::FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv::LINE_AA);
-    }
-}
-
-} // namespace
+#include "vision/CaptureDevice.hpp"
 
 position_t cameraToRobot(const position_t& cameraPose) {
     const double robotA = cameraPose.a - OFFSET_CAM_A;
-    const double rad = robotA * vision::kDegToRad;
+    const double rad = robotA * DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 
@@ -88,7 +25,7 @@ position_t cameraToRobot(const position_t& cameraPose) {
 }
 
 position_t robotToCamera(const position_t& robotPose) {
-    const double rad = robotPose.a * vision::kDegToRad;
+    const double rad = robotPose.a * DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 
@@ -100,212 +37,209 @@ position_t robotToCamera(const position_t& robotPose) {
 }
 
 void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFilePath) {
-    id_ = camNumber;
-    if (id_ < 0) {
+    id = camNumber;
+    if (id < 0) {
         LOG_INFO("Emulating Cam");
         return;
     }
 
-    if (!detector_.loadCalibration(calibrationFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load calibration from ", calibrationFilePath);
+    if (!detector.loadCalibration(calibrationFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load calibration from ", calibrationFilePath);
     }
-    detector_.setMarkerSize(kGameElementId, GAME_ELEMENT_TAG_MM);
-    vision::ArucoLocalizer::registerLandmarkTags(detector_);
+    controls = vision::loadCameraControls(calibrationFilePath);
 
-#ifndef DISABLE_FEATURE_LOCALISATION
-    if (!featuresLocalizer_.loadCalibration(calibrationFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load the feature localiser calibration");
+    if (!featuresLocalizer.loadCalibration(calibrationFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load the feature localiser calibration");
     }
-    if (!featuresLocalizer_.loadMap(mapFilePath)) {
-        LOG_ERROR("Cam ", id_, " failed to load the feature map from ", mapFilePath);
+    if (!featuresLocalizer.loadMap(mapFilePath)) {
+        LOG_ERROR("Cam ", id, " failed to load the feature map from ", mapFilePath);
     }
-#else
-    (void)mapFilePath; // Only the feature localiser uses the field map.
-#endif
 }
+
+Cam::Cam(int width, int height)
+    : width(width), height(height) {}
 
 Cam::~Cam() {
     stop();
 }
 
 void Cam::start() {
-    if (id_ < 0 || running_.load()) {
+    if (id < 0 || running.load()) {
         return;
     }
 
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        detections_.clear();
-        hasLocalisation_ = false;
-        frame_.release();
+        std::lock_guard<std::mutex> lock(mutex);
+        detections.clear();
+        hasLocalisation = false;
+        frame.release();
     }
 
-    running_.store(true);
-    worker_ = std::thread(&Cam::workerLoop, this);
-    LOG_GREEN_INFO("Cam ", id_, " started");
+    running.store(true);
+    worker = std::thread(&Cam::workerLoop, this);
+    LOG_GREEN_INFO("Cam ", id, " started");
 }
 
 void Cam::stop() {
-    running_.store(false);
-    // The worker thread releases the camera itself (see workerLoop): libcamera
-    // requires the device to be closed on the same thread that opened it.
-    if (worker_.joinable()) {
-        worker_.join();
+    running.store(false);
+    // libcamera must close the device on the thread that opened it (workerLoop).
+    if (worker.joinable()) {
+        worker.join();
     }
 }
 
 void Cam::setPrior(const position_t& robotPose) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    priorRobot_ = robotPose;
-    hasPrior_ = true;
+    std::lock_guard<std::mutex> lock(mutex);
+    priorRobot = robotPose;
+    hasPrior = true;
+}
+
+void Cam::applyControls() {
+    if (!capture) {
+        return;
+    }
+    capture->setExposureValue(controls.exposureValue);
+    capture->setContrast(controls.contrast);
+    capture->setBrightness(controls.brightness);
+}
+
+void Cam::setExposureValue(float ev) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.exposureValue = ev;
+    applyControls();
+}
+
+void Cam::setContrast(float contrast) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.contrast = contrast;
+    applyControls();
+}
+
+void Cam::setBrightness(float brightness) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.brightness = brightness;
+    applyControls();
+}
+
+float Cam::getExposureValue() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.exposureValue;
+}
+
+float Cam::getContrast() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.contrast;
+}
+
+float Cam::getBrightness() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.brightness;
 }
 
 void Cam::workerLoop() {
-    // Open the camera on the capture thread: libcamera requires every camera
-    // operation (open, configure, start, dispatch) to run on one thread.
-    if (!detector_.isCameraOpen() && !detector_.initCamera(id_, kCameraWidth, kCameraHeight)) {
-        LOG_ERROR("Cam ", id_, " failed to open camera");
-        running_.store(false);
-        return;
+    // libcamera needs every camera call on one thread, so open here.
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        capture = vision::makeCaptureDevice();
+        applyControls();
+        if (!capture->open(id, width, height)) {
+            LOG_ERROR("Cam ", id, " cannot open the camera");
+            running.store(false);
+            return;
+        }
     }
 
-    while (running_.load()) {
-        cv::Mat frame;
-        if (!detector_.captureFrame(frame)) {
+    while (running.load()) {
+        cv::Mat captured;
+        {
+            std::lock_guard<std::mutex> lock(captureMutex);
+            capture->captureFrame(captured);
+        }
+        if (captured.empty()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
 
-        const std::vector<vision::DetectionResult> detections = detector_.detect(frame);
+        const std::vector<vision::DetectionResult> found = detector.detect(captured);
 
         vision::CameraPosition arucoPosition;
-        const bool hasAruco = vision::ArucoLocalizer::locate(detections, arucoPosition);
+        const bool hasArucoPosition = vision::ArucoDetector::locate(found, arucoPosition);
         vision::CameraPosition position = arucoPosition;
-        bool localised = hasAruco;
+        bool localised = hasArucoPosition;
 
-#ifndef DISABLE_FEATURE_LOCALISATION
-        // Snapshot the prior so setPrior() from another thread cannot race the
-        // feature localiser.
-        position_t priorRobot;
-        bool hasPrior;
+        // Snapshot the prior under the lock so setPrior() cannot race it.
+        position_t priorPose;
+        bool usePrior;
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            priorRobot = priorRobot_;
-            hasPrior = hasPrior_;
+            std::lock_guard<std::mutex> lock(mutex);
+            priorPose = priorRobot;
+            usePrior = hasPrior;
         }
 
-        if (hasPrior) {
-            const position_t cameraPrior = robotToCamera(priorRobot);
-            featuresLocalizer_.setPrior({cameraPrior.x, cameraPrior.y, CAMERA_HEIGHT_MM,
-                                         cameraPrior.a});
+        if (usePrior) {
+            const position_t cameraPrior = robotToCamera(priorPose);
+            featuresLocalizer.setPrior({cameraPrior.x, cameraPrior.y, CAMERA_HEIGHT_MM,
+                                        cameraPrior.a});
         }
         vision::CameraPosition featurePosition;
-        const bool hasFeature = featuresLocalizer_.locate(frame, featurePosition, hasPrior);
+        const bool hasFeature = featuresLocalizer.locate(captured, featurePosition, usePrior);
 
-        // Prefer the feature result, else the markers.
-        localised = hasFeature || hasAruco;
+        localised = hasFeature || hasArucoPosition;
         if (hasFeature) {
             position = featurePosition;
         }
-#endif
 
-        std::lock_guard<std::mutex> lock(mutex_);
-        detections_ = detections;
-        frame_ = frame;
-        hasLocalisation_ = localised;
+        std::lock_guard<std::mutex> lock(mutex);
+        detections = found;
+        frame = captured;
+        hasLocalisation = localised;
         if (localised) {
-            localisation_.x = position.x;
-            localisation_.y = position.y;
-            localisation_.a = position.heading;
+            localisation.x = position.x;
+            localisation.y = position.y;
+            localisation.a = position.heading;
         }
     }
 
-    // Released on the opening thread (see the note above).
-    detector_.releaseCamera();
+    // Closed on the opening thread (see above).
+    std::lock_guard<std::mutex> lock(captureMutex);
+    capture->close();
 }
 
 bool Cam::getLocalisation(position_t& cameraPose) const {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!hasLocalisation_) {
+    std::lock_guard<std::mutex> lock(mutex);
+    if (!hasLocalisation) {
         return false;
     }
-    cameraPose = localisation_;
+    cameraPose = localisation;
     return true;
 }
 
-bool Cam::getPreview(std::vector<uchar>& jpeg) const {
-    cv::Mat annotated;
-    std::vector<vision::DetectionResult> detections;
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (frame_.empty()) {
-            LOG_DEBUG("Cam ", id_, " has no frame to preview");
-            return false;
-        }
-        // Encode outside the lock so the capture thread is not stalled.
-        annotated = frame_.clone();
-        detections = detections_;
-    }
-
-    drawDetections(annotated, detections);
-    return cv::imencode(".jpg", annotated, jpeg);
+std::vector<vision::DetectionResult> Cam::getDetections() const {
+    std::lock_guard<std::mutex> lock(mutex);
+    return detections;
 }
 
 bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
-    cv::Mat frame;
+    cv::Mat snapshot;
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (frame_.empty()) {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (frame.empty()) {
             return false;
         }
-        // Shallow copy: the capture thread rebinds frame_ instead of writing into
-        // the buffer this reference points to.
-        frame = frame_;
+        // Shallow copy: the worker rebinds frame, never writes through it.
+        snapshot = frame;
     }
 
-    return cv::imencode(".jpg", frame, jpeg);
+    return cv::imencode(".jpg", snapshot, jpeg);
 }
 
-bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
-                             const position_t& cameraPose,
-                             GameElement& element) {
-    if (detection.id != kGameElementId || !detection.hasPose) {
-        return false;
-    }
+std::vector<vision::StoneDetection> Cam::getStoneDetections(const position_t& cameraPose) const {
+    std::vector<vision::StoneDetection> elements;
 
-    const cv::Matx33d cameraToTable = cameraToTableRotation(cameraPose.a, CAMERA_PITCH_DEG);
-    const cv::Vec3d cameraPosition{cameraPose.x, cameraPose.y, CAMERA_HEIGHT_MM};
-
-    cv::Matx33d elementToCamera;
-    cv::Rodrigues(detection.rvec, elementToCamera);
-    const cv::Matx33d elementToTable = cameraToTable * elementToCamera;
-
-    // Lift the marker pose from the optical frame into the table frame.
-    const cv::Vec3d tagPosition = cameraPosition + cameraToTable * detection.tvec;
-
-    // The cube centre is half a side inwards along the tag's outward normal.
-    const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
-    const cv::Vec3d cubePosition = tagPosition - (GAME_ELEMENT_SIDE_MM / 2.0) * normal;
-
-    cv::Mat rqR, rqQ;
-    const cv::Vec3d euler = cv::RQDecomp3x3(elementToTable, rqR, rqQ);
-
-    element.x = cubePosition[0];
-    element.y = cubePosition[1];
-    element.z = cubePosition[2];
-    element.roll = euler[0];
-    element.pitch = euler[1];
-    element.yaw = euler[2];
-    return true;
-}
-
-std::vector<GameElement> Cam::getGameElements(const position_t& cameraPose) const {
-    std::vector<GameElement> elements;
-
-    std::lock_guard<std::mutex> lock(mutex_);
-    for (const vision::DetectionResult& detection : detections_) {
-        GameElement element;
-        if (gameElementFromTag(detection, cameraPose, element)) {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const vision::DetectionResult& detection : detections) {
+        vision::StoneDetection element;
+        if (vision::ArucoDetector::stoneDetectionFromTag(detection, cameraPose, element)) {
             elements.push_back(element);
         }
     }

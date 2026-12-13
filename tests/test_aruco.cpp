@@ -8,7 +8,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "utils/logger.hpp"
-#include "vision/ArucoLocalizer.hpp"
+#include "vision/ArucoDetector.hpp"
 #include "vision/Cam.hpp"
 
 namespace {
@@ -49,35 +49,50 @@ std::vector<std::string> captureBasenames(const std::string& subdir, const std::
     return {};
 }
 
-// Resolves one capture named `name` in tests/data/<subdir>.
-std::string findCapture(const std::string& subdir, const std::string& name) {
+// Detects markers on the capture `name` in tests/data/<subdir>; empty when the
+// capture is missing or unreadable.
+std::vector<vision::DetectionResult> detectCapture(vision::ArucoDetector& detector,
+                                                   const std::string& subdir,
+                                                   const std::string& name) {
     const std::string candidates[] = {
         "tests/data/" + subdir + name,
         "../tests/data/" + subdir + name,
     };
     for (const std::string& path : candidates) {
-        if (!cv::imread(path, cv::IMREAD_GRAYSCALE).empty()) {
-            return path;
+        const cv::Mat image = cv::imread(path, cv::IMREAD_GRAYSCALE);
+        if (!image.empty()) {
+            return detector.detect(image);
         }
     }
     return {};
 }
 
+// Camera geometry encoded in a capture filename.
+struct capture_t {
+    position_t camera = {0.0, 0.0, 0.0};
+    double height = CAMERA_HEIGHT_MM; // mm
+    double pitch = CAMERA_PITCH_DEG;  // deg
+};
+
 // Reads the camera pose from a capture filename; false when a field is missing.
-bool parseCapturePose(const std::string& name, position_t& cameraPose) {
+bool parseCapture(const std::string& name, capture_t& capture) {
     const auto field = [&](const std::string& key) -> const char* {
         const size_t at = name.find(key);
         return at == std::string::npos ? nullptr : name.c_str() + at + key.size();
     };
     const char* x = field("_x");
     const char* y = field("_y");
+    const char* height = field("_height");
     const char* yaw = field("_yaw");
-    if (x == nullptr || y == nullptr || yaw == nullptr) {
+    const char* pitch = field("_pitch");
+    if (x == nullptr || y == nullptr || height == nullptr || yaw == nullptr || pitch == nullptr) {
         return false;
     }
-    cameraPose.x = std::stod(x);
-    cameraPose.y = std::stod(y);
-    cameraPose.a = std::stod(yaw);
+    capture.camera.x = std::stod(x);
+    capture.camera.y = std::stod(y);
+    capture.camera.a = std::stod(yaw);
+    capture.height = std::stod(height);
+    capture.pitch = std::stod(pitch);
     return true;
 }
 
@@ -105,7 +120,6 @@ bool test_aruco_localizer() {
         LOG_ERROR("ArUco localizer test - failed to load ", calibrationPath);
         return false;
     }
-    vision::ArucoLocalizer::registerLandmarkTags(detector);
 
     // The accepted band is centred on the camera mounting height.
     constexpr double kCameraHeightToleranceMm = 20.0;
@@ -113,35 +127,33 @@ bool test_aruco_localizer() {
     int located = 0;
     bool heightOk = true;
     for (const std::string& name : captures) {
-        const std::string imagePath = findCapture("aruco_loc/", name);
-        if (imagePath.empty()) {
-            LOG_ERROR("ArUco localizer test - missing capture ", name);
+        const std::vector<vision::DetectionResult> detections =
+            detectCapture(detector, "aruco_loc/", name);
+        if (detections.empty()) {
+            LOG_ERROR("ArUco localizer test - cannot read capture ", name);
             return false;
         }
-
-        const cv::Mat image = cv::imread(imagePath, cv::IMREAD_GRAYSCALE);
-        const std::vector<vision::DetectionResult> detections = detector.detect(image);
 
         // The landmark tags (ids 20..23) are the ones the localizer can use.
         const vision::DetectionResult* landmark = nullptr;
         for (const vision::DetectionResult& detection : detections) {
-            if (vision::ArucoLocalizer::fieldPosition(detection.id) != nullptr) {
+            if (vision::ArucoDetector::fieldPosition(detection.id) != nullptr) {
                 landmark = &detection;
                 break;
             }
         }
         if (landmark == nullptr) {
-            LOG_ERROR("ArUco localizer test - no landmark tag detected in ", imagePath);
+            LOG_ERROR("ArUco localizer test - no landmark tag detected in ", name);
             return false;
         }
 
         vision::CameraPosition position;
-        if (!vision::ArucoLocalizer::locate(detections, position)) {
-            LOG_ERROR("ArUco localizer test - no position found in ", imagePath);
+        if (!vision::ArucoDetector::locate(detections, position)) {
+            LOG_ERROR("ArUco localizer test - no position found in ", name);
             return false;
         }
         if (!std::isfinite(position.z) || position.z <= 0.0) {
-            LOG_ERROR("ArUco localizer test - invalid camera height in ", imagePath);
+            LOG_ERROR("ArUco localizer test - invalid camera height in ", name);
             return false;
         }
 
@@ -178,7 +190,7 @@ bool test_aruco_localizer() {
     // A frame with no known tag must report that no position was found.
     const cv::Mat blank(480, 640, CV_8UC1, cv::Scalar(255));
     vision::CameraPosition none;
-    if (vision::ArucoLocalizer::locate(detector.detect(blank), none)) {
+    if (vision::ArucoDetector::locate(detector.detect(blank), none)) {
         LOG_ERROR("ArUco localizer test - reported a position for a blank frame");
         return false;
     }
@@ -218,89 +230,148 @@ bool test_camera_robot_conversion() {
     return true;
 }
 
-// gameElementFromTag() must report the cube's centre, not the marker's. The cube
-// sits at (0, 0, 55) with no rotation in every capture, so each visible marker
-// must yield the same centre whatever the camera pose (encoded in the filename).
-bool test_game_element_cube_center() {
-    const std::string calibrationPath = findCalibrationPath("SIM_VFOV70_1280_800.yaml");
+// stoneDetectionFromTag() must report each stone's centre and its derived level and
+// vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show:
+// single flat stones (level 0) at the origin and at (300, -400), flat at the
+// origin turned 30 deg, one standing on an edge (vertical — a tower when
+// stacked), a horizontal wall of three stones at the origin turned -30 deg
+// (levels 0, 1, 2), and a door: two vertical pillars with a horizontal lintel at
+// level 3. Camera height and pitch come from each filename, so captures taken at
+// other heights (the wall and door at 480 mm) reconstruct correctly. Each capture
+// has an expected set of stones; every visible face must match exactly one stone
+// and every stone must be seen.
+bool test_stone_detection() {
+    const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
-        LOG_ERROR("Game element test - missing virtual camera calibration");
+        LOG_ERROR("Stone test - missing OV9281 calibration");
         return false;
     }
 
     const std::vector<std::string> captures = captureBasenames("aruco_blocs/", "capture_*.png");
     if (captures.empty()) {
-        LOG_ERROR("Game element test - no capture found in tests/data/aruco_blocs");
+        LOG_ERROR("Stone test - no capture found in tests/data/aruco_blocs");
         return false;
     }
 
     vision::ArucoDetector detector;
     if (!detector.loadCalibration(calibrationPath)) {
-        LOG_ERROR("Game element test - failed to load ", calibrationPath);
+        LOG_ERROR("Stone test - failed to load ", calibrationPath);
         return false;
     }
-    detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
-    const double expectedX = 0.0, expectedY = 0.0, expectedZ = 55.0;
+    // The stones each capture shows, in table coordinates (x, y in mm, heading in
+    // deg, stacking level and vertical flag). Vertical stones stand at arbitrary
+    // headings, so their heading is ignored. A face must match exactly one stone
+    // and every stone must be seen by at least one face.
+    struct stone_t {
+        double x, y, heading;
+        int level;
+        bool vertical;
+    };
+    struct capture_expect_t {
+        const char* key; // substring of the capture filename
+        std::vector<stone_t> stones;
+    };
+    const capture_expect_t expectations[] = {
+        {"x-170.0", {{300.0, -400.0, 0.0, 0, false}}},
+        {"x-211.0", {{0.0, 0.0, 30.0, 0, false}}},
+        {"x-269.0", {{0.0, 0.0, 0.0, 0, true}}}, // single vertical stone
+        {"x-310.0", {{0.0, 0.0, 0.0, 0, false}}},
+        {"x200.0", {{0.0, 0.0, 0.0, 0, false}}},
+        {"x548.0", {{300.0, -400.0, 0.0, 0, false}}},
+        // Wall: three horizontal stones stacked at the origin, turned -30 deg.
+        {"height480.0_yaw0.0_pitch42.9",
+         {{0.0, 0.0, -30.0, 0, false},
+          {0.0, 0.0, -30.0, 1, false},
+          {0.0, 0.0, -30.0, 2, false}}},
+        // Door: two vertical pillars with a horizontal lintel at level 3.
+        {"height480.0_yaw0.0_pitch31.2",
+         {{0.0, 0.0, -30.0, 3, false},
+          {-31.0, -47.0, 0.0, 0, true},
+          {22.0, 47.0, 0.0, 0, true}}},
+    };
+    constexpr double kPositionToleranceMm = 20.0;
+    constexpr double kYawToleranceDeg = 15.0;
 
     for (const std::string& name : captures) {
-        position_t cameraPose = {0.0, 0.0, 0.0};
-        if (!parseCapturePose(name, cameraPose)) {
-            LOG_ERROR("Game element test - cannot read camera pose from ", name);
+        capture_t capture;
+        if (!parseCapture(name, capture)) {
+            LOG_ERROR("Stone test - cannot read camera pose from ", name);
             return false;
         }
 
-        const std::string imagePath = findCapture("aruco_blocs/", name);
-        if (imagePath.empty()) {
-            LOG_ERROR("Game element test - missing capture ", name);
+        const capture_expect_t* expected = nullptr;
+        for (const capture_expect_t& candidate : expectations) {
+            if (name.find(candidate.key) != std::string::npos) {
+                expected = &candidate;
+                break;
+            }
+        }
+        if (expected == nullptr) {
+            LOG_ERROR("Stone test - ", name, ": no expected structure");
             return false;
         }
 
-        const cv::Mat image = cv::imread(imagePath, cv::IMREAD_GRAYSCALE);
-        const std::vector<vision::DetectionResult> detections = detector.detect(image);
+        const std::vector<vision::DetectionResult> detections =
+            detectCapture(detector, "aruco_blocs/", name);
+        if (detections.empty()) {
+            LOG_ERROR("Stone test - missing capture ", name);
+            return false;
+        }
 
-        // A field landmark tag may also be present but is not a game element.
-        std::vector<GameElement> elements;
+        // A field landmark tag may also be present but is not a stone.
+        std::vector<vision::StoneDetection> elements;
         for (const vision::DetectionResult& detection : detections) {
-            GameElement element;
-            if (Cam::gameElementFromTag(detection, cameraPose, element)) {
+            vision::StoneDetection element;
+            if (vision::ArucoDetector::stoneDetectionFromTag(detection, capture.camera, element, capture.height,
+                                                             capture.pitch)) {
                 elements.push_back(element);
             }
         }
 
         if (elements.empty()) {
-            LOG_ERROR("Game element test - ", name, ": no game element found");
+            LOG_ERROR("Stone test - ", name, ": no stone found");
             return false;
         }
 
-        // When more than one face is visible they must agree on the cube centre.
-        for (size_t i = 0; i < elements.size(); ++i) {
-            for (size_t j = i + 1; j < elements.size(); ++j) {
-                const GameElement& a = elements[i];
-                const GameElement& b = elements[j];
-                const double spread = std::sqrt(std::pow(a.x - b.x, 2) +
-                                                std::pow(a.y - b.y, 2) +
-                                                std::pow(a.z - b.z, 2));
-                if (spread > 15.0) {
-                    LOG_ERROR("Game element test - ", name,
-                              ": two visible tags disagree on the cube centre: ", spread, " mm");
-                    return false;
+        // Match each visible face to exactly one expected stone (several faces may
+        // share a stone), then require every stone to have been seen.
+        std::vector<int> hits(expected->stones.size(), 0);
+        for (const vision::StoneDetection& a : elements) {
+            int matches = 0;
+            size_t which = 0;
+            for (size_t b = 0; b < expected->stones.size(); ++b) {
+                const stone_t& stone = expected->stones[b];
+                const double positionError = std::hypot(a.pos.x - stone.x, a.pos.y - stone.y);
+                const double headingError =
+                    std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
+                const bool headingOk = stone.vertical || headingError <= kYawToleranceDeg;
+                if (positionError <= kPositionToleranceMm && headingOk &&
+                    a.heightLevel == stone.level && a.vertical == stone.vertical) {
+                    ++matches;
+                    which = b;
                 }
+            }
+            if (matches != 1) {
+                LOG_ERROR("Stone test - ", name, ": face at (", a.pos.x, ", ", a.pos.y,
+                          ") mm, heading ", a.pos.a, ", level ", a.heightLevel, ", vertical ",
+                          a.vertical, " matches ", matches, " stones, expected 1");
+                return false;
+            }
+            ++hits[which];
+        }
+        for (size_t b = 0; b < expected->stones.size(); ++b) {
+            if (hits[b] == 0) {
+                const stone_t& stone = expected->stones[b];
+                LOG_ERROR("Stone test - ", name, ": expected stone at (", stone.x, ", ",
+                          stone.y, ") mm, level ", stone.level,
+                          stone.vertical ? ", vertical" : "", " not seen");
+                return false;
             }
         }
 
-        const GameElement& a = elements[0];
-        const double error = std::sqrt(std::pow(a.x - expectedX, 2) +
-                                       std::pow(a.y - expectedY, 2) +
-                                       std::pow(a.z - expectedZ, 2));
-        LOG_INFO("Game element test - ", name, ": cube centre (", a.x, ", ", a.y, ", ",
-                 a.z, ") mm, expected (", expectedX, ", ", expectedY, ", ", expectedZ,
-                 ") mm, error = ", error, " mm, faces = ", elements.size());
-        if (error > 15.0) {
-            LOG_ERROR("Game element test - ", name,
-                      ": cube centre error too large: ", error, " mm");
-            return false;
-        }
+        LOG_INFO("Stone test - ", name, ": ", elements.size(), " faces, ",
+                 expected->stones.size(), " stones");
     }
 
     return true;

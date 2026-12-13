@@ -6,7 +6,7 @@ bool testLogger();
 bool test_lidar_opponent();
 bool test_aruco_localizer();
 bool test_camera_robot_conversion();
-bool test_game_element_cube_center();
+bool test_stone_detection();
 bool test_features_localizer();
 bool test_mat_parse();
 bool testDebugSound();
@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
     } else if (group == "aruco") {
         ok &= test_aruco_localizer();
         ok &= test_camera_robot_conversion();
-        ok &= test_game_element_cube_center();
+        ok &= test_stone_detection();
     } else if (group == "features") {
         ok &= test_features_localizer();
     } else {
