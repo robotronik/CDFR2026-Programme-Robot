@@ -54,6 +54,8 @@ public:
 
 private:
     void workerLoop();
+    // Pushes `controls` to the device; call with captureMutex held.
+    void applyControls();
 
     int id = -1;
     int width;

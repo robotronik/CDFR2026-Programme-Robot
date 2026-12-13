@@ -93,28 +93,31 @@ void Cam::setPrior(const position_t& robotPose) {
     hasPrior = true;
 }
 
+void Cam::applyControls() {
+    if (!capture) {
+        return;
+    }
+    capture->setExposureValue(controls.exposureValue);
+    capture->setContrast(controls.contrast);
+    capture->setBrightness(controls.brightness);
+}
+
 void Cam::setExposureValue(float ev) {
     std::lock_guard<std::mutex> lock(captureMutex);
     controls.exposureValue = ev;
-    if (capture) {
-        capture->setExposureValue(ev);
-    }
+    applyControls();
 }
 
 void Cam::setContrast(float contrast) {
     std::lock_guard<std::mutex> lock(captureMutex);
     controls.contrast = contrast;
-    if (capture) {
-        capture->setContrast(contrast);
-    }
+    applyControls();
 }
 
 void Cam::setBrightness(float brightness) {
     std::lock_guard<std::mutex> lock(captureMutex);
     controls.brightness = brightness;
-    if (capture) {
-        capture->setBrightness(brightness);
-    }
+    applyControls();
 }
 
 float Cam::getExposureValue() const {
@@ -137,9 +140,7 @@ void Cam::workerLoop() {
     {
         std::lock_guard<std::mutex> lock(captureMutex);
         capture = vision::makeCaptureDevice();
-        capture->setExposureValue(controls.exposureValue);
-        capture->setContrast(controls.contrast);
-        capture->setBrightness(controls.brightness);
+        applyControls();
         if (!capture->open(id, width, height)) {
             LOG_ERROR("Cam ", id, " cannot open the camera");
             running.store(false);
