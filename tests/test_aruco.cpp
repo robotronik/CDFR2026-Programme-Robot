@@ -49,15 +49,19 @@ std::vector<std::string> captureBasenames(const std::string& subdir, const std::
     return {};
 }
 
-// Resolves one capture named `name` in tests/data/<subdir>.
-std::string findCapture(const std::string& subdir, const std::string& name) {
+// Detects markers on the capture `name` in tests/data/<subdir>; empty when the
+// capture is missing or unreadable.
+std::vector<vision::DetectionResult> detectCapture(vision::ArucoDetector& detector,
+                                                   const std::string& subdir,
+                                                   const std::string& name) {
     const std::string candidates[] = {
         "tests/data/" + subdir + name,
         "../tests/data/" + subdir + name,
     };
     for (const std::string& path : candidates) {
-        if (!cv::imread(path, cv::IMREAD_GRAYSCALE).empty()) {
-            return path;
+        const cv::Mat image = cv::imread(path, cv::IMREAD_GRAYSCALE);
+        if (!image.empty()) {
+            return detector.detect(image);
         }
     }
     return {};
@@ -123,14 +127,12 @@ bool test_aruco_localizer() {
     int located = 0;
     bool heightOk = true;
     for (const std::string& name : captures) {
-        const std::string imagePath = findCapture("aruco_loc/", name);
-        if (imagePath.empty()) {
-            LOG_ERROR("ArUco localizer test - missing capture ", name);
+        const std::vector<vision::DetectionResult> detections =
+            detectCapture(detector, "aruco_loc/", name);
+        if (detections.empty()) {
+            LOG_ERROR("ArUco localizer test - cannot read capture ", name);
             return false;
         }
-
-        const cv::Mat image = cv::imread(imagePath, cv::IMREAD_GRAYSCALE);
-        const std::vector<vision::DetectionResult> detections = detector.detect(image);
 
         // The landmark tags (ids 20..23) are the ones the localizer can use.
         const vision::DetectionResult* landmark = nullptr;
@@ -141,17 +143,17 @@ bool test_aruco_localizer() {
             }
         }
         if (landmark == nullptr) {
-            LOG_ERROR("ArUco localizer test - no landmark tag detected in ", imagePath);
+            LOG_ERROR("ArUco localizer test - no landmark tag detected in ", name);
             return false;
         }
 
         vision::CameraPosition position;
         if (!vision::ArucoDetector::locate(detections, position)) {
-            LOG_ERROR("ArUco localizer test - no position found in ", imagePath);
+            LOG_ERROR("ArUco localizer test - no position found in ", name);
             return false;
         }
         if (!std::isfinite(position.z) || position.z <= 0.0) {
-            LOG_ERROR("ArUco localizer test - invalid camera height in ", imagePath);
+            LOG_ERROR("ArUco localizer test - invalid camera height in ", name);
             return false;
         }
 
@@ -310,14 +312,12 @@ bool test_stone_detection() {
             return false;
         }
 
-        const std::string imagePath = findCapture("aruco_blocs/", name);
-        if (imagePath.empty()) {
+        const std::vector<vision::DetectionResult> detections =
+            detectCapture(detector, "aruco_blocs/", name);
+        if (detections.empty()) {
             LOG_ERROR("Stone test - missing capture ", name);
             return false;
         }
-
-        const cv::Mat image = cv::imread(imagePath, cv::IMREAD_GRAYSCALE);
-        const std::vector<vision::DetectionResult> detections = detector.detect(image);
 
         // A field landmark tag may also be present but is not a stone.
         std::vector<vision::StoneDetection> elements;
