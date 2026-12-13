@@ -28,7 +28,11 @@ bool convertToGray(const RawFrame& raw, cv::Mat& out) {
     }
 
     switch (raw.format) {
-    case libcamera::formats::R8: {
+    // R8 and the Y plane of the planar formats (the mono sensor's chroma is noise).
+    case libcamera::formats::R8:
+    case libcamera::formats::NV12:
+    case libcamera::formats::NV21:
+    case libcamera::formats::YUV420: {
         const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data),
                            raw.stride);
         out = gray.clone();
@@ -84,15 +88,6 @@ bool convertToGray(const RawFrame& raw, cv::Mat& out) {
         const cv::Mat uyvy(raw.height, raw.width, CV_8UC2, const_cast<uint8_t*>(raw.data),
                            raw.stride);
         cv::cvtColor(uyvy, out, cv::COLOR_YUV2GRAY_UYVY);
-        return true;
-    }
-    case libcamera::formats::NV12:
-    case libcamera::formats::NV21:
-    case libcamera::formats::YUV420: {
-        // Y plane only: the monochrome sensor's chroma is noise.
-        const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data),
-                           raw.stride);
-        out = gray.clone();
         return true;
     }
     default:
