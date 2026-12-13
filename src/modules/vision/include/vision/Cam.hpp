@@ -18,30 +18,6 @@ constexpr double OFFSET_CAM_X = 129.0;
 constexpr double OFFSET_CAM_Y = 4.5;
 constexpr double OFFSET_CAM_A = 0.0;
 
-// Stones are 110 mm cubes whose faces carry an 80 mm ArUco id 13 marker;
-// the marker size sets the pose scale, the cube side places the marker above the
-// cube centre.
-constexpr double STONE_SIDE_MM = 110.0;
-constexpr double STONE_TAG_MM = 80.0;
-
-// A stone (110 mm cube) on the table: its planar pose, stacking level and
-// whether it stands on an edge. `pos` is in millimetres and degrees; `pos.a` is
-// the stone heading.
-struct StoneDetection {
-    position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
-    int heightLevel = 0;              // 0..3: a flat stone sits at z = 55 + level*110 mm
-    bool vertical = false;            // standing on an edge (marker's x axis vertical)
-};
-
-// Fills `element` from a cube pose in the table frame: x/y/z in mm, the marker
-// yaw in deg and the z component of the marker's x axis in the table frame. Sets
-// the vertical flag (the x axis turned vertical, i.e. the stone standing on an
-// edge), the planar pose (heading = yaw - 90 for a flat stone, yaw otherwise) and
-// the stacking level (from z; 0 when vertical, since a vertical stone stands on
-// the table at z = 0).
-void fillStoneDetection(StoneDetection& element, double x, double y, double z, double yaw,
-                        double markerAxisZ);
-
 // Table-pose conversion between the camera frame and the robot frame, which are
 // offset by (OFFSET_CAM_X, OFFSET_CAM_Y) and OFFSET_CAM_A.
 position_t cameraToRobot(const position_t& cameraPose);
@@ -88,17 +64,7 @@ public:
     float getBrightness() const;
 
     // Stones in the latest frame, placed from the given camera pose.
-    std::vector<StoneDetection> getStoneDetections(const position_t& cameraPose) const;
-
-    // Places one detection as the centre of its cube. False when it is not a
-    // stone with a usable pose. The camera height and pitch default to the
-    // mounted geometry; the tests override them for captures taken at other
-    // heights.
-    static bool stoneDetectionFromTag(const vision::DetectionResult& detection,
-                                      const position_t& cameraPose,
-                                      StoneDetection& element,
-                                      double cameraHeightMm = CAMERA_HEIGHT_MM,
-                                      double cameraPitchDeg = CAMERA_PITCH_DEG);
+    std::vector<vision::StoneDetection> getStoneDetections(const position_t& cameraPose) const;
 
 private:
     void workerLoop();

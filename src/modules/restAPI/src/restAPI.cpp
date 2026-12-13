@@ -286,9 +286,9 @@ void RestAPI::start() {
         if (!robot.sensor.cam.getLocalisation(camera_pos)) {
             camera_pos = robotToCamera(robot.drive.position);
         }
-        const std::vector<StoneDetection> elements = robot.sensor.cam.getStoneDetections(camera_pos);
+        const std::vector<vision::StoneDetection> elements = robot.sensor.cam.getStoneDetections(camera_pos);
         json objects = json::array();
-        for (const StoneDetection& element : elements) {
+        for (const vision::StoneDetection& element : elements) {
             objects.push_back(json{{"x", element.pos.x},
                                    {"y", element.pos.y},
                                    {"a", element.pos.a},

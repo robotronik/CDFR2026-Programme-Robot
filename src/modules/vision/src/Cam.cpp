@@ -1,35 +1,13 @@
 #include "vision/Cam.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cmath>
 
-#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include "utils/logger.hpp"
 #include "vision/Angles.hpp"
 #include "vision/CaptureDevice.hpp"
-
-namespace {
-
-// Rotation from the camera's optical frame (x right, y down, z forward) to the
-// table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
-// `pitchDeg` down.
-cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
-    const double a = headingDeg * vision::kDegToRad;
-    const double p = pitchDeg * vision::kDegToRad;
-    const double ca = std::cos(a), sa = std::sin(a);
-    const double cp = std::cos(p), sp = std::sin(p);
-
-    // Columns are the camera axes expressed in the table frame.
-    return cv::Matx33d(
-         sa, -sp * ca, cp * ca,
-        -ca, -sp * sa, cp * sa,
-          0,      -cp,     -sp);
-}
-
-} // namespace
 
 position_t cameraToRobot(const position_t& cameraPose) {
     const double robotA = cameraPose.a - OFFSET_CAM_A;
@@ -68,8 +46,6 @@ void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFi
     if (!detector.loadCalibration(calibrationFilePath)) {
         LOG_ERROR("Cam ", id, " failed to load calibration from ", calibrationFilePath);
     }
-    detector.setMarkerSize(vision::ArucoDetector::kStoneId, STONE_TAG_MM);
-    detector.registerLandmarkTags();
     controls = vision::loadCameraControls(calibrationFilePath);
 
     if (!featuresLocalizer.loadCalibration(calibrationFilePath)) {
@@ -261,68 +237,13 @@ bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
     return cv::imencode(".jpg", snapshot, jpeg);
 }
 
-void fillStoneDetection(StoneDetection& element, double x, double y, double z, double yaw,
-                        double markerAxisZ) {
-    // A flat stone has the marker's x axis horizontal; standing on an edge turns
-    // that axis vertical (cos 45 deg = 0.7 cutoff). The test's flat captures read
-    // |xaxis.z| < 0.02, the vertical one ~1.
-    constexpr double kVerticalAxisZ = 0.7;
-    element.vertical = std::fabs(markerAxisZ) > kVerticalAxisZ;
-
-    // On a flat stone the marker yaw sits 90 deg off the stone heading; a vertical
-    // stone's heading is the yaw itself.
-    element.pos = {x, y, vision::normalizeAngle(element.vertical ? yaw : yaw - 90.0)};
-
-    // A flat stone at level n sits at z = 55 + 110n; a vertical stone stands on
-    // the table (z = 0), i.e. level 0.
-    if (element.vertical) {
-        element.heightLevel = 0;
-    } else {
-        constexpr double kHalfSideMm = STONE_SIDE_MM / 2.0;
-        element.heightLevel = std::clamp(
-            static_cast<int>(std::lround((z - kHalfSideMm) / STONE_SIDE_MM)), 0, 3);
-    }
-}
-
-bool Cam::stoneDetectionFromTag(const vision::DetectionResult& detection,
-                                const position_t& cameraPose,
-                                StoneDetection& element,
-                                double cameraHeightMm,
-                                double cameraPitchDeg) {
-    if (detection.id != vision::ArucoDetector::kStoneId || !detection.hasPose) {
-        return false;
-    }
-
-    const cv::Matx33d cameraToTable = cameraToTableRotation(cameraPose.a, cameraPitchDeg);
-    const cv::Vec3d cameraPosition{cameraPose.x, cameraPose.y, cameraHeightMm};
-
-    cv::Matx33d elementToCamera;
-    cv::Rodrigues(detection.rvec, elementToCamera);
-    const cv::Matx33d elementToTable = cameraToTable * elementToCamera;
-
-    // Lift the marker pose from the optical frame into the table frame.
-    const cv::Vec3d tagPosition = cameraPosition + cameraToTable * detection.tvec;
-
-    // The cube centre is half a side inwards along the tag's outward normal.
-    const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
-    const cv::Vec3d cubePosition = tagPosition - (STONE_SIDE_MM / 2.0) * normal;
-
-    // The marker's x axis in the table frame: horizontal on a flat stone, turned
-    // vertical when it stands on an edge. fillStoneDetection uses its z component to
-    // flag vertical and to pick the heading convention.
-    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * vision::kRadToDeg;
-    fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
-                       elementToTable(2, 0));
-    return true;
-}
-
-std::vector<StoneDetection> Cam::getStoneDetections(const position_t& cameraPose) const {
-    std::vector<StoneDetection> elements;
+std::vector<vision::StoneDetection> Cam::getStoneDetections(const position_t& cameraPose) const {
+    std::vector<vision::StoneDetection> elements;
 
     std::lock_guard<std::mutex> lock(mutex);
     for (const vision::DetectionResult& detection : detections) {
-        StoneDetection element;
-        if (stoneDetectionFromTag(detection, cameraPose, element)) {
+        vision::StoneDetection element;
+        if (vision::ArucoDetector::stoneDetectionFromTag(detection, cameraPose, element)) {
             elements.push_back(element);
         }
     }

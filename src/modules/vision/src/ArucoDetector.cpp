@@ -1,5 +1,6 @@
 #include "vision/ArucoDetector.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include <opencv2/calib3d.hpp>
@@ -57,6 +58,46 @@ std::vector<cv::Point3f> markerObjectPoints(double markerLength) {
     };
 }
 
+// Rotation from the camera's optical frame (x right, y down, z forward) to the
+// table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
+// `pitchDeg` down.
+cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
+    const double a = headingDeg * kDegToRad;
+    const double p = pitchDeg * kDegToRad;
+    const double ca = std::cos(a), sa = std::sin(a);
+    const double cp = std::cos(p), sp = std::sin(p);
+
+    // Columns are the camera axes expressed in the table frame.
+    return cv::Matx33d(
+         sa, -sp * ca, cp * ca,
+        -ca, -sp * sa, cp * sa,
+          0,      -cp,     -sp);
+}
+
+// Fills `element` from a cube pose in the table frame: x/y/z in mm, the marker
+// yaw in deg and the z component of the marker's x axis in the table frame.
+void fillStoneDetection(StoneDetection& element, double x, double y, double z, double yaw,
+                        double markerAxisZ) {
+    // A flat stone has the marker's x axis horizontal; standing on an edge turns
+    // that axis vertical (cos 45 deg = 0.7 cutoff).
+    constexpr double kVerticalAxisZ = 0.7;
+    element.vertical = std::fabs(markerAxisZ) > kVerticalAxisZ;
+
+    // On a flat stone the marker yaw sits 90 deg off the stone heading; a vertical
+    // stone's heading is the yaw itself.
+    element.pos = {x, y, normalizeAngle(element.vertical ? yaw : yaw - 90.0)};
+
+    // A flat stone at level n sits at z = 55 + 110n; a vertical stone stands on
+    // the table (z = 0), i.e. level 0.
+    if (element.vertical) {
+        element.heightLevel = 0;
+    } else {
+        constexpr double kHalfSideMm = STONE_SIDE_MM / 2.0;
+        element.heightLevel = std::clamp(
+            static_cast<int>(std::lround((z - kHalfSideMm) / STONE_SIDE_MM)), 0, 3);
+    }
+}
+
 } // namespace
 
 ArucoDetector::ArucoDetector() {
@@ -92,10 +133,6 @@ bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
     return true;
 }
 
-void ArucoDetector::setMarkerSize(int id, double size) {
-    markerSizes[id] = size;
-}
-
 std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
     std::vector<DetectionResult> results;
     if (frame.empty()) {
@@ -118,14 +155,20 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         result.id = ids[i];
         result.corners = markerCorners[i];
 
-        auto sizeIt = markerSizes.find(result.id);
-        if (sizeIt != markerSizes.end() && calibrated) {
-            const std::vector<cv::Point3f> objectPoints = markerObjectPoints(sizeIt->second);
+        // The detector knows its markers: the stone face and the landmark tags
+        // each have a fixed size; only those get a pose.
+        double markerMm = 0.0;
+        if (result.id == kStoneId) {
+            markerMm = STONE_TAG_MM;
+        } else if (fieldPosition(result.id) != nullptr) {
+            markerMm = kLandmarkTagMm;
+        }
+        if (markerMm > 0.0 && calibrated) {
+            const std::vector<cv::Point3f> objectPoints = markerObjectPoints(markerMm);
             cv::solvePnP(objectPoints, result.corners, cameraMatrix, distCoeffs, result.rvec,
                          result.tvec, false);
             result.hasPose = true;
         }
-
         results.push_back(std::move(result));
     }
 
@@ -147,12 +190,6 @@ const cv::Point2d* ArucoDetector::fieldPosition(int tagId) {
     const std::map<int, cv::Point2d>& positions = landmarkTags();
     const auto it = positions.find(tagId);
     return it == positions.end() ? nullptr : &it->second;
-}
-
-void ArucoDetector::registerLandmarkTags() {
-    for (const auto& entry : landmarkTags()) {
-        setMarkerSize(entry.first, kLandmarkTagMm);
-    }
 }
 
 bool ArucoDetector::cameraPositionForTag(const DetectionResult& detection, double tagFieldX,
@@ -213,6 +250,36 @@ bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
     position.y = sumY / count;
     position.z = sumZ / count;
     position.heading = std::atan2(sumSin, sumCos) * kRadToDeg;
+    return true;
+}
+
+bool ArucoDetector::stoneDetectionFromTag(const DetectionResult& detection,
+                                          const position_t& cameraPose, StoneDetection& element,
+                                          double cameraHeightMm, double cameraPitchDeg) {
+    if (detection.id != kStoneId || !detection.hasPose) {
+        return false;
+    }
+
+    const cv::Matx33d cameraToTable = cameraToTableRotation(cameraPose.a, cameraPitchDeg);
+    const cv::Vec3d cameraPosition{cameraPose.x, cameraPose.y, cameraHeightMm};
+
+    cv::Matx33d elementToCamera;
+    cv::Rodrigues(detection.rvec, elementToCamera);
+    const cv::Matx33d elementToTable = cameraToTable * elementToCamera;
+
+    // Lift the marker pose from the optical frame into the table frame.
+    const cv::Vec3d tagPosition = cameraPosition + cameraToTable * detection.tvec;
+
+    // The cube centre is half a side inwards along the tag's outward normal.
+    const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
+    const cv::Vec3d cubePosition = tagPosition - (STONE_SIDE_MM / 2.0) * normal;
+
+    // The marker's x axis in the table frame: horizontal on a flat stone, turned
+    // vertical when it stands on an edge. fillStoneDetection uses its z component
+    // to flag vertical and to pick the heading convention.
+    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * kRadToDeg;
+    fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
+                       elementToTable(2, 0));
     return true;
 }
 

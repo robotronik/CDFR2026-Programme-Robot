@@ -7,6 +7,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/objdetect/aruco_detector.hpp>
 
+#include "drive_interface.h" // for position_t
 #include "vision/CameraGeometry.hpp"
 
 namespace vision {
@@ -21,9 +22,23 @@ struct DetectionResult {
     bool hasPose = false;
 };
 
-// ArUco subsystem: detects markers on a grayscale frame and localises the camera
-// from the fixed landmark tags. It never captures frames; Cam owns the
-// CaptureDevice and hands each frame over.
+// Stones are 110 mm cubes whose faces carry an 80 mm ArUco marker; the marker
+// size sets the pose scale, the cube side places the marker above the centre.
+constexpr double STONE_SIDE_MM = 110.0;
+constexpr double STONE_TAG_MM = 80.0;
+
+// A stone (110 mm cube) on the table: its planar pose, stacking level and
+// whether it stands on an edge. `pos` is in millimetres and degrees; `pos.a` is
+// the stone heading.
+struct StoneDetection {
+    position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
+    int heightLevel = 0;              // 0..3: a flat stone sits at z = 55 + level*110 mm
+    bool vertical = false;            // standing on an edge (marker's x axis vertical)
+};
+
+// ArUco subsystem: detects markers on a grayscale frame, localises the camera
+// from the fixed landmark tags and places the stones. It never captures frames;
+// Cam owns the CaptureDevice and hands each frame over.
 class ArucoDetector {
 public:
     // ArUco id carried by the stones (the 110 mm cubes).
@@ -36,10 +51,6 @@ public:
 
     // Loads camera_matrix and dist_coeffs (needed for the marker poses).
     bool loadCalibration(const std::string& calibrationFilePath);
-
-    // Physical marker size in calibration units (mm). Pose is estimated only for
-    // ids with a registered size.
-    void setMarkerSize(int id, double size);
 
     // Detects markers on a grayscale frame (CV_8UC1). Anything else is rejected:
     // the whole capture path is single-channel.
@@ -57,14 +68,21 @@ public:
     // Field position (mm) of a known tag, or nullptr when the id is unknown.
     static const cv::Point2d* fieldPosition(int tagId);
 
-    // Registers the landmark tag sizes on this detector, so detect() returns
-    // poses for them.
-    void registerLandmarkTags();
-
     // Camera position from already-computed detections. False when none of them is
     // a pose-bearing landmark tag.
     static bool locate(const std::vector<DetectionResult>& detections,
                        CameraPosition& position);
+
+    // ---- Stone placement ----
+
+    // Places one detection as the centre of its cube. False when it is not a
+    // stone (kStoneId) with a usable pose. The camera height and pitch default to
+    // the mounted geometry; the tests override them for captures taken at other
+    // heights.
+    static bool stoneDetectionFromTag(const DetectionResult& detection,
+                                      const position_t& cameraPose, StoneDetection& element,
+                                      double cameraHeightMm = CAMERA_HEIGHT_MM,
+                                      double cameraPitchDeg = CAMERA_PITCH_DEG);
 
 private:
     // Camera position implied by one pose-bearing detection of a known tag.
@@ -76,8 +94,6 @@ private:
     cv::Mat cameraMatrix;
     cv::Mat distCoeffs;
     bool calibrated = false;
-
-    std::map<int, double> markerSizes;
 };
 
 } // namespace vision

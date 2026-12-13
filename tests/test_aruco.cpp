@@ -116,7 +116,6 @@ bool test_aruco_localizer() {
         LOG_ERROR("ArUco localizer test - failed to load ", calibrationPath);
         return false;
     }
-    detector.registerLandmarkTags();
 
     // The accepted band is centred on the camera mounting height.
     constexpr double kCameraHeightToleranceMm = 20.0;
@@ -257,7 +256,6 @@ bool test_stone_detection() {
         LOG_ERROR("Stone test - failed to load ", calibrationPath);
         return false;
     }
-    detector.setMarkerSize(13, STONE_TAG_MM);
 
     // The stones each capture shows, in table coordinates (x, y in mm, heading in
     // deg, stacking level and vertical flag). Vertical stones stand at arbitrary
@@ -322,11 +320,11 @@ bool test_stone_detection() {
         const std::vector<vision::DetectionResult> detections = detector.detect(image);
 
         // A field landmark tag may also be present but is not a stone.
-        std::vector<StoneDetection> elements;
+        std::vector<vision::StoneDetection> elements;
         for (const vision::DetectionResult& detection : detections) {
-            StoneDetection element;
-            if (Cam::stoneDetectionFromTag(detection, capture.camera, element, capture.height,
-                                           capture.pitch)) {
+            vision::StoneDetection element;
+            if (vision::ArucoDetector::stoneDetectionFromTag(detection, capture.camera, element, capture.height,
+                                                             capture.pitch)) {
                 elements.push_back(element);
             }
         }
@@ -339,7 +337,7 @@ bool test_stone_detection() {
         // Match each visible face to exactly one expected stone (several faces may
         // share a stone), then require every stone to have been seen.
         std::vector<int> hits(expected->stones.size(), 0);
-        for (const StoneDetection& a : elements) {
+        for (const vision::StoneDetection& a : elements) {
             int matches = 0;
             size_t which = 0;
             for (size_t b = 0; b < expected->stones.size(); ++b) {
