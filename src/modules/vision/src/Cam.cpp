@@ -198,9 +198,9 @@ void Cam::workerLoop() {
         const std::vector<vision::DetectionResult> found = detector.detect(captured);
 
         vision::CameraPosition arucoPosition;
-        const bool hasAruco = vision::ArucoDetector::locate(found, arucoPosition);
+        const bool hasArucoPosition = vision::ArucoDetector::locate(found, arucoPosition);
         vision::CameraPosition position = arucoPosition;
-        bool localised = hasAruco;
+        bool localised = hasArucoPosition;
 
 #ifndef DISABLE_FEATURE_LOCALISATION
         // Snapshot the prior so setPrior() from another thread cannot race the
@@ -222,7 +222,7 @@ void Cam::workerLoop() {
         const bool hasFeature = featuresLocalizer.locate(captured, featurePosition, usePrior);
 
         // Prefer the feature result, else the markers.
-        localised = hasFeature || hasAruco;
+        localised = hasFeature || hasArucoPosition;
         if (hasFeature) {
             position = featurePosition;
         }
