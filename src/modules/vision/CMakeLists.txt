@@ -3,9 +3,10 @@ add_library(vision OBJECT)
 target_sources(vision
     PRIVATE
         src/ArucoDetector.cpp
-        src/ArucoLocalizer.cpp
         src/Cam.cpp
+        src/CaptureDevice.cpp
         src/FeaturesLocalizer.cpp
+        src/V4l2Capture.cpp
 )
 
 # libcamera capture is ARM-only: the x86_64 build uses the V4L2 backend so it runs

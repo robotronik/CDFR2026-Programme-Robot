@@ -6,11 +6,10 @@
 
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
-#include <opencv2/imgproc.hpp>
 
 #include "utils/logger.hpp"
 #include "vision/Angles.hpp"
-#include "vision/ArucoLocalizer.hpp"
+#include "vision/CaptureDevice.hpp"
 
 // The AKAZE feature localiser is disabled: the camera localises on the ArUco
 // markers only. Comment out to run both localisers again.
@@ -19,13 +18,6 @@
 #endif
 
 namespace {
-
-constexpr int kCameraWidth = 1280;
-constexpr int kCameraHeight = 800;
-
-// Game element tag (id 13): its side sets the pose scale, the cube side places
-// the tag above the cube centre.
-constexpr int kGameElementId = 13;
 
 // Rotation from the camera's optical frame (x right, y down, z forward) to the
 // table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
@@ -41,34 +33,6 @@ cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
          sa, -sp * ca, cp * ca,
         -ca, -sp * sa, cp * sa,
           0,      -cp,     -sp);
-}
-
-// Draws the detections on `image`, colour-coded by role.
-void drawDetections(cv::Mat& image, const std::vector<vision::DetectionResult>& detections) {
-    if (image.channels() == 1) {
-        cv::cvtColor(image, image, cv::COLOR_GRAY2BGR);
-    }
-
-    for (const vision::DetectionResult& detection : detections) {
-        if (detection.corners.size() < 4) {
-            continue;
-        }
-
-        cv::Scalar color(160, 160, 160);
-        if (detection.id == kGameElementId) {
-            color = cv::Scalar(0, 165, 255); // game element, orange
-        } else if (vision::ArucoLocalizer::fieldPosition(detection.id) != nullptr) {
-            color = cv::Scalar(0, 255, 0); // landmark tag, green
-        }
-
-        const std::vector<cv::Point> outline(detection.corners.begin(), detection.corners.end());
-        cv::polylines(image, std::vector<std::vector<cv::Point>>{outline}, true, color, 2, cv::LINE_AA);
-
-        // Label above the first corner (top-left by convention).
-        const cv::Point labelAt = outline[0] + cv::Point(0, -10);
-        cv::putText(image, std::to_string(detection.id), labelAt,
-                    cv::FONT_HERSHEY_SIMPLEX, 0.8, color, 2, cv::LINE_AA);
-    }
 }
 
 } // namespace
@@ -110,8 +74,9 @@ void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFi
     if (!detector.loadCalibration(calibrationFilePath)) {
         LOG_ERROR("Cam ", id, " failed to load calibration from ", calibrationFilePath);
     }
-    detector.setMarkerSize(kGameElementId, GAME_ELEMENT_TAG_MM);
-    vision::ArucoLocalizer::registerLandmarkTags(detector);
+    detector.setMarkerSize(vision::ArucoDetector::kStoneId, STONE_TAG_MM);
+    detector.registerLandmarkTags();
+    controls = vision::loadCameraControls(calibrationFilePath);
 
 #ifndef DISABLE_FEATURE_LOCALISATION
     if (!featuresLocalizer.loadCalibration(calibrationFilePath)) {
@@ -124,6 +89,9 @@ void Cam::init(int camNumber, const char* calibrationFilePath, const char* mapFi
     (void)mapFilePath; // Only the feature localiser uses the field map.
 #endif
 }
+
+Cam::Cam(int width, int height)
+    : width(width), height(height) {}
 
 Cam::~Cam() {
     stop();
@@ -161,18 +129,68 @@ void Cam::setPrior(const position_t& robotPose) {
     hasPrior = true;
 }
 
+void Cam::setExposureValue(float ev) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.exposureValue = ev;
+    if (capture) {
+        capture->setExposureValue(ev);
+    }
+}
+
+void Cam::setContrast(float contrast) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.contrast = contrast;
+    if (capture) {
+        capture->setContrast(contrast);
+    }
+}
+
+void Cam::setBrightness(float brightness) {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    controls.brightness = brightness;
+    if (capture) {
+        capture->setBrightness(brightness);
+    }
+}
+
+float Cam::getExposureValue() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.exposureValue;
+}
+
+float Cam::getContrast() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.contrast;
+}
+
+float Cam::getBrightness() const {
+    std::lock_guard<std::mutex> lock(captureMutex);
+    return controls.brightness;
+}
+
 void Cam::workerLoop() {
     // Open the camera on the capture thread: libcamera requires every camera
-    // operation (open, configure, start, dispatch) to run on one thread.
-    if (!detector.isCameraOpen() && !detector.initCamera(id, kCameraWidth, kCameraHeight)) {
-        LOG_ERROR("Cam ", id, " failed to open camera");
-        running.store(false);
-        return;
+    // operation (open, configure, start, dispatch, close) to run on one thread.
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        capture = vision::makeCaptureDevice();
+        capture->setExposureValue(controls.exposureValue);
+        capture->setContrast(controls.contrast);
+        capture->setBrightness(controls.brightness);
+        if (!capture->open(id, width, height)) {
+            LOG_ERROR("Cam ", id, " cannot open the camera");
+            running.store(false);
+            return;
+        }
     }
 
     while (running.load()) {
         cv::Mat captured;
-        if (!detector.captureFrame(captured)) {
+        {
+            std::lock_guard<std::mutex> lock(captureMutex);
+            capture->captureFrame(captured);
+        }
+        if (captured.empty()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
             continue;
         }
@@ -180,7 +198,7 @@ void Cam::workerLoop() {
         const std::vector<vision::DetectionResult> found = detector.detect(captured);
 
         vision::CameraPosition arucoPosition;
-        const bool hasAruco = vision::ArucoLocalizer::locate(found, arucoPosition);
+        const bool hasAruco = vision::ArucoDetector::locate(found, arucoPosition);
         vision::CameraPosition position = arucoPosition;
         bool localised = hasAruco;
 
@@ -221,8 +239,9 @@ void Cam::workerLoop() {
         }
     }
 
-    // Released on the opening thread (see the note above).
-    detector.releaseCamera();
+    // Closed on the opening thread (see the note above).
+    std::lock_guard<std::mutex> lock(captureMutex);
+    capture->close();
 }
 
 bool Cam::getLocalisation(position_t& cameraPose) const {
@@ -237,24 +256,6 @@ bool Cam::getLocalisation(position_t& cameraPose) const {
 std::vector<vision::DetectionResult> Cam::getDetections() const {
     std::lock_guard<std::mutex> lock(mutex);
     return detections;
-}
-
-bool Cam::getPreview(std::vector<uchar>& jpeg) const {
-    cv::Mat annotated;
-    std::vector<vision::DetectionResult> markers;
-    {
-        std::lock_guard<std::mutex> lock(mutex);
-        if (frame.empty()) {
-            LOG_DEBUG("Cam ", id, " has no frame to preview");
-            return false;
-        }
-        // Encode outside the lock so the capture thread is not stalled.
-        annotated = frame.clone();
-        markers = detections;
-    }
-
-    drawDetections(annotated, markers);
-    return cv::imencode(".jpg", annotated, jpeg);
 }
 
 bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
@@ -272,8 +273,8 @@ bool Cam::getRawPreview(std::vector<uchar>& jpeg) const {
     return cv::imencode(".jpg", snapshot, jpeg);
 }
 
-void fillGameElement(GameElement& element, double x, double y, double z, double yaw,
-                     double markerAxisZ) {
+void fillStoneDetection(StoneDetection& element, double x, double y, double z, double yaw,
+                        double markerAxisZ) {
     // A flat stone has the marker's x axis horizontal; standing on an edge turns
     // that axis vertical (cos 45 deg = 0.7 cutoff). The test's flat captures read
     // |xaxis.z| < 0.02, the vertical one ~1.
@@ -289,18 +290,18 @@ void fillGameElement(GameElement& element, double x, double y, double z, double 
     if (element.vertical) {
         element.heightLevel = 0;
     } else {
-        constexpr double kHalfSideMm = GAME_ELEMENT_SIDE_MM / 2.0;
+        constexpr double kHalfSideMm = STONE_SIDE_MM / 2.0;
         element.heightLevel = std::clamp(
-            static_cast<int>(std::lround((z - kHalfSideMm) / GAME_ELEMENT_SIDE_MM)), 0, 3);
+            static_cast<int>(std::lround((z - kHalfSideMm) / STONE_SIDE_MM)), 0, 3);
     }
 }
 
-bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
-                             const position_t& cameraPose,
-                             GameElement& element,
-                             double cameraHeightMm,
-                             double cameraPitchDeg) {
-    if (detection.id != kGameElementId || !detection.hasPose) {
+bool Cam::stoneDetectionFromTag(const vision::DetectionResult& detection,
+                                const position_t& cameraPose,
+                                StoneDetection& element,
+                                double cameraHeightMm,
+                                double cameraPitchDeg) {
+    if (detection.id != vision::ArucoDetector::kStoneId || !detection.hasPose) {
         return false;
     }
 
@@ -316,24 +317,24 @@ bool Cam::gameElementFromTag(const vision::DetectionResult& detection,
 
     // The cube centre is half a side inwards along the tag's outward normal.
     const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
-    const cv::Vec3d cubePosition = tagPosition - (GAME_ELEMENT_SIDE_MM / 2.0) * normal;
+    const cv::Vec3d cubePosition = tagPosition - (STONE_SIDE_MM / 2.0) * normal;
 
     // The marker's x axis in the table frame: horizontal on a flat stone, turned
-    // vertical when it stands on an edge. fillGameElement uses its z component to
+    // vertical when it stands on an edge. fillStoneDetection uses its z component to
     // flag vertical and to pick the heading convention.
     const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * vision::kRadToDeg;
-    fillGameElement(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
-                    elementToTable(2, 0));
+    fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
+                       elementToTable(2, 0));
     return true;
 }
 
-std::vector<GameElement> Cam::getGameElements(const position_t& cameraPose) const {
-    std::vector<GameElement> elements;
+std::vector<StoneDetection> Cam::getStoneDetections(const position_t& cameraPose) const {
+    std::vector<StoneDetection> elements;
 
     std::lock_guard<std::mutex> lock(mutex);
     for (const vision::DetectionResult& detection : detections) {
-        GameElement element;
-        if (gameElementFromTag(detection, cameraPose, element)) {
+        StoneDetection element;
+        if (stoneDetectionFromTag(detection, cameraPose, element)) {
             elements.push_back(element);
         }
     }

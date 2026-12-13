@@ -1,15 +1,11 @@
 #include "vision/ArucoDetector.hpp"
 
+#include <cmath>
+
 #include <opencv2/calib3d.hpp>
-#include <opencv2/imgproc.hpp>
-
-#ifdef CAMERA_USE_LIBCAMERA
-#  include <libcamera/formats.h>
-
-#  include "vision/RawFrame.hpp"
-#endif
 
 #include "utils/logger.hpp"
+#include "vision/Angles.hpp"
 
 namespace vision {
 
@@ -61,93 +57,6 @@ std::vector<cv::Point3f> markerObjectPoints(double markerLength) {
     };
 }
 
-// Report a device that opened but never delivers frames occasionally, not once
-// per failed read.
-constexpr int kCaptureFailReportInterval = 400;
-
-void reportCaptureFailure(int previousFailures) {
-    if (previousFailures == 0 || previousFailures % kCaptureFailReportInterval == 0) {
-        LOG_WARNING("camera returned no frame (", previousFailures + 1, " failures)");
-    }
-}
-
-#ifdef CAMERA_USE_LIBCAMERA
-// Converts one libcamera frame into a grayscale cv::Mat: the whole pipeline
-// works on luminance only. The result owns its pixels, so it stays valid after
-// the camera buffer is recycled. Returns false for formats it cannot unpack.
-bool convertToGray(const RawFrame& raw, cv::Mat& out) {
-    if (raw.data == nullptr || raw.width <= 0 || raw.height <= 0) {
-        return false;
-    }
-
-    switch (raw.format) {
-    case libcamera::formats::R8: {
-        const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data), raw.stride);
-        out = gray.clone();
-        return true;
-    }
-    case libcamera::formats::R10:
-    case libcamera::formats::R12:
-    case libcamera::formats::R16: {
-        const cv::Mat gray16(raw.height, raw.width, CV_16UC1, const_cast<uint8_t*>(raw.data), raw.stride);
-        gray16.convertTo(out, CV_8U, 1.0 / 256.0);
-        return true;
-    }
-    case libcamera::formats::BGRA8888:
-    case libcamera::formats::RGBA8888:
-#ifdef CAMERA_LIBCAMERA_HAVE_XRGB8888
-    case libcamera::formats::ARGB8888:
-    case libcamera::formats::ABGR8888:
-    case libcamera::formats::XRGB8888:
-    case libcamera::formats::XBGR8888:
-#endif
-    {
-        const cv::Mat bgra(raw.height, raw.width, CV_8UC4, const_cast<uint8_t*>(raw.data), raw.stride);
-        // libcamera's "RGBA" is stored R,G,B,A in memory, i.e. BGRA byte order;
-        // the XRGB/ARGB groups use the opposite order.
-        if (raw.format == libcamera::formats::RGBA8888 ||
-            raw.format == libcamera::formats::BGRA8888) {
-            cv::cvtColor(bgra, out, cv::COLOR_BGRA2GRAY);
-        } else {
-            cv::cvtColor(bgra, out, cv::COLOR_RGBA2GRAY);
-        }
-        return true;
-    }
-    case CAMERA_FORMAT_BGR24: {
-        const cv::Mat bgr(raw.height, raw.width, CV_8UC3, const_cast<uint8_t*>(raw.data), raw.stride);
-        cv::cvtColor(bgr, out, cv::COLOR_BGR2GRAY);
-        return true;
-    }
-    case CAMERA_FORMAT_RGB24: {
-        const cv::Mat rgb(raw.height, raw.width, CV_8UC3, const_cast<uint8_t*>(raw.data), raw.stride);
-        cv::cvtColor(rgb, out, cv::COLOR_RGB2GRAY);
-        return true;
-    }
-    case libcamera::formats::YUYV: {
-        const cv::Mat yuyv(raw.height, raw.width, CV_8UC2, const_cast<uint8_t*>(raw.data), raw.stride);
-        cv::cvtColor(yuyv, out, cv::COLOR_YUV2GRAY_YUYV);
-        return true;
-    }
-    case libcamera::formats::UYVY: {
-        const cv::Mat uyvy(raw.height, raw.width, CV_8UC2, const_cast<uint8_t*>(raw.data), raw.stride);
-        cv::cvtColor(uyvy, out, cv::COLOR_YUV2GRAY_UYVY);
-        return true;
-    }
-    case libcamera::formats::NV12:
-    case libcamera::formats::NV21:
-    case libcamera::formats::YUV420: {
-        // The ISP's Y plane alone: the chroma planes of the monochrome OV9281
-        // are pure noise, and the detector only needs luminance.
-        const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data), raw.stride);
-        out = gray.clone();
-        return true;
-    }
-    default:
-        return false;
-    }
-}
-#endif
-
 } // namespace
 
 ArucoDetector::ArucoDetector() {
@@ -156,10 +65,6 @@ ArucoDetector::ArucoDetector() {
 
     detector = cv::makePtr<cv::aruco::ArucoDetector>(
         cv::aruco::getPredefinedDictionary(kPredefinedDictionary), *params);
-}
-
-ArucoDetector::~ArucoDetector() {
-    releaseCamera();
 }
 
 bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
@@ -171,15 +76,6 @@ bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
 
     fs["camera_matrix"] >> cameraMatrix;
     fs["dist_coeffs"] >> distCoeffs;
-    if (!fs["exposure_value"].empty()) {
-        fs["exposure_value"] >> exposureValue;
-    }
-    if (!fs["contrast"].empty()) {
-        fs["contrast"] >> contrast;
-    }
-    if (!fs["brightness"].empty()) {
-        fs["brightness"] >> brightness;
-    }
     fs.release();
 
     if (cameraMatrix.empty() || distCoeffs.empty()) {
@@ -192,175 +88,12 @@ bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
     }
 
     calibrated = true;
-    LOG_INFO("loaded calibration from ", calibrationFilePath,
-             " (EV: ", exposureValue, ", contrast: ", contrast, ", brightness: ", brightness, ")");
+    LOG_INFO("loaded calibration from ", calibrationFilePath);
     return true;
 }
 
 void ArucoDetector::setMarkerSize(int id, double size) {
     markerSizes[id] = size;
-}
-
-void ArucoDetector::setExposureValue(float ev) {
-    std::lock_guard<std::mutex> lock(captureMutex);
-    exposureValue = ev;
-#ifdef CAMERA_USE_LIBCAMERA
-    if (libcameraCamera) {
-        libcameraCamera->setExposureValue(ev);
-    }
-#endif
-}
-
-void ArucoDetector::setContrast(float value) {
-    std::lock_guard<std::mutex> lock(captureMutex);
-    contrast = value;
-#ifdef CAMERA_USE_LIBCAMERA
-    if (libcameraCamera) {
-        libcameraCamera->setContrast(value);
-    }
-#endif
-}
-
-void ArucoDetector::setBrightness(float value) {
-    std::lock_guard<std::mutex> lock(captureMutex);
-    brightness = value;
-#ifdef CAMERA_USE_LIBCAMERA
-    if (libcameraCamera) {
-        libcameraCamera->setBrightness(value);
-    }
-#endif
-}
-
-bool ArucoDetector::initCamera(int deviceIndex, int width, int height) {
-    std::lock_guard<std::mutex> lock(captureMutex);
-
-#ifdef CAMERA_USE_LIBCAMERA
-    if (libcameraCamera && libcameraCamera->isOpen()) {
-        libcameraCamera->close();
-    }
-    libcameraCamera = std::make_unique<LibcameraCamera>();
-    libcameraCamera->setExposureValue(exposureValue);
-    libcameraCamera->setContrast(contrast);
-    libcameraCamera->setBrightness(brightness);
-    if (!libcameraCamera->open(deviceIndex, width, height)) {
-        LOG_ERROR("failed to open libcamera device ", deviceIndex);
-        libcameraCamera.reset();
-        return false;
-    }
-    captureFailCount = 0;
-    return true;
-#else
-    if (capture.isOpened()) {
-        capture.release();
-    }
-
-    // On Linux the default backend is GStreamer, whose pipeline fails to start
-    // for plain UVC webcams, so talk to the device through V4L2 and fall back to
-    // the default backend when it is unavailable.
-#ifdef __linux__
-    capture.open(deviceIndex, cv::CAP_V4L2);
-    if (!capture.isOpened()) {
-        capture.open(deviceIndex);
-    }
-#else
-    capture.open(deviceIndex);
-#endif
-    if (!capture.isOpened()) {
-        LOG_ERROR("failed to open camera device ", deviceIndex);
-        return false;
-    }
-    captureFailCount = 0;
-
-    // A device only supports a fixed set of modes: the driver picks the closest
-    // one, so the resolution read back is authoritative, not the request.
-    capture.set(cv::CAP_PROP_FRAME_WIDTH, width);
-    capture.set(cv::CAP_PROP_FRAME_HEIGHT, height);
-
-    const int actualWidth = static_cast<int>(capture.get(cv::CAP_PROP_FRAME_WIDTH));
-    const int actualHeight = static_cast<int>(capture.get(cv::CAP_PROP_FRAME_HEIGHT));
-    if (actualWidth != width || actualHeight != height) {
-        LOG_WARNING("camera ", deviceIndex, " does not support ",
-                    width, "x", height, ", using ", actualWidth, "x", actualHeight);
-    }
-
-    // The negotiated pixel format tells whether the backend can decode what the
-    // device emits (a raw Bayer/Y10 node cannot be read as BGR).
-    const int fourcc = static_cast<int>(capture.get(cv::CAP_PROP_FOURCC));
-    char fourccText[5] = {0};
-    for (int i = 0; i < 4; ++i) {
-        fourccText[i] = static_cast<char>((fourcc >> (8 * i)) & 0xFF);
-    }
-    LOG_GREEN_INFO("camera ", deviceIndex, " opened at ",
-                   actualWidth, "x", actualHeight, " (", fourccText, ")");
-    return true;
-#endif
-}
-
-bool ArucoDetector::isCameraOpen() const {
-    std::lock_guard<std::mutex> lock(captureMutex);
-#ifdef CAMERA_USE_LIBCAMERA
-    return libcameraCamera && libcameraCamera->isOpen();
-#else
-    return capture.isOpened();
-#endif
-}
-
-void ArucoDetector::releaseCamera() {
-    std::lock_guard<std::mutex> lock(captureMutex);
-#ifdef CAMERA_USE_LIBCAMERA
-    if (libcameraCamera) {
-        libcameraCamera->close();
-        libcameraCamera.reset();
-    }
-#else
-    if (capture.isOpened()) {
-        capture.release();
-    }
-#endif
-}
-
-bool ArucoDetector::captureFrame(cv::Mat& outFrame) {
-    std::lock_guard<std::mutex> lock(captureMutex);
-
-#ifdef CAMERA_USE_LIBCAMERA
-    if (!libcameraCamera || !libcameraCamera->isOpen()) {
-        return false;
-    }
-
-    RawFrame raw;
-    if (!libcameraCamera->captureFrame(raw) || !convertToGray(raw, outFrame)) {
-        outFrame.release();
-        reportCaptureFailure(captureFailCount);
-        ++captureFailCount;
-        return false;
-    }
-#else
-    if (!capture.isOpened()) {
-        return false;
-    }
-
-    capture >> outFrame;
-    if (outFrame.empty()) {
-        outFrame.release();
-        reportCaptureFailure(captureFailCount);
-        ++captureFailCount;
-        return false;
-    }
-
-    // The pipeline is grayscale from here on; V4L2 webcams deliver BGR.
-    if (outFrame.channels() == 3) {
-        cv::cvtColor(outFrame, outFrame, cv::COLOR_BGR2GRAY);
-    } else if (outFrame.channels() == 4) {
-        cv::cvtColor(outFrame, outFrame, cv::COLOR_BGRA2GRAY);
-    }
-#endif
-
-    if (captureFailCount > 0) {
-        LOG_GREEN_INFO("camera delivered a frame after ",
-                       captureFailCount, " empty reads");
-        captureFailCount = 0;
-    }
-    return true;
 }
 
 std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
@@ -369,8 +102,8 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         return results;
     }
     if (frame.channels() != 1) {
-        LOG_ERROR("ArucoDetector::detect expects a grayscale frame, got ",
-                  frame.channels(), " channels");
+        LOG_ERROR("ArucoDetector::detect expects a grayscale frame, got ", frame.channels(),
+                  " channels");
         return results;
     }
 
@@ -388,8 +121,8 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         auto sizeIt = markerSizes.find(result.id);
         if (sizeIt != markerSizes.end() && calibrated) {
             const std::vector<cv::Point3f> objectPoints = markerObjectPoints(sizeIt->second);
-            cv::solvePnP(objectPoints, result.corners, cameraMatrix, distCoeffs,
-                         result.rvec, result.tvec, false);
+            cv::solvePnP(objectPoints, result.corners, cameraMatrix, distCoeffs, result.rvec,
+                         result.tvec, false);
             result.hasPose = true;
         }
 
@@ -397,6 +130,90 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
     }
 
     return results;
+}
+
+// The field's landmark tags, ids 20..23, at the table corners.
+const std::map<int, cv::Point2d>& ArucoDetector::landmarkTags() {
+    static const std::map<int, cv::Point2d> positions = {
+        {20, {-400.0, -900.0}}, // Top-right
+        {21, {-400.0,  900.0}}, // Top-left
+        {22, { 400.0, -900.0}}, // Bottom-left
+        {23, { 400.0,  900.0}}, // Bottom-right
+    };
+    return positions;
+}
+
+const cv::Point2d* ArucoDetector::fieldPosition(int tagId) {
+    const std::map<int, cv::Point2d>& positions = landmarkTags();
+    const auto it = positions.find(tagId);
+    return it == positions.end() ? nullptr : &it->second;
+}
+
+void ArucoDetector::registerLandmarkTags() {
+    for (const auto& entry : landmarkTags()) {
+        setMarkerSize(entry.first, kLandmarkTagMm);
+    }
+}
+
+bool ArucoDetector::cameraPositionForTag(const DetectionResult& detection, double tagFieldX,
+                                         double tagFieldY, CameraPosition& position) {
+    if (!detection.hasPose) {
+        return false;
+    }
+
+    cv::Matx33d rotation;
+    cv::Rodrigues(detection.rvec, rotation);
+
+    // Camera position in the marker frame: -R^T * tvec.
+    const cv::Vec3d camera = -(rotation.t() * detection.tvec);
+
+    // The tag is a known landmark; axis swap and signs are the field convention,
+    // verified against captures with a known true pose.
+    position.x = tagFieldX - camera[1];
+    position.y = tagFieldY + camera[0];
+    position.z = camera[2];
+
+    // Heading is the rotation about the vertical axis, negated; the +180 turns the
+    // marker's forward axis into the camera's.
+    const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * kRadToDeg;
+    position.heading = normalizeAngle(-yaw + 180.0);
+    return true;
+}
+
+bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
+                           CameraPosition& position) {
+    double sumX = 0.0, sumY = 0.0, sumZ = 0.0;
+    double sumCos = 0.0, sumSin = 0.0;
+    int count = 0;
+
+    for (const DetectionResult& detection : detections) {
+        const cv::Point2d* field = fieldPosition(detection.id);
+        if (field == nullptr) {
+            continue;
+        }
+
+        CameraPosition estimate;
+        if (!cameraPositionForTag(detection, field->x, field->y, estimate)) {
+            continue;
+        }
+
+        sumX += estimate.x;
+        sumY += estimate.y;
+        sumZ += estimate.z;
+        sumCos += std::cos(estimate.heading * kDegToRad);
+        sumSin += std::sin(estimate.heading * kDegToRad);
+        ++count;
+    }
+
+    if (count == 0) {
+        return false;
+    }
+
+    position.x = sumX / count;
+    position.y = sumY / count;
+    position.z = sumZ / count;
+    position.heading = std::atan2(sumSin, sumCos) * kRadToDeg;
+    return true;
 }
 
 } // namespace vision

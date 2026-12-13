@@ -5,6 +5,8 @@
 
 #include <sys/mman.h>
 
+#include <opencv2/imgproc.hpp>
+
 #include <libcamera/base/event_dispatcher.h>
 #include <libcamera/base/thread.h>
 #include <libcamera/control_ids.h>
@@ -18,6 +20,89 @@ namespace {
 
 // Give up the frame wait after this long so a stalled driver cannot hang capture.
 constexpr int kAcquireTimeoutMs = 1000;
+
+// Converts one libcamera frame into a grayscale cv::Mat: the whole pipeline works
+// on luminance only. The result owns its pixels, so it stays valid after the
+// camera buffer is recycled. Returns false for formats it cannot unpack.
+bool convertToGray(const RawFrame& raw, cv::Mat& out) {
+    if (raw.data == nullptr || raw.width <= 0 || raw.height <= 0) {
+        return false;
+    }
+
+    switch (raw.format) {
+    case libcamera::formats::R8: {
+        const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data),
+                           raw.stride);
+        out = gray.clone();
+        return true;
+    }
+    case libcamera::formats::R10:
+    case libcamera::formats::R12:
+    case libcamera::formats::R16: {
+        const cv::Mat gray16(raw.height, raw.width, CV_16UC1, const_cast<uint8_t*>(raw.data),
+                             raw.stride);
+        gray16.convertTo(out, CV_8U, 1.0 / 256.0);
+        return true;
+    }
+    case libcamera::formats::BGRA8888:
+    case libcamera::formats::RGBA8888:
+#ifdef CAMERA_LIBCAMERA_HAVE_XRGB8888
+    case libcamera::formats::ARGB8888:
+    case libcamera::formats::ABGR8888:
+    case libcamera::formats::XRGB8888:
+    case libcamera::formats::XBGR8888:
+#endif
+    {
+        const cv::Mat bgra(raw.height, raw.width, CV_8UC4, const_cast<uint8_t*>(raw.data),
+                           raw.stride);
+        // libcamera's "RGBA" is stored R,G,B,A in memory, i.e. BGRA byte order;
+        // the XRGB/ARGB groups use the opposite order.
+        if (raw.format == libcamera::formats::RGBA8888 ||
+            raw.format == libcamera::formats::BGRA8888) {
+            cv::cvtColor(bgra, out, cv::COLOR_BGRA2GRAY);
+        } else {
+            cv::cvtColor(bgra, out, cv::COLOR_RGBA2GRAY);
+        }
+        return true;
+    }
+    case CAMERA_FORMAT_BGR24: {
+        const cv::Mat bgr(raw.height, raw.width, CV_8UC3, const_cast<uint8_t*>(raw.data),
+                          raw.stride);
+        cv::cvtColor(bgr, out, cv::COLOR_BGR2GRAY);
+        return true;
+    }
+    case CAMERA_FORMAT_RGB24: {
+        const cv::Mat rgb(raw.height, raw.width, CV_8UC3, const_cast<uint8_t*>(raw.data),
+                          raw.stride);
+        cv::cvtColor(rgb, out, cv::COLOR_RGB2GRAY);
+        return true;
+    }
+    case libcamera::formats::YUYV: {
+        const cv::Mat yuyv(raw.height, raw.width, CV_8UC2, const_cast<uint8_t*>(raw.data),
+                           raw.stride);
+        cv::cvtColor(yuyv, out, cv::COLOR_YUV2GRAY_YUYV);
+        return true;
+    }
+    case libcamera::formats::UYVY: {
+        const cv::Mat uyvy(raw.height, raw.width, CV_8UC2, const_cast<uint8_t*>(raw.data),
+                           raw.stride);
+        cv::cvtColor(uyvy, out, cv::COLOR_YUV2GRAY_UYVY);
+        return true;
+    }
+    case libcamera::formats::NV12:
+    case libcamera::formats::NV21:
+    case libcamera::formats::YUV420: {
+        // The ISP's Y plane alone: the chroma planes of the monochrome OV9281 are
+        // pure noise, and the detector only needs luminance.
+        const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data),
+                           raw.stride);
+        out = gray.clone();
+        return true;
+    }
+    default:
+        return false;
+    }
+}
 
 } // namespace
 
@@ -213,7 +298,16 @@ void LibcameraCamera::queueAll() {
     }
 }
 
-bool LibcameraCamera::captureFrame(RawFrame& out) {
+bool LibcameraCamera::captureFrame(cv::Mat& outFrame) {
+    RawFrame raw;
+    if (!grabRaw(raw) || !convertToGray(raw, outFrame)) {
+        outFrame.release();
+        return false;
+    }
+    return true;
+}
+
+bool LibcameraCamera::grabRaw(RawFrame& out) {
     if (!opened) {
         return false;
     }
@@ -242,7 +336,8 @@ bool LibcameraCamera::captureFrame(RawFrame& out) {
     }
 
     if (ready == nullptr) {
-        // Reporting a missing frame is ArucoDetector's job, for every backend.
+        // Reporting a missing frame is the capture loop's job (Cam), for every
+        // backend.
         return false;
     }
 

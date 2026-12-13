@@ -24,9 +24,12 @@ high-pass + CLAHE normalisation is what delivers lighting robustness.
 
 ## Localisers
 
-`Cam::workerLoop` runs both; use `cameraToRobot()` for the robot pose.
+`Cam::workerLoop` runs both; use `cameraToRobot()` for the robot pose. `Cam` owns
+the capture device through the `CaptureDevice` interface (V4L2 on x86_64,
+libcamera on the Pi), so it never sees the backend; `ArucoDetector` only takes a
+grayscale frame and returns the markers.
 
-- **ArUco** (`ArucoLocalizer`): tags **20–23**, 100 mm, at (±400, ±900) mm. One
+- **ArUco** (`ArucoDetector`): tags **20–23**, 100 mm, at (±400, ±900) mm. One
   tag is enough (averaged if several); a single tag is only good to ~5–15 mm.
 - **Features** (`FeaturesLocalizer`), per frame:
   1. one folded capture→patch `remap` (undistort + ground warp, precomputed);

@@ -276,7 +276,7 @@ void RestAPI::start() {
 
     // --------------------------- Camera Routes ---------------------------
 
-    // Game elements (ArUco id 13 markers) seen by the camera, as planar poses on
+    // Stones (ArUco id 13 markers) seen by the camera, as planar poses on
     // the table plus their stacking level and vertical flag. Placed from the
     // camera's own localisation when it has one, otherwise from the robot's
     // known position.
@@ -286,9 +286,9 @@ void RestAPI::start() {
         if (!robot.sensor.cam.getLocalisation(camera_pos)) {
             camera_pos = robotToCamera(robot.drive.position);
         }
-        const std::vector<GameElement> elements = robot.sensor.cam.getGameElements(camera_pos);
+        const std::vector<StoneDetection> elements = robot.sensor.cam.getStoneDetections(camera_pos);
         json objects = json::array();
-        for (const GameElement& element : elements) {
+        for (const StoneDetection& element : elements) {
             objects.push_back(json{{"x", element.pos.x},
                                    {"y", element.pos.y},
                                    {"a", element.pos.a},
@@ -336,17 +336,6 @@ void RestAPI::start() {
     });
 
     // Latest captured frame as a JPEG.
-    CROW_ROUTE(app, "/preview")
-    ([this]() {
-        std::vector<uchar> jpeg;
-        if (!robot.sensor.cam.getPreview(jpeg))
-            return jsonError(503, "No preview available");
-        crow::response res(200, std::string(jpeg.begin(), jpeg.end()));
-        res.set_header("Content-Type", "image/jpeg");
-        return res;
-    });
-
-    // Latest captured frame as a JPEG, without the marker overlay.
     CROW_ROUTE(app, "/preview_raw")
     ([this]() {
         std::vector<uchar> jpeg;

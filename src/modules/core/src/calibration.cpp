@@ -2,7 +2,7 @@
 #include "Robot.hpp"
 #include "navigation/navigation.hpp"
 #include "vision/Cam.hpp"
-#include "vision/ArucoLocalizer.hpp"
+#include "vision/ArucoDetector.hpp"
 #include "utils/logger.hpp"
 #include <algorithm>
 #include <cmath>
@@ -254,7 +254,7 @@ const cv::Matx33d OPTICAL_TO_BODY(
      0.0,  0.0, -1.0,
      1.0,  0.0,  0.0);
 
-// Landmark tag frame to the table frame, matching ArucoLocalizer: the tags lie
+// Landmark tag frame to the table frame, matching ArucoDetector: the tags lie
 // flat on the table with their axes swapped onto the field axes.
 const cv::Matx33d TAG_TO_TABLE(
      0.0, -1.0, 0.0,
@@ -410,7 +410,7 @@ bool calibrateCamera(Robot& robot) {
         const double sideSign = (robot.colorTeam == TeamColor::Yellow) ? -1.0 : 1.0;
         sideTagIds.clear();
         std::vector<cv::Point2d> sideTags;
-        for (const auto& entry : vision::ArucoLocalizer::landmarkTags()) {
+        for (const auto& entry : vision::ArucoDetector::landmarkTags()) {
             if ((entry.second.y > 0.0) == (sideSign > 0.0)) {
                 sideTagIds.push_back(entry.first);
                 sideTags.push_back(entry.second);
@@ -471,7 +471,7 @@ bool calibrateCamera(Robot& robot) {
 
                     if (!sample.hasHeight) {
                         // Camera position in the tag frame; z is the height above
-                        // the table (same value ArucoLocalizer reports as z).
+                        // the table (same value ArucoDetector reports as z).
                         const cv::Vec3d cameraInTag = -(tagToCamera.t() * detection.tvec);
                         sample.cameraHeight = cameraInTag[2];
                         sample.hasHeight = true;

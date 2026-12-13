@@ -34,10 +34,7 @@
                 <button type="button" class="btn btn-success w-100" onclick="fetchObjects()">Fetch Objects</button>
             </div>
             <div class="col">
-                <button type="button" class="btn btn-success w-100" onclick="fetchPreview()">Fetch Preview</button>
-            </div>
-            <div class="col">
-                <button type="button" class="btn btn-success w-100" onclick="fetchRawPreview()">Fetch Raw Preview</button>
+                <button type="button" class="btn btn-success w-100" onclick="fetchRawPreview()">Fetch Preview</button>
             </div>
         </div>
 
@@ -185,18 +182,9 @@
             setStatus(successMessage, "success");
         }
 
-        async function fetchPreview() {
-            try {
-                await fetchImage("/preview", previewImage, previewPlaceholder, "Preview fetched");
-            } catch (error) {
-                appendAlert(error.message, "danger");
-                setStatus(error.message, "danger");
-            }
-        }
-
         async function fetchRawPreview() {
             try {
-                await fetchImage("/preview_raw", previewImage, previewPlaceholder, "Raw preview fetched");
+                await fetchImage("/preview_raw", previewImage, previewPlaceholder, "Preview fetched");
             } catch (error) {
                 appendAlert(error.message, "danger");
                 setStatus(error.message, "danger");
@@ -252,7 +240,7 @@
                 }
 
                 setStatus("Camera settings applied", "success");
-                await fetchPreview();
+                await fetchRawPreview();
             } catch (error) {
                 appendAlert(error.message, "danger");
                 setStatus(error.message, "danger");

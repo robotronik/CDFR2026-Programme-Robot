@@ -9,6 +9,7 @@
 #include <libcamera/formats.h>
 #include <libcamera/libcamera.h>
 
+#include "vision/CaptureDevice.hpp"
 #include "vision/RawFrame.hpp"
 
 // The 24-bit packed RGB/BGR format constants were renamed in libcamera 0.3:
@@ -34,37 +35,38 @@ namespace vision {
 // connection is marshalled onto the thread that created it (the capture thread
 // that pumps the dispatcher). The latest frame is copied into an owned buffer
 // that stays valid until the next capture.
-class LibcameraCamera : public libcamera::Object {
+class LibcameraCamera : public libcamera::Object, public CaptureDevice {
 public:
     LibcameraCamera() = default;
-    ~LibcameraCamera();
+    ~LibcameraCamera() override;
 
     LibcameraCamera(const LibcameraCamera&) = delete;
     LibcameraCamera& operator=(const LibcameraCamera&) = delete;
 
     // Starts the camera manager, acquires a camera and configures it for the
     // requested size (clamped to what the sensor can deliver).
-    bool open(int deviceIndex, int width, int height);
+    bool open(int deviceIndex, int width, int height) override;
 
     // Stops and releases everything acquired by open().
-    void close();
+    void close() override;
 
-    bool isOpen() const { return opened; }
+    bool isOpen() const override { return opened; }
 
     // Controls
-    void setExposureValue(float ev);
-    void setContrast(float contrast);
-    void setBrightness(float brightness);
+    void setExposureValue(float ev) override;
+    void setContrast(float contrast) override;
+    void setBrightness(float brightness) override;
 
-    // Waits for the next frame (bounded by a timeout) into `out`. False on
-    // timeout or error.
-    bool captureFrame(RawFrame& out);
+    // Waits for the next frame (bounded by a timeout) and converts it to grayscale
+    // CV_8UC1. False on timeout or a format it cannot unpack.
+    bool captureFrame(cv::Mat& outFrame) override;
 
 private:
     bool configure(int width, int height);
     bool allocateBuffers();
     void queueAll();
     void onRequestCompleted(libcamera::Request* request);
+    bool grabRaw(RawFrame& out);
     void fillRawFrame(RawFrame& out) const;
     void applyControls(libcamera::Request* request) const;
 

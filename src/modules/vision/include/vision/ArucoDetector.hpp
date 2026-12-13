@@ -1,18 +1,13 @@
 #pragma once
 
 #include <map>
-#include <memory>
-#include <mutex>
 #include <string>
 #include <vector>
 
 #include <opencv2/core.hpp>
 #include <opencv2/objdetect/aruco_detector.hpp>
-#include <opencv2/videoio.hpp>
 
-#ifdef CAMERA_USE_LIBCAMERA
-#  include "vision/LibcameraCamera.hpp"
-#endif
+#include "vision/CameraGeometry.hpp"
 
 namespace vision {
 
@@ -26,44 +21,56 @@ struct DetectionResult {
     bool hasPose = false;
 };
 
-// ArUco marker detector. Owns the capture device, the marker dictionary and the
-// camera calibration; open a camera, then detect markers on a frame.
+// ArUco subsystem: detects markers on a grayscale frame and localises the camera
+// from the fixed landmark tags. It never captures frames; Cam owns the
+// CaptureDevice and hands each frame over.
 class ArucoDetector {
 public:
+    // ArUco id carried by the stones (the 110 mm cubes).
+    static constexpr int kStoneId = 13;
+
     ArucoDetector();
-    ~ArucoDetector();
 
     ArucoDetector(const ArucoDetector&) = delete;
     ArucoDetector& operator=(const ArucoDetector&) = delete;
 
-    // Loads camera_matrix and dist_coeffs from an OpenCV YAML/XML file.
+    // Loads camera_matrix and dist_coeffs (needed for the marker poses).
     bool loadCalibration(const std::string& calibrationFilePath);
 
     // Physical marker size in calibration units (mm). Pose is estimated only for
     // ids with a registered size.
     void setMarkerSize(int id, double size);
 
-    bool initCamera(int deviceIndex = 0, int width = 640, int height = 480);
-    bool isCameraOpen() const;
-    void releaseCamera();
-
-    // Thread-safe frame grab, grayscale. Returns false (and leaves `outFrame`
-    // empty) when the camera is closed or the frame cannot be read.
-    bool captureFrame(cv::Mat& outFrame);
-
-    // Controls
-    void setExposureValue(float ev);
-    void setContrast(float contrast);
-    void setBrightness(float brightness);
-    float getExposureValue() const { return exposureValue; }
-    float getContrast() const { return contrast; }
-    float getBrightness() const { return brightness; }
-
     // Detects markers on a grayscale frame (CV_8UC1). Anything else is rejected:
     // the whole capture path is single-channel.
     std::vector<DetectionResult> detect(const cv::Mat& frame);
 
+    // ---- Landmark localisation ----
+
+    // Side length of a landmark tag, in millimetres.
+    static constexpr double kLandmarkTagMm = 100.0;
+
+    // The four landmark tags (ids 20..23) at the table corners, id -> field
+    // position in millimetres. The one place the field tags are defined.
+    static const std::map<int, cv::Point2d>& landmarkTags();
+
+    // Field position (mm) of a known tag, or nullptr when the id is unknown.
+    static const cv::Point2d* fieldPosition(int tagId);
+
+    // Registers the landmark tag sizes on this detector, so detect() returns
+    // poses for them.
+    void registerLandmarkTags();
+
+    // Camera position from already-computed detections. False when none of them is
+    // a pose-bearing landmark tag.
+    static bool locate(const std::vector<DetectionResult>& detections,
+                       CameraPosition& position);
+
 private:
+    // Camera position implied by one pose-bearing detection of a known tag.
+    static bool cameraPositionForTag(const DetectionResult& detection, double tagFieldX,
+                                     double tagFieldY, CameraPosition& position);
+
     cv::Ptr<cv::aruco::ArucoDetector> detector;
 
     cv::Mat cameraMatrix;
@@ -71,22 +78,6 @@ private:
     bool calibrated = false;
 
     std::map<int, double> markerSizes;
-
-#ifdef CAMERA_USE_LIBCAMERA
-    // On the Pi 5 the OV9281 sits behind the PiSP ISP, so the raw V4L2 node only
-    // yields frames OpenCV cannot decode; libcamera drives the full pipeline.
-    std::unique_ptr<LibcameraCamera> libcameraCamera;
-#else
-    cv::VideoCapture capture;
-#endif
-    float exposureValue = 1.5f;
-    float contrast = 1.3f;
-    float brightness = 0.0f;
-
-    mutable std::mutex captureMutex;
-    // Consecutive failed frame reads, to report a camera that opened but never
-    // delivers frames. Guarded by captureMutex.
-    int captureFailCount = 0;
 };
 
 } // namespace vision
