@@ -6,7 +6,6 @@
 #include <opencv2/calib3d.hpp>
 
 #include "utils/logger.hpp"
-#include "vision/Angles.hpp"
 
 namespace vision {
 
@@ -62,8 +61,8 @@ std::vector<cv::Point3f> markerObjectPoints(double markerLength) {
 // table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
 // `pitchDeg` down.
 cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
-    const double a = headingDeg * DEG_TO_RAD;
-    const double p = pitchDeg * DEG_TO_RAD;
+    const double a = headingDeg * RAD_PER_DEG;
+    const double p = pitchDeg * RAD_PER_DEG;
     const double ca = std::cos(a), sa = std::sin(a);
     const double cp = std::cos(p), sp = std::sin(p);
 
@@ -212,7 +211,7 @@ bool ArucoDetector::cameraPositionForTag(const DetectionResult& detection, doubl
 
     // Heading is the rotation about the vertical axis, negated; the +180 turns the
     // marker's forward axis into the camera's.
-    const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * RAD_TO_DEG;
+    const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * DEG_PER_RAD;
     position.heading = normalizeAngle(-yaw + 180.0);
     return true;
 }
@@ -237,8 +236,8 @@ bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
         sumX += estimate.x;
         sumY += estimate.y;
         sumZ += estimate.z;
-        sumCos += std::cos(estimate.heading * DEG_TO_RAD);
-        sumSin += std::sin(estimate.heading * DEG_TO_RAD);
+        sumCos += std::cos(estimate.heading * RAD_PER_DEG);
+        sumSin += std::sin(estimate.heading * RAD_PER_DEG);
         ++count;
     }
 
@@ -249,7 +248,7 @@ bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
     position.x = sumX / count;
     position.y = sumY / count;
     position.z = sumZ / count;
-    position.heading = std::atan2(sumSin, sumCos) * RAD_TO_DEG;
+    position.heading = std::atan2(sumSin, sumCos) * DEG_PER_RAD;
     return true;
 }
 
@@ -277,7 +276,7 @@ bool ArucoDetector::stoneDetectionFromTag(const DetectionResult& detection,
     // The marker's x axis in the table frame: horizontal on a flat stone, turned
     // vertical when it stands on an edge. fillStoneDetection uses its z component
     // to flag vertical and to pick the heading convention.
-    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * RAD_TO_DEG;
+    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * DEG_PER_RAD;
     fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
                        elementToTable(2, 0));
     return true;

@@ -3,7 +3,7 @@
 #include "Robot.hpp"
 #include "utils/logger.hpp"
 #include "defs/constante.h"
-#include "vision/Cam.hpp" // for OFFSET_CAM_A
+#include "vision/CameraGeometry.hpp" // for OFFSET_CAM_A
 
 CalibrationAction::CalibrationAction(Robot& robot)
     : robot(robot) {

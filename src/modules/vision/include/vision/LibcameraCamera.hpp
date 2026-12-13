@@ -10,7 +10,6 @@
 #include <libcamera/libcamera.h>
 
 #include "vision/CaptureDevice.hpp"
-#include "vision/RawFrame.hpp"
 
 // The 24-bit packed RGB/BGR format constants were renamed in libcamera 0.3:
 // RGB888/BGR888 became RGB24/BGR24. CMake probes the installed header and
@@ -24,6 +23,17 @@
 #endif
 
 namespace vision {
+
+// Non-owning view of one captured frame: `data` points to packed pixels with
+// `stride` bytes per row. The layout is libcamera-specific and is converted to
+// grayscale by this backend. The buffer is only valid until the next capture.
+struct RawFrame {
+    int width = 0;
+    int height = 0;
+    int stride = 0;
+    int format = 0;
+    const uint8_t* data = nullptr;
+};
 
 // libcamera capture backend: owns the camera and the whole capture pipeline
 // (configuration, buffers, request queue). On the Pi 5 the OV9281 sits behind the

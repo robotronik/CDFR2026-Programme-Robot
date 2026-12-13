@@ -13,11 +13,6 @@
 #include "vision/CaptureDevice.hpp"
 #include "vision/FeaturesLocalizer.hpp"
 
-// Camera offset in the robot frame, in millimetres and degrees.
-constexpr double OFFSET_CAM_X = 129.0;
-constexpr double OFFSET_CAM_Y = 4.5;
-constexpr double OFFSET_CAM_A = 0.0;
-
 // Table-pose conversion between the camera frame and the robot frame, which are
 // offset by (OFFSET_CAM_X, OFFSET_CAM_Y) and OFFSET_CAM_A.
 position_t cameraToRobot(const position_t& cameraPose);
