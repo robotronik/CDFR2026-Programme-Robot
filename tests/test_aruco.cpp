@@ -229,15 +229,16 @@ bool test_camera_robot_conversion() {
     return true;
 }
 
-// gameElementFromTag() must report the cube's centre and its derived level and
-// vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show the
-// 110 mm stone in known table placements: flat (level 0) at the origin, flat at
-// (300, -400), flat at the origin turned 30 deg, one standing on an edge
-// (vertical — a tower when stacked), and a horizontal three-block wall at the
-// origin turned -30 deg (levels 0, 1 and 2). Camera height and pitch come from
-// each filename, so the wall's 480 mm capture reconstructs at its real height.
-// The real OV9281 calibration drives the pose, so each recovered face must land
-// on exactly one placement.
+// gameElementFromTag() must report each stone's centre and its derived level and
+// vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show:
+// single flat stones (level 0) at the origin and at (300, -400), flat at the
+// origin turned 30 deg, one standing on an edge (vertical — a tower when
+// stacked), a horizontal wall of three stones at the origin turned -30 deg
+// (levels 0, 1, 2), and a door: two vertical pillars with a horizontal lintel at
+// level 3. Camera height and pitch come from each filename, so captures taken at
+// other heights (the wall and door at 480 mm) reconstruct correctly. Each capture
+// has an expected set of stones; every visible face must match exactly one stone
+// and every stone must be seen.
 bool test_game_element_cube_center() {
     const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
@@ -258,23 +259,36 @@ bool test_game_element_cube_center() {
     }
     detector.setMarkerSize(13, GAME_ELEMENT_TAG_MM);
 
-    // Known stone placements on the table (x, y in mm, heading in deg, and the
-    // stacking level). Every detected face must land on exactly one of them; the
-    // flat and the standing stone at the origin differ by `vertical`, and the
-    // three blocks of the wall by `level`.
+    // The stones each capture shows, in table coordinates (x, y in mm, heading in
+    // deg, stacking level and vertical flag). Vertical stones stand at arbitrary
+    // headings, so their heading is ignored. A face must match exactly one stone
+    // and every stone must be seen by at least one face.
     struct stone_t {
         double x, y, heading;
         int level;
         bool vertical;
     };
-    const stone_t stones[] = {
-        {0.0, 0.0, 0.0, 0, false},
-        {300.0, -400.0, 0.0, 0, false},
-        {0.0, 0.0, 30.0, 0, false},
-        {0.0, 0.0, 0.0, 0, true},
-        {0.0, 0.0, -30.0, 0, false}, // wall, bottom block
-        {0.0, 0.0, -30.0, 1, false}, // wall, middle block
-        {0.0, 0.0, -30.0, 2, false}, // wall, top block
+    struct capture_expect_t {
+        const char* key; // substring of the capture filename
+        std::vector<stone_t> stones;
+    };
+    const capture_expect_t expectations[] = {
+        {"x-170.0", {{300.0, -400.0, 0.0, 0, false}}},
+        {"x-211.0", {{0.0, 0.0, 30.0, 0, false}}},
+        {"x-269.0", {{0.0, 0.0, 0.0, 0, true}}}, // single vertical stone
+        {"x-310.0", {{0.0, 0.0, 0.0, 0, false}}},
+        {"x200.0", {{0.0, 0.0, 0.0, 0, false}}},
+        {"x548.0", {{300.0, -400.0, 0.0, 0, false}}},
+        // Wall: three horizontal stones stacked at the origin, turned -30 deg.
+        {"height480.0_yaw0.0_pitch42.9",
+         {{0.0, 0.0, -30.0, 0, false},
+          {0.0, 0.0, -30.0, 1, false},
+          {0.0, 0.0, -30.0, 2, false}}},
+        // Door: two vertical pillars with a horizontal lintel at level 3.
+        {"height480.0_yaw0.0_pitch31.2",
+         {{0.0, 0.0, -30.0, 3, false},
+          {-31.0, -47.0, 0.0, 0, true},
+          {22.0, 47.0, 0.0, 0, true}}},
     };
     constexpr double kPositionToleranceMm = 20.0;
     constexpr double kYawToleranceDeg = 15.0;
@@ -283,6 +297,18 @@ bool test_game_element_cube_center() {
         capture_t capture;
         if (!parseCapture(name, capture)) {
             LOG_ERROR("Game element test - cannot read camera pose from ", name);
+            return false;
+        }
+
+        const capture_expect_t* expected = nullptr;
+        for (const capture_expect_t& candidate : expectations) {
+            if (name.find(candidate.key) != std::string::npos) {
+                expected = &candidate;
+                break;
+            }
+        }
+        if (expected == nullptr) {
+            LOG_ERROR("Game element test - ", name, ": no expected structure");
             return false;
         }
 
@@ -310,67 +336,44 @@ bool test_game_element_cube_center() {
             return false;
         }
 
-        // When more than one face is visible they must agree on the cube centre.
-        for (size_t i = 0; i < elements.size(); ++i) {
-            for (size_t j = i + 1; j < elements.size(); ++j) {
-                const GameElement& a = elements[i];
-                const GameElement& b = elements[j];
-                const double spread = std::sqrt(std::pow(a.pos.x - b.pos.x, 2) +
-                                                std::pow(a.pos.y - b.pos.y, 2));
-                if (spread > 15.0) {
-                    LOG_ERROR("Game element test - ", name,
-                              ": two visible tags disagree on the cube centre: ", spread, " mm");
-                    return false;
-                }
-            }
-        }
-
-        // Every recovered face must match exactly one known placement; matching
-        // none means the coordinates/level are wrong, matching more than one means
-        // the data is ambiguous.
-        bool levelSeen[4] = {false, false, false, false};
-        bool ok = true;
+        // Match each visible face to exactly one expected stone (several faces may
+        // share a stone), then require every stone to have been seen.
+        std::vector<int> hits(expected->stones.size(), 0);
         for (const GameElement& a : elements) {
             int matches = 0;
-            for (const stone_t& stone : stones) {
-                const double positionError = std::sqrt(std::pow(a.pos.x - stone.x, 2) +
-                                                       std::pow(a.pos.y - stone.y, 2));
+            size_t which = 0;
+            for (size_t b = 0; b < expected->stones.size(); ++b) {
+                const stone_t& stone = expected->stones[b];
+                const double positionError = std::hypot(a.pos.x - stone.x, a.pos.y - stone.y);
                 const double headingError =
                     std::fabs(std::remainder(a.pos.a - stone.heading, 360.0));
-                if (positionError <= kPositionToleranceMm && headingError <= kYawToleranceDeg &&
+                const bool headingOk = stone.vertical || headingError <= kYawToleranceDeg;
+                if (positionError <= kPositionToleranceMm && headingOk &&
                     a.heightLevel == stone.level && a.vertical == stone.vertical) {
                     ++matches;
+                    which = b;
                 }
             }
             if (matches != 1) {
                 LOG_ERROR("Game element test - ", name, ": face at (", a.pos.x, ", ", a.pos.y,
                           ") mm, heading ", a.pos.a, ", level ", a.heightLevel, ", vertical ",
-                          a.vertical, " matches ", matches, " placements, expected 1");
-                ok = false;
+                          a.vertical, " matches ", matches, " stones, expected 1");
+                return false;
             }
-            levelSeen[a.heightLevel] = true;
+            ++hits[which];
         }
-        if (!ok) {
-            return false;
-        }
-
-        // A wall is seen bottom-up with no gap: levels 0..top must all be present.
-        int topLevel = 0;
-        for (int level = 0; level < 4; ++level) {
-            if (levelSeen[level]) {
-                topLevel = level;
-            }
-        }
-        for (int level = 0; level <= topLevel; ++level) {
-            if (!levelSeen[level]) {
-                LOG_ERROR("Game element test - ", name, ": levels up to ", topLevel,
-                          " detected but level ", level, " is missing");
+        for (size_t b = 0; b < expected->stones.size(); ++b) {
+            if (hits[b] == 0) {
+                const stone_t& stone = expected->stones[b];
+                LOG_ERROR("Game element test - ", name, ": expected stone at (", stone.x, ", ",
+                          stone.y, ") mm, level ", stone.level,
+                          stone.vertical ? ", vertical" : "", " not seen");
                 return false;
             }
         }
 
-        LOG_INFO("Game element test - ", name, ": ", elements.size(), " faces, top level ",
-                 topLevel);
+        LOG_INFO("Game element test - ", name, ": ", elements.size(), " faces, ",
+                 expected->stones.size(), " stones");
     }
 
     return true;
