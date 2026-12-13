@@ -41,9 +41,6 @@ struct StoneDetection {
 // Cam owns the CaptureDevice and hands each frame over.
 class ArucoDetector {
 public:
-    // ArUco id carried by the stones (the 110 mm cubes).
-    static constexpr int STONE_ID = 13;
-
     ArucoDetector();
 
     ArucoDetector(const ArucoDetector&) = delete;
@@ -76,8 +73,8 @@ public:
     // ---- Stone placement ----
 
     // Places one detection as the centre of its cube. False when it is not a
-    // stone (STONE_ID) with a usable pose. The camera height and pitch default to
-    // the mounted geometry; the tests override them for captures taken at other
+    // stone (ArUco id 13) with a usable pose. The camera height and pitch default
+    // to the mounted geometry; the tests override them for captures taken at other
     // heights.
     static bool stoneDetectionFromTag(const DetectionResult& detection,
                                       const position_t& cameraPose, StoneDetection& element,

@@ -14,6 +14,9 @@ namespace {
 // ArUco dictionary used by the competition markers.
 constexpr int PREDEFINED_DICTIONARY = cv::aruco::DICT_4X4_50;
 
+// ArUco id carried by the stones (the 110 mm cubes).
+constexpr int STONE_ID = 13;
+
 // Detection parameters, mirroring the previous Python service
 // (pi_detect_aruco.py).
 void configureParameters(cv::aruco::DetectorParameters& p) {
