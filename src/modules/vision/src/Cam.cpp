@@ -11,7 +11,7 @@
 
 position_t cameraToRobot(const position_t& cameraPose) {
     const double robotA = cameraPose.a - OFFSET_CAM_A;
-    const double rad = robotA * vision::kDegToRad;
+    const double rad = robotA * vision::DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 
@@ -25,7 +25,7 @@ position_t cameraToRobot(const position_t& cameraPose) {
 }
 
 position_t robotToCamera(const position_t& robotPose) {
-    const double rad = robotPose.a * vision::kDegToRad;
+    const double rad = robotPose.a * vision::DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 

@@ -5,8 +5,8 @@
 namespace vision {
 
 // Angle helpers shared by the localisers and the pose conversions.
-constexpr double kDegToRad = M_PI / 180.0;
-constexpr double kRadToDeg = 180.0 / M_PI;
+constexpr double DEG_TO_RAD = M_PI / 180.0;
+constexpr double RAD_TO_DEG = 180.0 / M_PI;
 
 // Wraps an angle into ]-180, 180].
 inline double normalizeAngle(double angle) {

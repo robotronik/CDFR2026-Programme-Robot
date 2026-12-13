@@ -42,7 +42,7 @@ struct StoneDetection {
 class ArucoDetector {
 public:
     // ArUco id carried by the stones (the 110 mm cubes).
-    static constexpr int kStoneId = 13;
+    static constexpr int STONE_ID = 13;
 
     ArucoDetector();
 
@@ -59,7 +59,7 @@ public:
     // ---- Landmark localisation ----
 
     // Side length of a landmark tag, in millimetres.
-    static constexpr double kLandmarkTagMm = 100.0;
+    static constexpr double LANDMARK_TAG_MM = 100.0;
 
     // The four landmark tags (ids 20..23) at the table corners, id -> field
     // position in millimetres. The one place the field tags are defined.
@@ -76,7 +76,7 @@ public:
     // ---- Stone placement ----
 
     // Places one detection as the centre of its cube. False when it is not a
-    // stone (kStoneId) with a usable pose. The camera height and pitch default to
+    // stone (STONE_ID) with a usable pose. The camera height and pitch default to
     // the mounted geometry; the tests override them for captures taken at other
     // heights.
     static bool stoneDetectionFromTag(const DetectionResult& detection,

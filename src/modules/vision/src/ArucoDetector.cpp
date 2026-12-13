@@ -13,7 +13,7 @@ namespace vision {
 namespace {
 
 // ArUco dictionary used by the competition markers.
-constexpr int kPredefinedDictionary = cv::aruco::DICT_4X4_50;
+constexpr int PREDEFINED_DICTIONARY = cv::aruco::DICT_4X4_50;
 
 // Detection parameters, mirroring the previous Python service
 // (pi_detect_aruco.py).
@@ -62,8 +62,8 @@ std::vector<cv::Point3f> markerObjectPoints(double markerLength) {
 // table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
 // `pitchDeg` down.
 cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
-    const double a = headingDeg * kDegToRad;
-    const double p = pitchDeg * kDegToRad;
+    const double a = headingDeg * DEG_TO_RAD;
+    const double p = pitchDeg * DEG_TO_RAD;
     const double ca = std::cos(a), sa = std::sin(a);
     const double cp = std::cos(p), sp = std::sin(p);
 
@@ -105,7 +105,7 @@ ArucoDetector::ArucoDetector() {
     configureParameters(*params);
 
     detector = cv::makePtr<cv::aruco::ArucoDetector>(
-        cv::aruco::getPredefinedDictionary(kPredefinedDictionary), *params);
+        cv::aruco::getPredefinedDictionary(PREDEFINED_DICTIONARY), *params);
 }
 
 bool ArucoDetector::loadCalibration(const std::string& calibrationFilePath) {
@@ -158,10 +158,10 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         // The detector knows its markers: the stone face and the landmark tags
         // each have a fixed size; only those get a pose.
         double markerMm = 0.0;
-        if (result.id == kStoneId) {
+        if (result.id == STONE_ID) {
             markerMm = STONE_TAG_MM;
         } else if (fieldPosition(result.id) != nullptr) {
-            markerMm = kLandmarkTagMm;
+            markerMm = LANDMARK_TAG_MM;
         }
         if (markerMm > 0.0 && calibrated) {
             const std::vector<cv::Point3f> objectPoints = markerObjectPoints(markerMm);
@@ -212,7 +212,7 @@ bool ArucoDetector::cameraPositionForTag(const DetectionResult& detection, doubl
 
     // Heading is the rotation about the vertical axis, negated; the +180 turns the
     // marker's forward axis into the camera's.
-    const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * kRadToDeg;
+    const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * RAD_TO_DEG;
     position.heading = normalizeAngle(-yaw + 180.0);
     return true;
 }
@@ -237,8 +237,8 @@ bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
         sumX += estimate.x;
         sumY += estimate.y;
         sumZ += estimate.z;
-        sumCos += std::cos(estimate.heading * kDegToRad);
-        sumSin += std::sin(estimate.heading * kDegToRad);
+        sumCos += std::cos(estimate.heading * DEG_TO_RAD);
+        sumSin += std::sin(estimate.heading * DEG_TO_RAD);
         ++count;
     }
 
@@ -249,14 +249,14 @@ bool ArucoDetector::locate(const std::vector<DetectionResult>& detections,
     position.x = sumX / count;
     position.y = sumY / count;
     position.z = sumZ / count;
-    position.heading = std::atan2(sumSin, sumCos) * kRadToDeg;
+    position.heading = std::atan2(sumSin, sumCos) * RAD_TO_DEG;
     return true;
 }
 
 bool ArucoDetector::stoneDetectionFromTag(const DetectionResult& detection,
                                           const position_t& cameraPose, StoneDetection& element,
                                           double cameraHeightMm, double cameraPitchDeg) {
-    if (detection.id != kStoneId || !detection.hasPose) {
+    if (detection.id != STONE_ID || !detection.hasPose) {
         return false;
     }
 
@@ -277,7 +277,7 @@ bool ArucoDetector::stoneDetectionFromTag(const DetectionResult& detection,
     // The marker's x axis in the table frame: horizontal on a flat stone, turned
     // vertical when it stands on an edge. fillStoneDetection uses its z component
     // to flag vertical and to pick the heading convention.
-    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * kRadToDeg;
+    const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * RAD_TO_DEG;
     fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
                        elementToTable(2, 0));
     return true;
