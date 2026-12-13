@@ -11,9 +11,7 @@ bool V4l2Capture::open(int deviceIndex, int width, int height) {
         capture.release();
     }
 
-    // On Linux the default backend is GStreamer, whose pipeline fails to start for
-    // plain UVC webcams, so talk to the device through V4L2 and fall back to the
-    // default backend when it is unavailable.
+    // GStreamer fails to start for plain UVC webcams; use V4L2, fall back otherwise.
 #ifdef __linux__
     capture.open(deviceIndex, cv::CAP_V4L2);
     if (!capture.isOpened()) {
@@ -27,8 +25,7 @@ bool V4l2Capture::open(int deviceIndex, int width, int height) {
         return false;
     }
 
-    // A device only supports a fixed set of modes: the driver picks the closest
-    // one, so the resolution read back is authoritative, not the request.
+    // The driver picks the closest mode, so trust the size read back.
     capture.set(cv::CAP_PROP_FRAME_WIDTH, width);
     capture.set(cv::CAP_PROP_FRAME_HEIGHT, height);
 
@@ -39,8 +36,6 @@ bool V4l2Capture::open(int deviceIndex, int width, int height) {
                     actualWidth, "x", actualHeight);
     }
 
-    // The negotiated pixel format tells whether the backend can decode what the
-    // device emits (a raw Bayer/Y10 node cannot be read as BGR).
     const int fourcc = static_cast<int>(capture.get(cv::CAP_PROP_FOURCC));
     char fourccText[5] = {0};
     for (int i = 0; i < 4; ++i) {
@@ -72,7 +67,6 @@ bool V4l2Capture::captureFrame(cv::Mat& outFrame) {
         return false;
     }
 
-    // The pipeline is grayscale from here on; V4L2 webcams deliver BGR.
     if (outFrame.channels() == 3) {
         cv::cvtColor(outFrame, outFrame, cv::COLOR_BGR2GRAY);
     } else if (outFrame.channels() == 4) {

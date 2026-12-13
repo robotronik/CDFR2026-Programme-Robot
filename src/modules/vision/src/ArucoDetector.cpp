@@ -11,20 +11,18 @@ namespace vision {
 
 namespace {
 
-// ArUco dictionary used by the competition markers.
+// Competition marker dictionary.
 constexpr int PREDEFINED_DICTIONARY = cv::aruco::DICT_4X4_50;
 
-// ArUco id carried by the stones (the 110 mm cubes).
+// ArUco id on the stones.
 constexpr int STONE_ID = 13;
 
-// Detection parameters, mirroring the previous Python service
-// (pi_detect_aruco.py).
+// Detection parameters.
 void configureParameters(cv::aruco::DetectorParameters& p) {
     p.adaptiveThreshWinSizeMin = 3;
     p.adaptiveThreshWinSizeMax = 23;
     p.adaptiveThreshWinSizeStep = 10;
-    // Low-contrast tags need a small adaptive-threshold constant (13); larger
-    // values missed the real captures in tests/data/aruco_loc.
+    // Small constant for low-contrast tags; larger values missed the captures.
     p.adaptiveThreshConstant = 13;
 
     p.minMarkerPerimeterRate = 0.03;
@@ -60,37 +58,30 @@ std::vector<cv::Point3f> markerObjectPoints(double markerLength) {
     };
 }
 
-// Rotation from the camera's optical frame (x right, y down, z forward) to the
-// table frame (x/y in the plane, z up), looking along `headingDeg` and pitched
-// `pitchDeg` down.
+// Optical frame -> table frame, looking along heading and pitched down.
 cv::Matx33d cameraToTableRotation(double headingDeg, double pitchDeg) {
     const double a = headingDeg * RAD_PER_DEG;
     const double p = pitchDeg * RAD_PER_DEG;
     const double ca = std::cos(a), sa = std::sin(a);
     const double cp = std::cos(p), sp = std::sin(p);
 
-    // Columns are the camera axes expressed in the table frame.
     return cv::Matx33d(
          sa, -sp * ca, cp * ca,
         -ca, -sp * sa, cp * sa,
           0,      -cp,     -sp);
 }
 
-// Fills `element` from a cube pose in the table frame: x/y/z in mm, the marker
-// yaw in deg and the z component of the marker's x axis in the table frame.
+// Fills a stone from its cube pose (mm/deg); markerAxisZ = x-axis z in the table.
 void fillStoneDetection(StoneDetection& element, double x, double y, double z, double yaw,
                         double markerAxisZ) {
-    // A flat stone has the marker's x axis horizontal; standing on an edge turns
-    // that axis vertical (cos 45 deg = 0.7 cutoff).
+    // Marker x axis horizontal = flat, vertical = on an edge (cos 45 deg cutoff).
     constexpr double kVerticalAxisZ = 0.7;
     element.vertical = std::fabs(markerAxisZ) > kVerticalAxisZ;
 
-    // On a flat stone the marker yaw sits 90 deg off the stone heading; a vertical
-    // stone's heading is the yaw itself.
+    // Flat: heading = yaw - 90; vertical: heading = yaw.
     element.pos = {x, y, normalizeAngle(element.vertical ? yaw : yaw - 90.0)};
 
-    // A flat stone at level n sits at z = 55 + 110n; a vertical stone stands on
-    // the table (z = 0), i.e. level 0.
+    // Flat: level from z = 55 + 110n. Vertical: stands on the table, level 0.
     if (element.vertical) {
         element.heightLevel = 0;
     } else {
@@ -157,8 +148,7 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
         result.id = ids[i];
         result.corners = markerCorners[i];
 
-        // The detector knows its markers: the stone face and the landmark tags
-        // each have a fixed size; only those get a pose.
+        // Only the stone face and landmark tags have a known size, so a pose.
         double markerMm = 0.0;
         if (result.id == STONE_ID) {
             markerMm = STONE_TAG_MM;
@@ -177,7 +167,7 @@ std::vector<DetectionResult> ArucoDetector::detect(const cv::Mat& frame) {
     return results;
 }
 
-// The field's landmark tags, ids 20..23, at the table corners.
+// Landmark tags (ids 20..23) at the table corners.
 const std::map<int, cv::Point2d>& ArucoDetector::landmarkTags() {
     static const std::map<int, cv::Point2d> positions = {
         {20, {-400.0, -900.0}}, // Top-right
@@ -203,17 +193,15 @@ bool ArucoDetector::cameraPositionForTag(const DetectionResult& detection, doubl
     cv::Matx33d rotation;
     cv::Rodrigues(detection.rvec, rotation);
 
-    // Camera position in the marker frame: -R^T * tvec.
+    // Camera in the marker frame: -R^T * tvec.
     const cv::Vec3d camera = -(rotation.t() * detection.tvec);
 
-    // The tag is a known landmark; axis swap and signs are the field convention,
-    // verified against captures with a known true pose.
+    // Axis swap/signs are the field convention (verified against known poses).
     position.x = tagFieldX - camera[1];
     position.y = tagFieldY + camera[0];
     position.z = camera[2];
 
-    // Heading is the rotation about the vertical axis, negated; the +180 turns the
-    // marker's forward axis into the camera's.
+    // Heading from the vertical rotation; +180 turns marker -> camera axis.
     const double yaw = std::atan2(-rotation(0, 1), rotation(0, 0)) * DEG_PER_RAD;
     position.heading = normalizeAngle(-yaw + 180.0);
     return true;
@@ -269,16 +257,13 @@ bool ArucoDetector::stoneDetectionFromTag(const DetectionResult& detection,
     cv::Rodrigues(detection.rvec, elementToCamera);
     const cv::Matx33d elementToTable = cameraToTable * elementToCamera;
 
-    // Lift the marker pose from the optical frame into the table frame.
     const cv::Vec3d tagPosition = cameraPosition + cameraToTable * detection.tvec;
 
-    // The cube centre is half a side inwards along the tag's outward normal.
+    // Cube centre: half a side inwards along the tag normal.
     const cv::Vec3d normal = elementToTable * cv::Vec3d(0.0, 0.0, 1.0);
     const cv::Vec3d cubePosition = tagPosition - (STONE_SIDE_MM / 2.0) * normal;
 
-    // The marker's x axis in the table frame: horizontal on a flat stone, turned
-    // vertical when it stands on an edge. fillStoneDetection uses its z component
-    // to flag vertical and to pick the heading convention.
+    // Marker x axis in the table: its z flags vertical and picks the heading.
     const double yaw = std::atan2(elementToTable(1, 0), elementToTable(0, 0)) * DEG_PER_RAD;
     fillStoneDetection(element, cubePosition[0], cubePosition[1], cubePosition[2], yaw,
                        elementToTable(2, 0));

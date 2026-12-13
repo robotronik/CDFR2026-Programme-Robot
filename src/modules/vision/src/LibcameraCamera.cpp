@@ -18,12 +18,10 @@ namespace vision {
 
 namespace {
 
-// Give up the frame wait after this long so a stalled driver cannot hang capture.
+// Frame-wait timeout so a stalled driver cannot hang capture.
 constexpr int kAcquireTimeoutMs = 1000;
 
-// Converts one libcamera frame into a grayscale cv::Mat: the whole pipeline works
-// on luminance only. The result owns its pixels, so it stays valid after the
-// camera buffer is recycled. Returns false for formats it cannot unpack.
+// Converts a libcamera frame to grayscale; false for formats it cannot unpack.
 bool convertToGray(const RawFrame& raw, cv::Mat& out) {
     if (raw.data == nullptr || raw.width <= 0 || raw.height <= 0) {
         return false;
@@ -55,8 +53,7 @@ bool convertToGray(const RawFrame& raw, cv::Mat& out) {
     {
         const cv::Mat bgra(raw.height, raw.width, CV_8UC4, const_cast<uint8_t*>(raw.data),
                            raw.stride);
-        // libcamera's "RGBA" is stored R,G,B,A in memory, i.e. BGRA byte order;
-        // the XRGB/ARGB groups use the opposite order.
+        // "RGBA" is stored as BGRA here; the XRGB/ARGB groups are the reverse.
         if (raw.format == libcamera::formats::RGBA8888 ||
             raw.format == libcamera::formats::BGRA8888) {
             cv::cvtColor(bgra, out, cv::COLOR_BGRA2GRAY);
@@ -92,8 +89,7 @@ bool convertToGray(const RawFrame& raw, cv::Mat& out) {
     case libcamera::formats::NV12:
     case libcamera::formats::NV21:
     case libcamera::formats::YUV420: {
-        // The ISP's Y plane alone: the chroma planes of the monochrome OV9281 are
-        // pure noise, and the detector only needs luminance.
+        // Y plane only: the monochrome sensor's chroma is noise.
         const cv::Mat gray(raw.height, raw.width, CV_8UC1, const_cast<uint8_t*>(raw.data),
                            raw.stride);
         out = gray.clone();
@@ -114,7 +110,7 @@ void LibcameraCamera::onRequestCompleted(libcamera::Request* request) {
     if (request->status() == libcamera::Request::RequestCancelled) {
         return;
     }
-    // Requeue the buffer to keep the pipeline fed; publish the first available.
+    // Requeue to keep the pipeline fed; publish the first available buffer.
     if (started) {
         request->reuse(libcamera::Request::ReuseBuffers);
         applyControls(request);
@@ -142,9 +138,7 @@ bool LibcameraCamera::open(int deviceIndex, int requestedWidth, int requestedHei
         return false;
     }
 
-    // Select the requested device when the index is in range, else the first
-    // camera (with a single CsiCameraProvider, a device index implies no
-    // ordering).
+    // Requested device when in range, else the first.
     std::string selected;
     const auto cameras = manager->cameras();
     if (deviceIndex >= 0 && static_cast<std::size_t>(deviceIndex) < cameras.size()) {
@@ -188,8 +182,7 @@ bool LibcameraCamera::configure(int requestedWidth, int requestedHeight) {
     }
 
     libcamera::StreamConfiguration& streamConfig = configuration->at(0);
-    // YUV420 passes through the Pi 5's hardware ISP (contrast/brightness/
-    // exposure); convertToGray keeps only the Y plane.
+    // YUV420 uses the Pi 5 hardware ISP; convertToGray keeps the Y plane.
     streamConfig.pixelFormat = libcamera::formats::YUV420;
     streamConfig.size.width = static_cast<unsigned int>(requestedWidth);
     streamConfig.size.height = static_cast<unsigned int>(requestedHeight);
@@ -222,7 +215,7 @@ bool LibcameraCamera::configure(int requestedWidth, int requestedHeight) {
         return false;
     }
 
-    // configure() may replace the configuration; read the negotiated values back.
+    // configure() may replace the configuration; read the negotiated values.
     const libcamera::StreamConfiguration& negotiated = configuration->at(0);
     stream = negotiated.stream();
     if (stream == nullptr) {
@@ -322,7 +315,6 @@ bool LibcameraCamera::grabRaw(RawFrame& out) {
         queueAll();
     }
 
-    // Drain the dispatcher until a frame arrives or the timeout expires.
     ready = nullptr;
     const auto deadline = std::chrono::steady_clock::now() +
                           std::chrono::milliseconds(kAcquireTimeoutMs);
@@ -336,8 +328,6 @@ bool LibcameraCamera::grabRaw(RawFrame& out) {
     }
 
     if (ready == nullptr) {
-        // Reporting a missing frame is the capture loop's job (Cam), for every
-        // backend.
         return false;
     }
 
@@ -353,16 +343,13 @@ void LibcameraCamera::fillRawFrame(RawFrame& out) const {
     out.format = pixelFormat;
     out.data = nullptr;
 
-    // libcamera returned a std::vector<Plane> up to 0.6 and a Span<const Plane>
-    // from 0.7; `auto` keeps both working.
+    // std::vector<Plane> up to 0.6, Span<const Plane> from 0.7; `auto` suits both.
     const auto& planes = ready->planes();
     if (planes.empty()) {
         return;
     }
 
-    // Publish plane 0 only: for a planar format it is the Y plane, which carries
-    // all the luminance the grayscale pipeline uses, and a packed format keeps
-    // every byte of the image in its first plane.
+    // Plane 0 holds the luminance (planar) or the whole image (packed).
     const libcamera::FrameBuffer::Plane& plane = planes.front();
     const std::size_t length = static_cast<std::size_t>(plane.length);
     void* mapped = mmap(nullptr, length, PROT_READ, MAP_SHARED, plane.fd.get(), 0);
@@ -387,8 +374,6 @@ void LibcameraCamera::close() {
         started = false;
     }
 
-    // Requests are owned by the vector and destroyed here; the frame buffers
-    // they reference are freed with the allocator below.
     requests.clear();
     ready = nullptr;
 

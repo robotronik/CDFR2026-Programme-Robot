@@ -8,46 +8,40 @@
 
 #include <opencv2/core.hpp>
 
-#include "drive_interface.h" // for position_t
+#include "drive_interface.h"
 #include "vision/ArucoDetector.hpp"
 #include "vision/CaptureDevice.hpp"
 #include "vision/FeaturesLocalizer.hpp"
 
-// Table-pose conversion between the camera frame and the robot frame, which are
-// offset by (OFFSET_CAM_X, OFFSET_CAM_Y) and OFFSET_CAM_A.
+// Camera <-> robot frame conversion (offsets in CameraGeometry.hpp).
 position_t cameraToRobot(const position_t& cameraPose);
 position_t robotToCamera(const position_t& robotPose);
 
-// Captures frames on its own thread and localises the camera on the field. Both
-// localisers run every frame; when both succeed the feature result is reported.
-// ArUco detection also feeds the stone detections.
+// Captures frames on its own thread and localises the camera; both localisers
+// run every frame, the feature result preferred, and ArUco also feeds the stones.
 class Cam {
 public:
     Cam(int width, int height);
     ~Cam();
 
-    // Selects the camera and loads its calibrations. A negative camNumber
-    // emulates a camera that is never started.
+    // Selects the camera and loads its calibrations; negative camNumber emulates
+    // a camera that is never started.
     void init(int camNumber, const char* calibrationFilePath, const char* mapFilePath);
 
-    // Starts/stops the capture thread.
     void start();
     void stop();
 
-    // Odometry estimate of the robot's pose; restricts the feature search.
+    // Odometry prior; restricts the feature search.
     void setPrior(const position_t& robotPose);
 
-    // Latest camera pose on the table (use cameraToRobot() for the robot pose).
+    // Latest camera pose (use cameraToRobot() for the robot pose).
     bool getLocalisation(position_t& cameraPose) const;
 
-    // Marker detections of the latest frame, with their pose (rvec/tvec) when
-    // available. A copy, so it is safe to inspect from another thread.
+    // Detections of the latest frame. A copy, safe to read from another thread.
     std::vector<vision::DetectionResult> getDetections() const;
 
-    // JPEG of the latest frame without any overlay.
     bool getRawPreview(std::vector<uchar>& jpeg) const;
 
-    // Controls
     void setExposureValue(float ev);
     void setContrast(float contrast);
     void setBrightness(float brightness);
@@ -67,12 +61,10 @@ private:
     std::atomic<bool> running{false};
     std::thread worker;
 
-    // Detects the markers for the stones; it does not capture.
     vision::ArucoDetector detector;
     vision::FeaturesLocalizer featuresLocalizer;
 
-    // The capture backend (V4L2 or libcamera), chosen by makeCaptureDevice() and
-    // guarded with the controls so a live REST change cannot race an open().
+    // V4L2 or libcamera (see makeCaptureDevice), guarded with the controls.
     std::unique_ptr<vision::CaptureDevice> capture;
     mutable std::mutex captureMutex;
     vision::CameraControls controls;

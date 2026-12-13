@@ -14,47 +14,30 @@ namespace vision {
 
 namespace {
 
-// Working grid. The map and the patch are both resampled to this
-// millimetre-per-pixel value, so a match between them is a rigid motion with no
-// scale term. Coarser grids lose the harder captures; finer ones cost more
-// without solving more.
+// Working grid (mm/px): map and patch share it, so a match is scale-free.
 constexpr double kMmPerPx = 1.5;
 
-// Illumination normalisation applied to the map and every patch before AKAZE.
-// The field markings are low contrast and lie under glare gradients that shift
-// the local brightness frame to frame; neither is stable for a detector. A box
-// high-pass removes the smooth illumination (glare) and CLAHE stretches the
-// remaining local contrast, so the same markings are detected across lighting.
+// Box high-pass (removes glare) + CLAHE (local contrast) before AKAZE, on the
+// map and every patch, so the same markings are detected across lighting.
 constexpr int kHighpassKernel = 15;      // box size, pixels (odd)
-// Linear gain on the high-pass. It raises signal and noise together, so it
-// stays at 1.0.
+// High-pass gain; raises signal and noise together, so stays at 1.0.
 constexpr double kHighpassGain = 1.0;
-// A low clip limit keeps CLAHE from amplifying noise in the flat panels, so the
-// map keeps fewer, cleaner keypoints.
+// Low clip limit: stops CLAHE amplifying noise in flat panels.
 constexpr double kClaheClip = 0.5;       // CLAHE clip limit
 constexpr int kClaheTile = 8;            // CLAHE tile grid
 
-// Fraction of the camera footprint rectangle kept as the working patch. The
-// footprint is a trapezoid, so the full rectangle is mostly black; cropping
-// keeps the usable ground while cutting AKAZE cost (which scales with area).
+// Cropped fraction of the (trapezoid) footprint; the rest is mostly black.
 constexpr double kPatchCrop = 0.85;
 
-// AKAZE with binary MLDB descriptors. The size is required at its full 486-bit
-// width: OpenCV silently returns a 1-byte descriptor otherwise.
-//
-// The detection threshold is the response floor for a keypoint. Illumination
-// normalisation lifts the faint markings well above this floor, so it can stay
-// high enough to keep the keypoint count (and matching cost) low.
+// AKAZE MLDB; the 486-bit width is required or OpenCV returns 1-byte descriptors.
 constexpr float kAkazeThreshold = 0.0002f;
 constexpr int kAkazeDescriptorSize = 486;
 constexpr int kAkazeDescriptorChannels = 3;
 
-// Two scale layers per octave instead of AKAZE's default four: only the finest
-// scales carry usable detail on this map, so the extra layers cost detection
-// time for no extra keypoints.
+// Two octave layers: coarser scales add no keypoints on this map.
 constexpr int kAkazeOctaveLayers = 2;
 
-// Lowe's ratio test, raised for AKAZE's more selective descriptors.
+// Lowe's ratio test.
 constexpr float kRatioTest = 0.95f;
 
 // RANSAC fit of the map-to-patch rigid motion.
@@ -62,26 +45,16 @@ constexpr double kRansacMm = 8.0;
 constexpr double kRansacConfidence = 0.999;
 constexpr int kRansacMaxIters = 5000;
 constexpr int kRansacRefineIters = 10;
-// A fix needs at least this many consistent inliers. Below it a spurious rigid
-// fit (repetitive field texture) is too likely, and a missing fix is preferred
-// over a wrong one.
+// Minimum inliers; prefer no fix over a spurious one.
 constexpr double kMinInliers = 15.0;
 constexpr double kMinInlierSpanMm = 300.0;
 
-// Odometry prior slack: how far the true pose may be from the prior. The window
-// sweeps the patch footprint through this yaw range.
+// Odometry prior yaw slack.
 constexpr double kPriorYawSlackDeg = 15.0;
 
-// The prior also fixes the map-to-patch rotation, so a fit that turns the patch
-// by an unrelated angle is wrong even if it explains many matches. The field's
-// near-symmetric texture lets a 180-degree turn pass every other gate, and
-// without a prior the localiser has no way to tell. Wider than the yaw slack so
-// a slightly stale prior still passes.
+// Reject a fitted turn the prior rules out (the texture admits 180 deg flips).
 constexpr double kPriorHeadingToleranceDeg = 25.0;
 
-// Glare and exposure vary between the map and each capture, but AKAZE compares
-// raw gradients. Remove the smooth illumination (box high-pass) and normalise
-// the local contrast (CLAHE) so the same markings look alike in both.
 cv::Mat normalizeIllumination(const cv::Mat& gray) {
     cv::Mat background;
     cv::boxFilter(gray, background, CV_8U, cv::Size(kHighpassKernel, kHighpassKernel));
@@ -97,8 +70,7 @@ cv::Mat normalizeIllumination(const cv::Mat& gray) {
     return out;
 }
 
-// Bounding box grown point by point; the 1e18 seeds let the first point set both
-// extremes.
+// Bounding box grown point by point.
 struct Bounds2d {
     double minX = 1e18, minY = 1e18;
     double maxX = -1e18, maxY = -1e18;
@@ -115,8 +87,7 @@ struct Bounds2d {
     double height() const { return maxY - minY; }
 };
 
-// Camera-to-ground rotation with columns (right, up, forward), looking along -Z
-// and pitched down.
+// Camera-to-ground rotation (columns: right, up, forward), pitched down.
 cv::Matx33d cameraRotation(double pitchDeg) {
     const double p = pitchDeg * RAD_PER_DEG;
     const double cp = std::cos(p);
@@ -127,13 +98,11 @@ cv::Matx33d cameraRotation(double pitchDeg) {
          0.0,  -sp,  -cp);
 }
 
-// Pixel -> ground millimetre homography, from the camera intrinsics and the
-// mounting; works for any lens since the intrinsics come from the calibration.
+// Pixel -> ground mm homography from the calibrated intrinsics.
 cv::Matx33d captureHomography(const cv::Matx33d& cameraMatrix,
                               double pitchDeg, double heightMm) {
     cv::Matx33d kInv = cameraMatrix.inv();
-    // Negate the vertical row so image rows, which grow downward, stay
-    // consistent with the camera's up axis.
+    // Negate the vertical row (image rows grow downward).
     kInv(1, 0) = -kInv(1, 0);
     kInv(1, 1) = -kInv(1, 1);
     kInv(1, 2) = -kInv(1, 2);
@@ -148,9 +117,7 @@ cv::Matx33d captureHomography(const cv::Matx33d& cameraMatrix,
     return to_mm * h;
 }
 
-// Ground area a capture covers, as (x0, y0, x1, y1) millimetres. Sampled on a
-// grid, not at the corners: rows behind the camera project far off to the sides.
-// The third homogeneous coordinate is the depth, negative for a real hit.
+// Ground area (x0, y0, x1, y1) mm a capture covers, sampled on a grid.
 void groundBounds(const cv::Matx33d& H, int width, int height,
                   double& x0, double& y0, double& x1, double& y1) {
     constexpr int kSamples = 65;
@@ -177,15 +144,14 @@ void groundBounds(const cv::Matx33d& H, int width, int height,
     y1 = bounds.maxY;
 }
 
-// Map pixels -> field millimetres: x right, y up, origin at the field centre.
+// Map pixels -> field mm (x right, y up, origin at the field centre).
 cv::Point2d mapPxToFieldMm(const cv::Point2d& px, const cv::Point2d& originPx,
                            double mmPerPx) {
     return cv::Point2d((px.x - originPx.x) * mmPerPx,
                        (originPx.y - px.y) * mmPerPx);
 }
 
-// Mutually-best matches that also pass the ratio test. Returns index arrays
-// into the two descriptor sets.
+// Mutually-best matches passing the ratio test; index arrays into the inputs.
 void matchFeatures(const cv::Mat& queryDesc, const cv::Mat& trainDesc,
                    cv::BFMatcher& matcher, float ratio,
                    std::vector<int>& queryIdx, std::vector<int>& trainIdx) {
@@ -224,8 +190,7 @@ void matchFeatures(const cv::Mat& queryDesc, const cv::Mat& trainDesc,
     }
 }
 
-// RANSAC fit of train = R(theta) * query + t with the scale fixed at 1. Returns
-// false when the fit is too weak or drifts off unit scale.
+// RANSAC fit train = R*query + t (scale fixed at 1).
 bool solveRigid(const std::vector<cv::Point2d>& query,
                 const std::vector<cv::Point2d>& train,
                 cv::Mat& transform, cv::Mat& inlierMask) {
@@ -260,16 +225,14 @@ bool solveRigid(const std::vector<cv::Point2d>& query,
         return false;
     }
 
-    // RANSAC fixes the scale at 1; a self-consistent wrong scale could otherwise
-    // shrink the patch onto a similar region and pass.
+    // Scale is fixed at 1: a wrong scale could otherwise pass.
     const double scale = std::hypot(transform.at<double>(0, 0),
                                     transform.at<double>(1, 0));
     if (scale < 0.9 || scale > 1.1) {
         return false;
     }
 
-    // A tight inlier cluster is how repeated texture passes everything else; a
-    // real fix has matches spread across the patch.
+    // Require inliers spread across the patch (not a tight, repeated-texture cluster).
     Bounds2d spread;
     for (int i = 0; i < inlierMask.rows; ++i) {
         if (!mask[i]) {
@@ -283,8 +246,7 @@ bool solveRigid(const std::vector<cv::Point2d>& query,
     return true;
 }
 
-// Robot field pose: the camera's patch pixel pushed through the patch->map
-// transform lands on the map point under the camera.
+// Robot field pose from the patch->map transform.
 CameraPosition poseFromTransform(const cv::Mat& transform,
                                  const cv::Point2d& cameraPatchPx,
                                  const cv::Point2d& mapOriginPx,
@@ -301,17 +263,14 @@ CameraPosition poseFromTransform(const cv::Mat& transform,
     position.x = mm.x;
     position.y = mm.y;
     position.z = CAMERA_HEIGHT_MM;
-    // Both images use x right / y down, so the fitted angle is clockwise and the
-    // field yaw anticlockwise; the quarter turn reconciles the axes.
+    // Fitted angle is clockwise (y down); field yaw is anticlockwise.
     position.heading = normalizeAngle(
         90.0 - std::atan2(transform.at<double>(1, 0),
                           transform.at<double>(0, 0)) * DEG_PER_RAD);
     return position;
 }
 
-// Field-mm box the camera could be seeing from the prior: the patch footprint
-// projected into the robot frame, swept through the yaw slack and grown by the
-// position slack. False when the patch has no ground, so the whole map is used.
+// Field-mm window the prior could be seeing; false when the patch has no ground.
 bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
                       const CameraPosition& prior, double positionSlackMm,
                       double yawSlackDeg, cv::Rect2d& window) {
@@ -341,7 +300,6 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
     if (yawSlackDeg <= 0.0) {
         angles.push_back(0.0);
     } else {
-        // Nine samples across the slack, endpoints included.
         for (int i = 0; i < 9; ++i) {
             angles.push_back(-yawSlackDeg + 2.0 * yawSlackDeg * i / 8.0);
         }
@@ -418,7 +376,7 @@ bool FeaturesLocalizer::loadMap(const std::string& mapFilePath) {
         return false;
     }
 
-    // Resample the 1 mm/px file to kMmPerPx so the map and patch share a grid.
+    // Resample to kMmPerPx so the map and patch share a grid.
     const double nativeMmPerPx = FIELD_WIDTH_MM / gray.cols;
     if (std::fabs(nativeMmPerPx - kMmPerPx) > 1e-6) {
         const double factor = nativeMmPerPx / kMmPerPx;
@@ -431,7 +389,7 @@ bool FeaturesLocalizer::loadMap(const std::string& mapFilePath) {
     map_mm_per_px = FIELD_WIDTH_MM / static_cast<double>(gray.cols);
     map_origin_px = cv::Point2d(gray.cols / 2.0 - 0.5, gray.rows / 2.0 - 0.5);
 
-    // Same normalisation the patches get, so the descriptors are comparable.
+    // Same normalisation as the patches, so descriptors compare.
     const cv::Mat normalized = normalizeIllumination(gray);
 
     std::vector<cv::KeyPoint> keypoints;
@@ -470,10 +428,7 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     x1 += pad;
     y1 += pad;
 
-    // The camera's footprint is a trapezoid, so the rectangle around it is ~45%
-    // black (outside the field of view). Cropping a centred fraction of it keeps
-    // almost all the usable ground while shrinking the patch -- and AKAZE cost
-    // scales with patch area. See kPatchCrop.
+    // Crop the footprint rectangle (mostly black) to kPatchCrop.
     const double cx = 0.5 * (x0 + x1);
     const double cy = 0.5 * (y0 + y1);
     const double halfW = 0.5 * kPatchCrop * (x1 - x0);
@@ -497,10 +452,7 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     warper.homography = cv::Mat(S * H).clone();
     warper_size = size;
 
-    // Fold undistortion and the ground warp into one capture->patch remap, so a
-    // frame costs a single remap instead of undistort (full frame) plus warp.
-    // For each patch pixel, walk back through the warp to the undistorted image,
-    // then look up where that point came from in the raw capture.
+    // Fold undistortion + ground warp into one capture->patch remap.
     cv::Mat undistortX, undistortY;
     cv::initUndistortRectifyMap(camera_matrix, dist_coeffs, cv::noArray(),
                                 camera_matrix, size, CV_32FC1, undistortX, undistortY);
@@ -519,10 +471,7 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
     cv::remap(undistortX, capture_to_patch_x, patchGridX, patchGridY, cv::INTER_LINEAR);
     cv::remap(undistortY, capture_to_patch_y, patchGridX, patchGridY, cv::INTER_LINEAR);
 
-    // Where the undistorted coordinate falls outside the undistorted frame there
-    // is no data. Point the map far away so the final remap leaves those pixels
-    // black, instead of sampling the frame's (0,0) corner when the first remap
-    // clamps an out-of-range coordinate to 0.
+    // Outside the undistorted frame there is no data: map far away so it stays black.
     cv::Mat patchValid = (patchGridX >= 0.0f) &
                          (patchGridX <= static_cast<float>(size.width - 1)) &
                          (patchGridY >= 0.0f) &
@@ -549,14 +498,11 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         return false;
     }
 
-    // Undistortion and the ground warp folded into one precomputed remap: the
-    // warp is a pinhole homography, so distortion must be undone on the way.
     cv::Mat rectified;
     cv::remap(frame, rectified, capture_to_patch_x, capture_to_patch_y,
               cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(0));
 
-    // Detect on the illumination-normalised patch; cameraViewWindow still uses
-    // the raw patch, whose zero border marks the area outside the camera view.
+    // Detect on the normalised patch; cameraViewWindow uses the raw one.
     const cv::Mat normalized = normalizeIllumination(rectified);
 
     std::vector<cv::KeyPoint> patchKeypoints;
@@ -573,8 +519,7 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
         patchPoints.push_back(kp.pt);
     }
 
-    // Restrict the map to the prior's view window; without a prior (or with a
-    // degenerate patch) the whole map is offered.
+    // Restrict to the prior's window, else the whole map.
     std::vector<int> candidates;
     candidates.reserve(map_points_px.size());
     cv::Rect2d window;
@@ -626,7 +571,7 @@ bool FeaturesLocalizer::locate(const cv::Mat& frame, CameraPosition& position,
     position = poseFromTransform(transform, warper.cameraPatchPx(),
                                  map_origin_px, map_mm_per_px);
 
-    // Reject a turn the prior rules out (see kPriorHeadingToleranceDeg).
+    // Reject a turn the prior rules out.
     if (hasStartingPosition &&
         std::fabs(normalizeAngle(position.heading - prior.heading)) >
             kPriorHeadingToleranceDeg) {

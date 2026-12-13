@@ -7,9 +7,7 @@
 
 namespace vision {
 
-// V4L2/UVC webcam capture through cv::VideoCapture, the x86_64 backend. Exposure,
-// contrast and brightness are not exposed through this backend, so their setters
-// are no-ops.
+// V4L2/UVC webcam backend (x86_64). Exposure/contrast/brightness are no-ops.
 class V4l2Capture : public CaptureDevice {
 public:
     bool open(int deviceIndex, int width, int height) override;
