@@ -8,6 +8,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "defs/constante.h"
 #include "utils/logger.hpp"
 
 namespace vision {
@@ -89,7 +90,7 @@ struct Bounds2d {
 
 // Camera-to-ground rotation (columns: right, up, forward), pitched down.
 cv::Matx33d cameraRotation(double pitchDeg) {
-    const double p = pitchDeg * RAD_PER_DEG;
+    const double p = pitchDeg * DEG_TO_RAD;
     const double cp = std::cos(p);
     const double sp = std::sin(p);
     return cv::Matx33d(
@@ -266,7 +267,7 @@ CameraPosition poseFromTransform(const cv::Mat& transform,
     // Fitted angle is clockwise (y down); field yaw is anticlockwise.
     position.heading = normalizeAngle(
         90.0 - std::atan2(transform.at<double>(1, 0),
-                          transform.at<double>(0, 0)) * DEG_PER_RAD);
+                          transform.at<double>(0, 0)) * RAD_TO_DEG);
     return position;
 }
 
@@ -307,7 +308,7 @@ bool cameraViewWindow(const cv::Mat& rectified, const GroundWarper& warper,
 
     Bounds2d bounds;
     for (double a : angles) {
-        const double r = (prior.heading + a) * RAD_PER_DEG;
+        const double r = (prior.heading + a) * DEG_TO_RAD;
         const double c = std::cos(r);
         const double s = std::sin(r);
         for (const cv::Point2d& p : robot) {

@@ -29,6 +29,7 @@ target_include_directories(vision SYSTEM PUBLIC ${OpenCV_INCLUDE_DIR})
 target_link_libraries(vision
     PUBLIC
         utils
+        defs
         external_robot_interfaces
         project_compiler_options
         Threads::Threads

@@ -5,12 +5,13 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "defs/constante.h"
 #include "utils/logger.hpp"
 #include "vision/CaptureDevice.hpp"
 
 position_t cameraToRobot(const position_t& cameraPose) {
     const double robotA = cameraPose.a - OFFSET_CAM_A;
-    const double rad = robotA * vision::RAD_PER_DEG;
+    const double rad = robotA * DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 
@@ -24,7 +25,7 @@ position_t cameraToRobot(const position_t& cameraPose) {
 }
 
 position_t robotToCamera(const position_t& robotPose) {
-    const double rad = robotPose.a * vision::RAD_PER_DEG;
+    const double rad = robotPose.a * DEG_TO_RAD;
     const double c = std::cos(rad);
     const double s = std::sin(rad);
 

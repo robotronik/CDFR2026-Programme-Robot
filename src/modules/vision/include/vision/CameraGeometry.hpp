@@ -16,9 +16,6 @@ constexpr double OFFSET_CAM_A = 0.0;
 
 namespace vision {
 
-constexpr double RAD_PER_DEG = M_PI / 180.0;
-constexpr double DEG_PER_RAD = 180.0 / M_PI;
-
 // Wraps an angle into ]-180, 180].
 inline double normalizeAngle(double angle) {
     while (angle > 180.0)
