@@ -109,13 +109,11 @@ cv::Matx33d captureHomography(const cv::Matx33d& cameraMatrix,
     kInv(1, 2) = -kInv(1, 2);
     const cv::Matx33d m = cameraRotation(pitchDeg) * kInv;
 
-    const double camY = heightMm / 1000.0;
-    const cv::Matx33d h(
-        -camY * m(0, 0), -camY * m(0, 1), -camY * m(0, 2),
-        -camY * m(2, 0), -camY * m(2, 1), -camY * m(2, 2),
-              m(1, 0),        m(1, 1),        m(1, 2));
-    const cv::Matx33d to_mm(1000.0, 0.0, 0.0, 0.0, 1000.0, 0.0, 0.0, 0.0, 1.0);
-    return to_mm * h;
+    // Height in mm: the pixel->mm scaling and the 1/1000 in `m` cancel.
+    return cv::Matx33d(
+        -heightMm * m(0, 0), -heightMm * m(0, 1), -heightMm * m(0, 2),
+        -heightMm * m(2, 0), -heightMm * m(2, 1), -heightMm * m(2, 2),
+               m(1, 0),             m(1, 1),             m(1, 2));
 }
 
 // Ground area (x0, y0, x1, y1) mm a capture covers, sampled on a grid.
@@ -411,12 +409,7 @@ bool FeaturesLocalizer::buildWarper(const cv::Size& size) {
         return false;
     }
 
-    cv::Matx33d intrinsics;
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            intrinsics(r, c) = cameraMatrix.at<double>(r, c);
-        }
-    }
+    cv::Matx33d intrinsics(cameraMatrix.ptr<double>());
 
     const cv::Matx33d H =
         captureHomography(intrinsics, CAMERA_PITCH_DEG, CAMERA_HEIGHT_MM);
