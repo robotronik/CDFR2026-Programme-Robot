@@ -247,15 +247,13 @@ bool calibrateOtos(Robot& robot, position_t startPos, bool skip_calibration) {
 
 namespace {
 
-// Optical frame (x right, y down, z forward) to a body frame (x forward,
-// y left, z up), so the Euler angles read as the physical camera mounting.
+// Optical frame -> body frame (x forward, y left, z up) for the Euler angles.
 const cv::Matx33d OPTICAL_TO_BODY(
      0.0, -1.0,  0.0,
      0.0,  0.0, -1.0,
      1.0,  0.0,  0.0);
 
-// Landmark tag frame to the table frame, matching ArucoDetector: the tags lie
-// flat on the table with their axes swapped onto the field axes.
+// Landmark tag frame -> table frame (tags lie flat, axes swapped).
 const cv::Matx33d TAG_TO_TABLE(
      0.0, -1.0, 0.0,
      1.0,  0.0, 0.0,
@@ -323,10 +321,8 @@ void reportCameraCalibration(const std::vector<CameraSample>& samples,
     }
     const double offsetA = std::atan2(sumSin, sumCos) * RAD_TO_DEG;
 
-    // x/y offset in the robot frame. Rotating in place keeps the (unknown)
-    // robot position fixed, so comparing every sample to the first one:
-    //   camera_i - camera_0 = (Rz(robot_a_i) - Rz(robot_a_0)) * offset
-    // cancels it out. Accumulated as a least-squares normal equation.
+    // Compare each sample to the first: the Rz(a) difference cancels the unknown
+    // robot position, leaving a least-squares fit for the x/y offset.
     const CameraSample& reference = samples.front();
     const double refA = reference.robot.a * DEG_TO_RAD;
     double denom = 0.0;
@@ -382,13 +378,8 @@ void reportCameraCalibration(const std::vector<CameraSample>& samples,
 bool calibrateCamera(Robot& robot) {
     Cam& cam = robot.sensor.cam;
 
-    // Manual camera-mount calibration, to run only after the camera is moved.
-    // The robot does not translate: it turns in place to face, in turn, the two
-    // landmark tags on its colour side, and only those tags are read. Comparing
-    // the camera pose (from the tags) with the raw OTOS pose at both headings
-    // recovers the camera offset in the robot frame, and the tag poses give the
-    // mount's Euler rotation.
-    // Stepped by the main FSM: returns true once both poses are done and logged.
+    // Turn in place to face the two colour-side tags; comparing the tag-derived
+    // camera pose with the raw OTOS pose recovers the offset, height and mount.
 
     static int step = 0;
     static position_t start = {0.0, 0.0, 0.0};
@@ -405,8 +396,7 @@ bool calibrateCamera(Robot& robot) {
             return true; // Nothing to do; avoid blocking the FSM.
         }
 
-        // The two landmark tags on the team's colour side share the y sign of
-        // the team's starting position.
+        // Colour-side tags share the y sign of the team's start.
         const double sideSign = (robot.colorTeam == TeamColor::Yellow) ? -1.0 : 1.0;
         sideTagIds.clear();
         std::vector<cv::Point2d> sideTags;
@@ -424,7 +414,6 @@ bool calibrateCamera(Robot& robot) {
 
         start = robot.drive.position;
 
-        // Turn in place to face each colour-side tag: only those tags are read.
         for (int i = 0; i < CALIBRATION_POSES; ++i) {
             const double heading = normalize_angle(
                 position_angle(start, {sideTags[i].x, sideTags[i].y, 0.0}) * RAD_TO_DEG);
@@ -441,9 +430,7 @@ bool calibrateCamera(Robot& robot) {
                        " deg, robot at (", start.x, ", ", start.y, ")");
     } break;
     case 1: {
-        // Rotate in place through the drive board directly: navigation would
-        // apply a camera fix (with the old offset) at the end of the move and
-        // overwrite the OTOS heading we need to measure the yaw offset.
+        // Drive directly: navigation would apply a camera fix and overwrite the OTOS heading.
         if (robot.drive.drive(&targets[targetIndex], 1, false, true)) {
             position_t cameraPos;
             if (!cam.getLocalisation(cameraPos)) {
@@ -455,8 +442,7 @@ bool calibrateCamera(Robot& robot) {
                 sample.robot = robotPos;
                 sample.camera = cameraPos;
 
-                // Camera orientation and height in the robot frame, from the
-                // colour-side tags only: those are the tags the robot faces.
+                // Height and mount from the colour-side tags only.
                 for (const vision::DetectionResult& detection : cam.getDetections()) {
                     if (!detection.hasPose ||
                         std::find(sideTagIds.begin(), sideTagIds.end(), detection.id) ==
@@ -470,19 +456,13 @@ bool calibrateCamera(Robot& robot) {
                     mountRotations.push_back(cameraToRobot * OPTICAL_TO_BODY);
 
                     if (!sample.hasHeight) {
-                        // Camera position in the tag frame; z is the height above
-                        // the table (same value ArucoDetector reports as z).
+                        // Camera z in the tag frame is the height above the table.
                         const cv::Vec3d cameraInTag = -(tagToCamera.t() * detection.tvec);
                         sample.cameraHeight = cameraInTag[2];
                         sample.hasHeight = true;
                     }
                 }
                 samples.push_back(sample);
-
-                LOG_DEBUG("Camera calibration sample at ", targets[targetIndex].a,
-                          " deg: robot (", robotPos.x, ", ", robotPos.y, ", ", robotPos.a,
-                          "), camera (", cameraPos.x, ", ", cameraPos.y, ", ", cameraPos.a,
-                          "), height ", sample.cameraHeight, " mm");
             }
 
             ++targetIndex;
