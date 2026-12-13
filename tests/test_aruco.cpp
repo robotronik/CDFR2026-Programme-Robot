@@ -233,11 +233,11 @@ bool test_camera_robot_conversion() {
 // vertical flag. The captures in tests/data/aruco_blocs (aruco_stones) show the
 // 110 mm stone in known table placements: flat (level 0) at the origin, flat at
 // (300, -400), flat at the origin turned 30 deg, one standing on an edge
-// (vertical) at the origin, and a three-block tower at the origin turned -30 deg
-// (levels 0, 1 and 2). Camera height and pitch come from each filename, so the
-// tower's 480 mm capture reconstructs at its real height. The real OV9281
-// calibration drives the pose, so each recovered face must land on exactly one
-// placement.
+// (vertical — a tower when stacked), and a horizontal three-block wall at the
+// origin turned -30 deg (levels 0, 1 and 2). Camera height and pitch come from
+// each filename, so the wall's 480 mm capture reconstructs at its real height.
+// The real OV9281 calibration drives the pose, so each recovered face must land
+// on exactly one placement.
 bool test_game_element_cube_center() {
     const std::string calibrationPath = findCalibrationPath("OV9281_1280_800.yaml");
     if (calibrationPath.empty()) {
@@ -261,7 +261,7 @@ bool test_game_element_cube_center() {
     // Known stone placements on the table (x, y in mm, heading in deg, and the
     // stacking level). Every detected face must land on exactly one of them; the
     // flat and the standing stone at the origin differ by `vertical`, and the
-    // three blocks of the tower by `level`.
+    // three blocks of the wall by `level`.
     struct stone_t {
         double x, y, heading;
         int level;
@@ -272,9 +272,9 @@ bool test_game_element_cube_center() {
         {300.0, -400.0, 0.0, 0, false},
         {0.0, 0.0, 30.0, 0, false},
         {0.0, 0.0, 0.0, 0, true},
-        {0.0, 0.0, -30.0, 0, false}, // tower, bottom block
-        {0.0, 0.0, -30.0, 1, false}, // tower, middle block
-        {0.0, 0.0, -30.0, 2, false}, // tower, top block
+        {0.0, 0.0, -30.0, 0, false}, // wall, bottom block
+        {0.0, 0.0, -30.0, 1, false}, // wall, middle block
+        {0.0, 0.0, -30.0, 2, false}, // wall, top block
     };
     constexpr double kPositionToleranceMm = 20.0;
     constexpr double kYawToleranceDeg = 15.0;
@@ -354,7 +354,7 @@ bool test_game_element_cube_center() {
             return false;
         }
 
-        // A tower is seen bottom-up with no gap: levels 0..top must all be present.
+        // A wall is seen bottom-up with no gap: levels 0..top must all be present.
         int topLevel = 0;
         for (int level = 0; level < 4; ++level) {
             if (levelSeen[level]) {
