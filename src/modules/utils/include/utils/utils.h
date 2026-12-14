@@ -13,7 +13,6 @@ inline unsigned long _millis() {
     return (ts.tv_sec * 1000) + (ts.tv_nsec / 1000000); // Conversion en millisecondes
 }
 
-// Sleep for `ms` milliseconds (thin wrapper over usleep).
 inline void delay(unsigned long ms) {
     while (ms >= 1000) {
         usleep(1000 * 1000);
