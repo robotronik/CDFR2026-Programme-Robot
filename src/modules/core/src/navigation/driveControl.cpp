@@ -7,8 +7,8 @@
 #define MIN(a,b) (((a)<(b))?(a):(b))
 #define MAX(a,b) (((a)>(b))?(a):(b))
 
-bool DriveControl::init() {
-    if (!drive_interface_init()) {
+bool DriveControl::init(bool emulate) {
+    if (!drive_interface_init(emulate)) {
         LOG_ERROR("Failed to open the drive interface");
         return false;
     }
