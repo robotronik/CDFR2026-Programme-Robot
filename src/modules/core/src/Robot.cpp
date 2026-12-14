@@ -115,7 +115,8 @@ void Robot::startMatchHardware(position_t startPos) {
     drive.setCoordinates(startPos);
     navigation.goTo(startPos);
     homeActuators();
-    sensor.lidar.startSpin();
+    if (isLidarEnabled)
+        sensor.lidar.startSpin();
     if (isCameraEnabled)
         sensor.cam.start();
 }
@@ -123,7 +124,8 @@ void Robot::startMatchHardware(position_t startPos) {
 void Robot::stopMatchHardware() {
     drive.disable();
     actuators.disableActuators();
-    sensor.lidar.stopSpin();
+    if (isLidarEnabled)
+        sensor.lidar.stopSpin();
     if (isCameraEnabled)
         sensor.cam.stop();
 }
@@ -211,7 +213,8 @@ bool Robot::startup() {
 void Robot::shutdown() {
     if (isMatEnabled)
         sensor.mat.stop();
-    sensor.lidar.Stop();
+    if (isLidarEnabled)
+        sensor.lidar.Stop();
     if (isCameraEnabled)
         sensor.cam.stop();
 
