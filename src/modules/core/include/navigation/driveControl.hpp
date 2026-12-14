@@ -8,7 +8,7 @@ class DriveControl : private drive_interface {
         ~DriveControl();
 
         // Checks the drive protocol version and resets the state. Returns false
-        // on failure. When emulate is true, the drive interface is emulated.
+        // on failure.
         bool init(bool emulate = false);
 
         // Read only

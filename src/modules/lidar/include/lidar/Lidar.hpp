@@ -6,9 +6,6 @@
 
 #define SIZEDATALIDAR 15000
 
-// The RPLIDAR SDK driver type is only needed by the implementation. Forward
-// declaring it keeps <rplidar.h> (and its `using namespace sl`) out of this
-// public header, so hardware-free builds can include it.
 namespace sl {
 class ILidarDriver;
 }
