@@ -170,13 +170,13 @@ void Robot::updateTeamStrat() {
 }
 
 bool Robot::startup() {
-    if (!arduino.init()) {
+    if (!arduino.init(isEmulatingI2C)) {
         LOG_ERROR("Arduino init failed");
         return false;
     }
     arduino.RGB_Blinking(255, 0, 0); // Red blinking
 
-    if (!drive.init()) {
+    if (!drive.init(isEmulatingI2C)) {
         LOG_ERROR("Drive init failed");
         return false;
     }
