@@ -164,7 +164,7 @@ bool BuildAction::findBestConstructionZone() {
         double farDist = INFINITY;
         for (int i = 0; i < count; i++) {
             const auto& z = zones[i];
-            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            if (!z.stones.empty() || z.colorTeam != robot.colorTeam) continue;
             if (std::fabs(side * z.pos.y - farY) > 1e-6) continue;
             const double d = std::hypot(z.pos.x - robotPos.x, z.pos.y - robotPos.y);
             if (d < farDist) {
@@ -187,7 +187,7 @@ bool BuildAction::findBestConstructionZone() {
         // Far end not usable: closest reachable free zone.
         for (int i = 0; i < count; i++) {
             const auto& z = zones[i];
-            if (z.stone_count != 0 || z.colorTeam != robot.colorTeam) continue;
+            if (!z.stones.empty() || z.colorTeam != robot.colorTeam) continue;
             const position_t cand = constructionTarget(z.pos);
             double len = 0.0;
             if (!robot.pathfind.plan(robotPos, cand, path, len)) continue;
@@ -208,16 +208,68 @@ bool BuildAction::findBestConstructionZone() {
     return selectedZone >= 0;
 }
 
+position_t BuildAction::dropPose() const {
+    const position_t p = robot.drive.getPosition();
+    const double faceRad = face->offset.a * DEG_TO_RAD;
+    const double cx = face->offset.x + STONE_CENTER_OFFSET_MM * cos(faceRad);
+    const double cy = face->offset.y + STONE_CENTER_OFFSET_MM * sin(faceRad);
+    const double robotRad = p.a * DEG_TO_RAD;
+    position_t out;
+    out.x = p.x + cx * cos(robotRad) - cy * sin(robotRad);
+    out.y = p.y + cx * sin(robotRad) + cy * cos(robotRad);
+    out.a = normalize_angle(p.a + face->offset.a);
+    return out;
+}
+
 void BuildAction::completeZone() {
-    if (selectedZone < 0) return;
-    if (type == ConstructionType::Tower){
-        robot.table.towerZone[selectedZone].stone_count = 1;
-        robot.table.towerZone[selectedZone].bestConstruction = ConstructionType::Tower;
+    if (selectedZone < 0 || face == nullptr) return;
+    const position_t drop = dropPose();
+    if (type == ConstructionType::Tower) {
+        StoneObject stone = face->stones[0];
+        stone.pos = drop;
+        stone.heightLevel = 0;
+        stone.vertical = true;
+        stone.carrying = false;
+        auto& zone = robot.table.towerZone[selectedZone];
+        zone.stones.assign(1, stone);
+        zone.bestConstruction = ConstructionType::Tower;
+        return;
     }
-    else{
-        robot.table.wallZone[selectedZone].stone_count = 3;
-        robot.table.wallZone[selectedZone].bestConstruction = type;
+
+    auto& zone = robot.table.wallZone[selectedZone];
+    zone.stones.clear();
+    if (type == ConstructionType::Gate) {
+        const double rad = drop.a * DEG_TO_RAD;
+        const double lx = -sin(rad);
+        const double ly = cos(rad);
+        const double offset = STONE_WIDTH / 2.0;
+        for (int i = 0; i < 2; ++i) {
+            StoneObject pillar = face->stones[i];
+            pillar.pos = drop;
+            pillar.pos.x += (i == 0 ? -offset : offset) * lx;
+            pillar.pos.y += (i == 0 ? -offset : offset) * ly;
+            pillar.heightLevel = 0;
+            pillar.vertical = true;
+            pillar.carrying = false;
+            zone.stones.push_back(pillar);
+        }
+        StoneObject lintel = face->stones[2];
+        lintel.pos = drop;
+        lintel.heightLevel = 3;
+        lintel.vertical = false;
+        lintel.carrying = false;
+        zone.stones.push_back(lintel);
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            StoneObject stone = face->stones[i];
+            stone.pos = drop;
+            stone.heightLevel = i;
+            stone.vertical = false;
+            stone.carrying = false;
+            zone.stones.push_back(stone);
+        }
     }
+    zone.bestConstruction = type;
 }
 
 position_t BuildAction::constructionTarget(const position_t& zone) const {

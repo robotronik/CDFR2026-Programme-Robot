@@ -15,7 +15,7 @@ TableState::~TableState() {}
 void TableState::reset() {
     /* reset of specific The legend of Camelot */
     elements.clear();
-    looseStoneCount = 0;
+    looseStones.clear();
     initQuarry();
     initConstructionZones();
 }
@@ -23,14 +23,14 @@ void TableState::reset() {
 void TableState::initConstructionZones() {
     for (int i = 0; i < WALL_ZONE_COUNT; i++) {
         wallZone[i].pos = WALL_POSITION[i];
-        wallZone[i].stone_count = 0;
+        wallZone[i].stones.clear();
         wallZone[i].bestConstruction = ConstructionType::Unconstructed;
         wallZone[i].idx = i;
         wallZone[i].colorTeam = i < WALL_ZONE_COUNT / 2 ? TeamColor::Blue : TeamColor::Yellow;
     }
     for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
         towerZone[i].pos = TOWER_POSITION[i];
-        towerZone[i].stone_count = 0;
+        towerZone[i].stones.clear();
         towerZone[i].bestConstruction = ConstructionType::Unconstructed;
         towerZone[i].idx = i;
         towerZone[i].colorTeam = i < TOWER_ZONE_COUNT / 2 ? TeamColor::Blue : TeamColor::Yellow;
@@ -43,7 +43,7 @@ bool TableState::hasEmptyConstructionZone() {
 
 bool TableState::hasEmptyTower() {
     for (towerZone_t tower : towerZone) {
-        if (tower.stone_count == 0 && tower.colorTeam == robot_.colorTeam) {
+        if (tower.stones.empty() && tower.colorTeam == robot_.colorTeam) {
             return true;
         }
     }
@@ -52,7 +52,7 @@ bool TableState::hasEmptyTower() {
 
 bool TableState::hasEmptyWall() {
     for (wallZone_t wall : wallZone) {
-        if (wall.stone_count == 0 && wall.colorTeam == robot_.colorTeam) {
+        if (wall.stones.empty() && wall.colorTeam == robot_.colorTeam) {
             return true;
         }
     }
@@ -91,14 +91,20 @@ bool TableState::isGateNeeded() {
 void TableState::initQuarry() {
     for (int i = 0; i < QUARRY_ZONE_COUNT; i++) {
         quarry[i].pos = QUARRY_POSITION[i];
-        quarry[i].stone_count = 3;
+        quarry[i].stones.clear();
+        for (int level = 0; level < 3; ++level) {
+            StoneObject stone;
+            stone.pos = QUARRY_POSITION[i];
+            stone.heightLevel = level;
+            quarry[i].stones.push_back(stone);
+        }
         quarry[i].idx = i;
         quarry[i].trustFactor = 1.0f;
     }
 }
 
 bool TableState::hasQuarryAvailable(int idx) {
-    return quarry[idx].stone_count > 0;
+    return !quarry[idx].stones.empty();
 }
 
 bool TableState::hasAvailableQuarry() {
@@ -122,15 +128,19 @@ void to_json(json& j, const TableState& ts) {
         quarries.push_back({{"x", q.pos.x},
                             {"y", q.pos.y},
                             {"a", q.pos.a},
-                        {"nb", q.stone_count},
-                        {"taken", q.stone_count <= 0}});
+                            {"nb", q.stones.size()},
+                            {"taken", q.stones.empty()}});
     }
     j["quarry"] = quarries;
 
     json loose = json::array();
-    for (int i = 0; i < ts.looseStoneCount && i < 4; ++i) {
-        const quarry_t& q = ts.looseStones[i];
-    loose.push_back({{"x", q.pos.x}, {"y", q.pos.y}, {"a", q.pos.a}, {"nb", q.stone_count}});
+    for (const StoneObject& stone : ts.looseStones) {
+        loose.push_back({{"x", stone.pos.x},
+                         {"y", stone.pos.y},
+                         {"a", stone.pos.a},
+                         {"level", stone.heightLevel},
+                         {"vertical", stone.vertical},
+                         {"carrying", stone.carrying}});
     }
     j["looseStones"] = loose;
 }
