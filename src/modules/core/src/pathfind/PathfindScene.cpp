@@ -35,15 +35,6 @@ json polygonToJson(const pf::Polygon& poly) {
     return points;
 }
 
-ObstacleType obstacleTypeFor(ConstructionType type) {
-    switch (type) {
-        case ConstructionType::Wall: return ObstacleType::Wall;
-        case ConstructionType::Gate: return ObstacleType::Gate;
-        case ConstructionType::Tower: return ObstacleType::Tower;
-        default: return ObstacleType::Stone;
-    }
-}
-
 } // namespace
 
 Pathfind::Pathfind(Robot& robot) : robot_(robot) {}
@@ -95,42 +86,40 @@ void Pathfind::rebuildObstacles() {
     input_.table_half_y = 1500.0;
     input_.margin = 0.0;
 
-    std::vector<StoneObject> addedStones;
+    struct AddedStone {
+            StoneObject stone;
+            ObstacleType type;
+    };
+    std::vector<AddedStone> addedStones;
     auto addStoneObstacle = [&](const StoneObject& stone, ObstacleType type) {
-        for (const StoneObject& added : addedStones) {
-            if (added.vertical == stone.vertical &&
-                std::fabs(added.pos.x - stone.pos.x) < 1.0 &&
-                std::fabs(added.pos.y - stone.pos.y) < 1.0 &&
-                std::fabs(std::remainder(added.pos.a - stone.pos.a, 360.0)) < 1.0)
+        for (const AddedStone& added : addedStones) {
+            if (added.type == type && added.stone.vertical == stone.vertical &&
+                std::fabs(added.stone.pos.x - stone.pos.x) < 1.0 &&
+                std::fabs(added.stone.pos.y - stone.pos.y) < 1.0 &&
+                std::fabs(std::remainder(added.stone.pos.a - stone.pos.a, 360.0)) < 1.0)
                 return;
         }
-        addedStones.push_back(stone);
+        addedStones.push_back({stone, type});
         addObstacle(stone.pos, STONE_WIDTH, stone.vertical ? STONE_WIDTH : STONE_LENGTH,
                     stone.pos.a, type);
     };
 
     for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
         for (const StoneObject& stone : robot_.table.quarry[i].stones)
-            addStoneObstacle(stone, ObstacleType::Stone);
+            addStoneObstacle(stone, ObstacleType::QuarryStone);
     }
 
     for (const StoneObject& stone : robot_.table.looseStones)
-        addStoneObstacle(stone, ObstacleType::Stone);
+        addStoneObstacle(stone, ObstacleType::LooseStone);
 
     for (int i = 0; i < WALL_ZONE_COUNT; ++i) {
-        const wallZone_t& zone = robot_.table.wallZone[i];
-        if (zone.stones.empty()) continue;
-        const ObstacleType type = obstacleTypeFor(zone.bestConstruction);
-        for (const StoneObject& stone : zone.stones)
-            addStoneObstacle(stone, type);
+        for (const StoneObject& stone : robot_.table.wallZone[i].stones)
+            addStoneObstacle(stone, ObstacleType::Wall);
     }
 
     for (int i = 0; i < TOWER_ZONE_COUNT; ++i) {
-        const towerZone_t& zone = robot_.table.towerZone[i];
-        if (zone.stones.empty()) continue;
-        const ObstacleType type = obstacleTypeFor(zone.bestConstruction);
-        for (const StoneObject& stone : zone.stones)
-            addStoneObstacle(stone, type);
+        for (const StoneObject& stone : robot_.table.towerZone[i].stones)
+            addStoneObstacle(stone, ObstacleType::Tower);
     }
 
     addCornerZones();
@@ -151,11 +140,11 @@ void to_json(json& out, const Pathfind& pathfind) {
 
     json obstacles = json::array();
     for (int i = 0; i < pathfind.input_.obstacle_count; i++) {
-        const char* kind = "stone";
+        const char* kind = "wall";
         switch (pathfind.obstacleType_[i]) {
+            case ObstacleType::QuarryStone: kind = "quarry"; break;
+            case ObstacleType::LooseStone: kind = "loose"; break;
             case ObstacleType::Opponent: kind = "opponent"; break;
-            case ObstacleType::Wall: kind = "wall"; break;
-            case ObstacleType::Gate: kind = "gate"; break;
             case ObstacleType::Tower: kind = "tower"; break;
             case ObstacleType::Corner: kind = "corner"; break;
             default: break;

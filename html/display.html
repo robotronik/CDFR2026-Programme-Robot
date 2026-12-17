@@ -221,8 +221,8 @@
             // Stones held by the grippers, drawn as filled blocks.
             if (stones && stones.length) {
                 ctx.save();
-                ctx.fillStyle = 'rgba(210, 170, 90, 0.65)';
-                ctx.strokeStyle = 'rgba(230, 200, 120, 0.95)';
+                ctx.fillStyle = 'rgba(70, 170, 255, 0.55)';
+                ctx.strokeStyle = 'rgba(120, 210, 255, 0.95)';
                 ctx.lineWidth = 2;
                 stones.forEach((stone) => {
                     ctx.beginPath();
@@ -389,15 +389,15 @@
         function drawPathfinding(pathfinding) {
             const obstacles = pathfinding["obstacles"] || [];
 
-            // Outline only, so the path on top stays readable. Built walls,
-            // gates and towers get their own colour; stones and the opponent
-            // stay red and the protected corners are drawn dim.
+            // Outline only, so the path on top stays readable. Built walls
+            // (including gates) and towers get their own colour; quarries,
+            // loose stones and the opponent stay distinct; corners are dim.
             const kindColors = {
-                stone: 'red',
+                quarry: 'rgba(80, 230, 120, 0.95)',
+                loose: 'rgba(250, 210, 50, 0.95)',
                 opponent: 'red',
                 corner: 'rgba(140, 140, 140, 0.7)',
-                wall: 'rgba(210, 150, 40, 0.95)',
-                gate: 'rgba(30, 180, 200, 0.95)',
+                wall: 'rgba(210, 120, 40, 0.95)',
                 tower: 'rgba(170, 100, 210, 0.95)',
             };
             ctx.lineWidth = 6;

@@ -194,7 +194,9 @@ int Pathfind::plan(position_t start, position_t goal, position_t path[], double&
     input_.contact_obstacle = -1;
     double best = 300.0; // mm: farther than this is not the target stone
     for (int i = 0; i < input_.obstacle_count; ++i) {
-        if (obstacleType_[i] != ObstacleType::Stone) continue;
+        if (obstacleType_[i] != ObstacleType::QuarryStone &&
+            obstacleType_[i] != ObstacleType::LooseStone)
+            continue;
         const pf::Polygon& poly = input_.obstacles[i].poly;
         if (poly.n <= 0) continue;
         double cx = 0.0, cy = 0.0;
