@@ -34,12 +34,12 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 
     for (int i = 0; i < QUARRY_ZONE_COUNT; i++) {
         quarry_t* candidate = &robot.table.quarry[i];
-        if (!candidate->stone_count) {
+        if (candidate->stones.empty()) {
             continue;
         }
 
         position_t targets[2];
-        bestPositionToTake(candidate->pos, targets);
+        bestPositionToTake(candidate->stones[0].pos, targets);
         int bestSide = -1;
         double bestEst = INFINITY;
         for (int j = 0; j < 2; j++) {
@@ -54,7 +54,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
             continue;
         }
         goals[goalCount] = targets[bestSide];
-        targetStones[goalCount] = candidate->pos;
+        targetStones[goalCount] = candidate->stones[0].pos;
         goalQuarry[goalCount] = candidate;
         goalSide[goalCount] = bestSide;
         goalEst[goalCount] = bestEst;
@@ -104,7 +104,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
     const int g = selected[chosen];
     quarry = goalQuarry[g];
     target = goals[g];
-    position_t stone = quarry->pos;
+    position_t stone = quarry->stones[0].pos;
     if (goalSide[g] == 1) stone.a -= 180;
     diffPos = robotPosSuctionCupOffset(robotTakeOffset(stone, from)); // This is allowed
     return (float)length;
@@ -204,8 +204,12 @@ ReturnFSM TakeStoneAction::run() {
             }
         }
         if (grabbed) {
-            quarry->stone_count = 0;
-            selected_face->fillStones();
+            selected_face->clearStones();
+            for (int i = 0; i < 3 && i < static_cast<int>(quarry->stones.size()); ++i) {
+                selected_face->stones[i] = quarry->stones[i];
+                selected_face->stones[i].carrying = true;
+            }
+            quarry->stones.clear();
             LOG_GREEN_INFO("TakeStone: stone grabbed");
             state = TakeStoneState::BACKOFF;
         }

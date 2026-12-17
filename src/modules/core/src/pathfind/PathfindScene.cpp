@@ -2,6 +2,7 @@
 
 #include "navigation/pathfind.hpp"
 
+#include <cmath>
 #include <vector>
 
 #include "Robot.hpp"
@@ -32,6 +33,15 @@ json polygonToJson(const pf::Polygon& poly) {
     for (int i = 0; i < poly.n; i++)
         points.push_back({{"x", poly.pts[i].x}, {"y", poly.pts[i].y}});
     return points;
+}
+
+ObstacleType obstacleTypeFor(ConstructionType type) {
+    switch (type) {
+        case ConstructionType::Wall: return ObstacleType::Wall;
+        case ConstructionType::Gate: return ObstacleType::Gate;
+        case ConstructionType::Tower: return ObstacleType::Tower;
+        default: return ObstacleType::Stone;
+    }
 }
 
 } // namespace
@@ -85,33 +95,42 @@ void Pathfind::rebuildObstacles() {
     input_.table_half_y = 1500.0;
     input_.margin = 0.0;
 
+    std::vector<StoneObject> addedStones;
+    auto addStoneObstacle = [&](const StoneObject& stone, ObstacleType type) {
+        for (const StoneObject& added : addedStones) {
+            if (added.vertical == stone.vertical &&
+                std::fabs(added.pos.x - stone.pos.x) < 1.0 &&
+                std::fabs(added.pos.y - stone.pos.y) < 1.0 &&
+                std::fabs(std::remainder(added.pos.a - stone.pos.a, 360.0)) < 1.0)
+                return;
+        }
+        addedStones.push_back(stone);
+        addObstacle(stone.pos, STONE_WIDTH, stone.vertical ? STONE_WIDTH : STONE_LENGTH,
+                    stone.pos.a, type);
+    };
+
     for (int i = 0; i < QUARRY_ZONE_COUNT; ++i) {
-        const quarry_t& quarry = robot_.table.quarry[i];
-        if (quarry.stone_count <= 0) continue;
-        addObstacle(quarry.pos, STONE_WIDTH, STONE_LENGTH, quarry.pos.a,
-                    ObstacleType::Stone);
+        for (const StoneObject& stone : robot_.table.quarry[i].stones)
+            addStoneObstacle(stone, ObstacleType::Stone);
     }
 
-    // Loose stones lying on the table (a 110 mm cube, not the quarry stack).
-    for (int i = 0; i < robot_.table.looseStoneCount; ++i) {
-        const quarry_t& stone = robot_.table.looseStones[i];
-        if (stone.stone_count <= 0) continue;
-        addObstacle(stone.pos, STONE_WIDTH, STONE_WIDTH, stone.pos.a, ObstacleType::Stone);
-    }
+    for (const StoneObject& stone : robot_.table.looseStones)
+        addStoneObstacle(stone, ObstacleType::Stone);
 
     for (int i = 0; i < WALL_ZONE_COUNT; ++i) {
         const wallZone_t& zone = robot_.table.wallZone[i];
-        if (zone.stone_count <= 0) continue;
-        // A zone holding stones is a built construction; remember which one so
-        // the display can draw walls, gates and towers with their own kind.
-        ObstacleType type = ObstacleType::Stone;
-        switch (zone.bestConstruction) {
-            case ConstructionType::Wall: type = ObstacleType::Wall; break;
-            case ConstructionType::Gate: type = ObstacleType::Gate; break;
-            case ConstructionType::Tower: type = ObstacleType::Tower; break;
-            default: break;
-        }
-        addObstacle(zone.pos, STONE_WIDTH, STONE_LENGTH, zone.pos.a, type);
+        if (zone.stones.empty()) continue;
+        const ObstacleType type = obstacleTypeFor(zone.bestConstruction);
+        for (const StoneObject& stone : zone.stones)
+            addStoneObstacle(stone, type);
+    }
+
+    for (int i = 0; i < TOWER_ZONE_COUNT; ++i) {
+        const towerZone_t& zone = robot_.table.towerZone[i];
+        if (zone.stones.empty()) continue;
+        const ObstacleType type = obstacleTypeFor(zone.bestConstruction);
+        for (const StoneObject& stone : zone.stones)
+            addStoneObstacle(stone, type);
     }
 
     addCornerZones();

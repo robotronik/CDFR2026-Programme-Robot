@@ -1,6 +1,7 @@
 #pragma once
 #include "drive_interface.h" // position_t
 #include "defs/constante.h"
+#include "defs/structs.hpp"
 
 class Arduino;
 
@@ -40,21 +41,23 @@ class ActuatorFace {
             : offset(offset), idx(idx), actuators(actuators) {}
         virtual ~ActuatorFace() = default;
 
-        bool stones[3] = {false, false, false}; // stones present on the face (true = present)
+        StoneObject stones[3]; // carrying marks a stone present on the face
         bool disabled = false; // true when the face has no actuator wired (skip it)
         position_t offset;
-        void setStone(int index, bool value) { stones[index] = value; }
+        void setStone(int index, bool value) { stones[index].carrying = value; }
         void clearStones() {
             for (int i = 0; i < 3; i++)
-                stones[i] = false;
+                stones[i].carrying = false;
         }
         void fillStones() {
-            for (int i = 0; i < 3; i++)
-                stones[i] = true;
+            for (int i = 0; i < 3; i++) {
+                stones[i] = StoneObject{};
+                stones[i].carrying = true;
+            }
         }
         bool hasAnyStone() const {
             for (int i = 0; i < 3; i++)
-                if (stones[i]) return true;
+                if (stones[i].carrying) return true;
             return false;
         }
 

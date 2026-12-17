@@ -29,6 +29,8 @@ class BuildAction : public VirtualAction {
         bool findBestConstructionZone();
         // Robot pose that seats the carried construction on the given zone.
         position_t constructionTarget(const position_t& zone) const;
+        // Table pose of the carried stone stack at the current robot pose.
+        position_t dropPose() const;
         void completeZone();
 
         // Per-construction FSMs, run once the robot has reached the zone.
