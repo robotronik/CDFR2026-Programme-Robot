@@ -67,12 +67,6 @@ Robot::Robot()
     actuatorFaces[3] = &wall2;
     actuatorFaces[4] = &wall3;
     actuatorFaces[5] = &wall4;
-    // Only the gate is wired on this robot
-    wall1.disabled = true;
-    wall2.disabled = true;
-    wall3.disabled = true;
-    wall4.disabled = true;
-    tower.disabled = true;
 }
 
 Robot::~Robot() = default;

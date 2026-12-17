@@ -186,13 +186,20 @@ bool BuildAction::findBestConstructionZone() {
             const int round = i % (TOWER_ZONE_COUNT / 2);
             if (tower && gateWaits && ((round == 0 && doorFree[0]) || (round == TOWER_ZONE_COUNT / 2 - 1 && doorFree[1])))
                 continue;
-            const position_t cand = constructionTarget(pos, faces[f]);
-            const double est = Pathfind::goalCost(std::hypot(cand.x - robotPos.x, cand.y - robotPos.y), robotPos.a, cand.a);
-            if (est < bestPathLength) {
-                bestPathLength = est;
-                selectedFace = f;
-                selectedZone = i;
-                target = cand;
+            // The construction itself is symmetric under a half turn (wall/gate
+            // stone stack, vertical tower stone), so try approaching from both
+            // sides before declaring the zone unreachable.
+            for (int flip = 0; flip < 2; flip++) {
+                position_t zonePos = pos;
+                zonePos.a = normalize_angle(zonePos.a + 180.0 * flip);
+                const position_t cand = constructionTarget(zonePos, faces[f]);
+                const double est = Pathfind::goalCost(std::hypot(cand.x - robotPos.x, cand.y - robotPos.y), robotPos.a, cand.a);
+                if (est < bestPathLength) {
+                    bestPathLength = est;
+                    selectedFace = f;
+                    selectedZone = i;
+                    target = cand;
+                }
             }
         }
     }
