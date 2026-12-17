@@ -289,61 +289,24 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
 
     // The round (Held-Karp on straight-line estimates, no path planned), chosen once and then followed take by
     // take: each call latches the current take, so its path is planned when the robot leaves for it.
-    if (!hasTour && !think()) {
-        return -1;
-    }
-    const Move& m = tour.moves[leg];
-    selected_face = getBestPossibleFace();
-    quarry = &robot.table.quarry[m.quarry];
-    position_t targets[2];
-    bestPositionToTake(quarry->stones[0].pos, targets);
-    target = targets[m.side];
-    position_t stone = quarry->stones[0].pos;
-    if (m.side == 1) stone.a -= 180;
-    diffPos = robotPosSuctionCupOffset(robotTakeOffset(stone, from)); // This is allowed
-    return (float)Pathfind::goalCost(hypot(target.x - from.x, target.y - from.y), from.a, target.a);
-}
-
-// TODO add the 5.5 cm offset of the stone
-
-position_t TakeStoneAction::robotTakeOffset(const position_t stone, const position_t& from) const {
-    const int offsetStone = 10; // offset to tune
-    position_t stonePos;
-    double angle;
-    if (stone.y == 0) {
-        angle = (stone.a + 180) * DEG_TO_RAD;
-    } else {
-        angle = stone.a * DEG_TO_RAD;
-    }
-    stonePos.a = stone.a;
-    stonePos.x = stone.x - offsetStone * cos(angle);
-    stonePos.y = stone.y + offsetStone * sin(angle);
-    return stonePos;
-}
-position_t TakeStoneAction::robotPosSuctionCupOffset(const position_t& stone) const {
-    const position_t offsetface = selected_face->offset;
-    position_t face;
-    face.a = stone.a - offsetface.a;
-    const double angle = face.a * DEG_TO_RAD;
-    face.x = stone.x - offsetface.x * cos(angle) + offsetface.y * sin(angle);
-    face.y = stone.y - offsetface.x * sin(angle) - offsetface.y * cos(angle);
-    return face;
-}
-
-// The face of the current take of the round (think() chose it).
-ActuatorFace* TakeStoneAction::getBestPossibleFace() {
-    return hasTour ? faces[tour.moves[leg].face] : nullptr;
-}
-
-void TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targets[2]) const {
-    for (int side = 0; side < 2; ++side) {
-        position_t s = stone;
-        if (side) s.a -= 180;
-        const position_t face = robotPosSuctionCupOffset(s);
-        const double back = (s.a + 180.0) * DEG_TO_RAD;
-        targets[side] = face;
-        targets[side].x += OFFSET_TARGET * cos(back);
-        targets[side].y += OFFSET_TARGET * sin(back);
+    while (true) {
+        if (!hasTour && !think()) {
+            return -1;
+        }
+        const Move m = tour.moves[leg];
+        const position_t stone = robot.table.quarry[m.quarry].stones[0].pos;
+        if (!robot.pathfind.takePose(m.face, stone, m.side, target, &diffPos)) {
+            refused[m.quarry][m.face][m.side] = true;
+            hasTour = false;
+            leg = 0;
+            if (++failures > kMaxExactPlans) {
+                return -1;
+            }
+            continue;
+        }
+        selected_face = faces[m.face];
+        quarry = &robot.table.quarry[m.quarry];
+        return (float)Pathfind::goalCost(hypot(target.x - from.x, target.y - from.y), from.a, target.a);
     }
 }
 
@@ -408,6 +371,7 @@ ReturnFSM TakeStoneAction::run() {
                 selected_face->stones[i].carrying = true;
             }
             quarry->stones.clear();
+            failures = 0; // a new take, with its own planner-retry budget
             LOG_GREEN_INFO("TakeStone: stone grabbed");
             state = TakeStoneState::BACKOFF;
         }

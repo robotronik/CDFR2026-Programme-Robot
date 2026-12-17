@@ -16,7 +16,7 @@ class TakeStoneAction : public VirtualAction {
             BACKOFF,
         };
 
-        // One take of a round: quarry index, gripper face, stone side (bestPositionToTake).
+        // One take of a round: quarry index, gripper face, stone side (think()).
         struct Move {
                 int quarry;
                 int face;
@@ -31,7 +31,6 @@ class TakeStoneAction : public VirtualAction {
         static constexpr int kMaxExactPlans = 5; // takes the planner may refuse per round (_take.CANDIDATES)
         static constexpr int kRounds = 2; // take/build rounds per match, as the simulator's CYCLES
 
-        const double OFFSET_TARGET = 100.0; // standoff from the stone before the grab approach (mm)
         int value = 23; // TODO change to be max value of points the opponent can make with 3 stones
         TakeStoneState state;
         unsigned long approachStartTime = 0;
@@ -57,11 +56,7 @@ class TakeStoneAction : public VirtualAction {
         float bestTake(const position_t& from);
         float getBestQuarry(const position_t& from);
         bool retargetQuarry();
-        position_t robotPosSuctionCupOffset(const position_t& stone) const;
-        void bestPositionToTake(const position_t& stone, position_t targets[2]) const; // both approach sides for this face
-        position_t robotTakeOffset(position_t stone, const position_t& from) const; // offset from the stone centre to its face
-        ActuatorFace* getBestPossibleFace();
-        void destinations(bool allowed[GRIPPER_COUNT]);
+            void destinations(bool allowed[GRIPPER_COUNT]);
         bool think();
         double assign(const int order[], int count, int at, position_t pose, bool held[GRIPPER_COUNT],
                       const bool allowed[GRIPPER_COUNT], const Move* previous, Move out[]);

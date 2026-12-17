@@ -49,7 +49,7 @@ bool takeBuildMatch() {
     Robot robot;
     robot.colorTeam = TeamColor::Blue;
     robot.wall1.disabled = robot.wall2.disabled = robot.wall3.disabled = robot.wall4.disabled = false;
-    robot.gate.disabled = true;
+    robot.gate.disabled = robot.tower.disabled = true;
     robot.drive.enable();
     robot.drive.setCoordinates(START_POSITION);
     robot.table.reset();
