@@ -36,9 +36,15 @@ ReturnFSM BuildAction::run() {
     case State::Moving: {
         NavReturn nav = robot.navigation.goTo(target, true);
         if (nav == NavReturn::Error) {
-            LOG_ERROR("Build: navigation to the construction zone failed");
-            reset();
-            return ReturnFSM::Error;
+            // Path to the chosen zone became impossible: look for another one.
+            ++farSideFailures;
+            if (!findBestConstructionZone()) {
+                LOG_ERROR("Build: no reachable construction zone left");
+                reset();
+                return ReturnFSM::Error;
+            }
+            LOG_WARNING("Build: path to zone impossible, retargeting");
+            return ReturnFSM::Working;
         }
         if (nav != NavReturn::Done) return ReturnFSM::Working;
         stop();
@@ -91,6 +97,7 @@ bool BuildAction::stop() {
 void BuildAction::reset() {
     state = State::Moving;
     selectedZone = -1;
+    farSideFailures = 0;
     target = {0, 0, 0};
     bestPathLength = 0;
     step = 0;
@@ -134,55 +141,135 @@ bool BuildAction::findBestConstructionZone() {
     position_t path[1024];
     selectedZone = -1;
     bestPathLength = INFINITY;
+    position_t bestTarget{0, 0, 0};
 
-    if (type == ConstructionType::Tower) {
-        for (int i = 0; i < TOWER_ZONE_COUNT; i++) {
-            towerZone_t* zone = &robot.table.towerZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
-
-            const position_t cand = constructionTarget(zone->pos);
-            double zonePathLength;
-            if (!pathfind(robotPos, cand, path, zonePathLength)) continue;
-
-            const towerZone_t* best = selectedZone < 0 ? nullptr : &robot.table.towerZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
-                target = cand;
+    // Prefer the far end, but only the far corner NEAREST to the robot: if that
+    // one is free and reachable, build there; otherwise give up on the far end
+    // and take the closest reachable zone.
+    auto choose = [&](auto* zones, int count) {
+        double farY = 0.0;
+        bool haveFar = false;
+        for (int i = 0; i < count; i++) {
+            if (zones[i].colorTeam != robot.colorTeam) continue;
+            const double v = side * zones[i].pos.y;
+            if (!haveFar || v > farY) {
+                farY = v;
+                haveFar = true;
             }
         }
-    } else {
-        for (int i = 0; i < WALL_ZONE_COUNT; i++) {
-            wallZone_t* zone = &robot.table.wallZone[i];
-            if (zone->stone_count != 0 || zone->colorTeam != robot.colorTeam) continue;
+        if (!haveFar) return;
 
-            const position_t cand = constructionTarget(zone->pos);
-            double zonePathLength;
-            if (!pathfind(robotPos, cand, path, zonePathLength)) continue;
-
-            const wallZone_t* best = selectedZone < 0 ? nullptr : &robot.table.wallZone[selectedZone];
-            if (best == nullptr || side * zone->pos.y > side * best->pos.y ||
-                (zone->pos.y == best->pos.y && zonePathLength < bestPathLength)) {
-                selectedZone = i;
-                bestPathLength = zonePathLength;
-                target = cand;
+        // Nearest free far-end corner, by straight distance to the robot.
+        int farIdx = -1;
+        double farDist = INFINITY;
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (!z.stones.empty() || z.colorTeam != robot.colorTeam) continue;
+            if (std::fabs(side * z.pos.y - farY) > 1e-6) continue;
+            const double d = std::hypot(z.pos.x - robotPos.x, z.pos.y - robotPos.y);
+            if (d < farDist) {
+                farDist = d;
+                farIdx = i;
             }
         }
-    }
+        if (farIdx >= 0 && farSideFailures < 2) {
+            // Forced: build at the far end. If the planner cannot get there it
+            // says so on the way, and run() retargets from the closest zone.
+            const position_t cand = constructionTarget(zones[farIdx].pos);
+            double len = 0.0;
+            const bool ok = robot.pathfind.plan(robotPos, cand, path, len);
+            selectedZone = farIdx;
+            bestPathLength = ok ? len : std::hypot(cand.x - robotPos.x, cand.y - robotPos.y);
+            bestTarget = cand;
+            return;
+        }
+
+        // Far end not usable: closest reachable free zone.
+        for (int i = 0; i < count; i++) {
+            const auto& z = zones[i];
+            if (!z.stones.empty() || z.colorTeam != robot.colorTeam) continue;
+            const position_t cand = constructionTarget(z.pos);
+            double len = 0.0;
+            if (!robot.pathfind.plan(robotPos, cand, path, len)) continue;
+            if (selectedZone < 0 || len < bestPathLength) {
+                selectedZone = i;
+                bestPathLength = len;
+                bestTarget = cand;
+            }
+        }
+    };
+
+    if (type == ConstructionType::Tower)
+        choose(robot.table.towerZone, TOWER_ZONE_COUNT);
+    else
+        choose(robot.table.wallZone, WALL_ZONE_COUNT);
+
+    if (selectedZone >= 0) target = bestTarget;
     return selectedZone >= 0;
 }
 
+position_t BuildAction::dropPose() const {
+    const position_t p = robot.drive.getPosition();
+    const double faceRad = face->offset.a * DEG_TO_RAD;
+    const double cx = face->offset.x + STONE_CENTER_OFFSET_MM * cos(faceRad);
+    const double cy = face->offset.y + STONE_CENTER_OFFSET_MM * sin(faceRad);
+    const double robotRad = p.a * DEG_TO_RAD;
+    position_t out;
+    out.x = p.x + cx * cos(robotRad) - cy * sin(robotRad);
+    out.y = p.y + cx * sin(robotRad) + cy * cos(robotRad);
+    out.a = normalize_angle(p.a + face->offset.a);
+    return out;
+}
+
 void BuildAction::completeZone() {
-    if (selectedZone < 0) return;
-    if (type == ConstructionType::Tower){
-        robot.table.towerZone[selectedZone].stone_count = 1;
-        robot.table.towerZone[selectedZone].bestConstruction = ConstructionType::Tower;
+    if (selectedZone < 0 || face == nullptr) return;
+    const position_t drop = dropPose();
+    if (type == ConstructionType::Tower) {
+        StoneObject stone = face->stones[0];
+        stone.pos = drop;
+        stone.heightLevel = 0;
+        stone.vertical = true;
+        stone.carrying = false;
+        auto& zone = robot.table.towerZone[selectedZone];
+        zone.stones.assign(1, stone);
+        zone.bestConstruction = ConstructionType::Tower;
+        return;
     }
-    else{
-        robot.table.wallZone[selectedZone].stone_count = 3;
-        robot.table.wallZone[selectedZone].bestConstruction = type;
+
+    auto& zone = robot.table.wallZone[selectedZone];
+    zone.stones.clear();
+    if (type == ConstructionType::Gate) {
+        const double rad = drop.a * DEG_TO_RAD;
+        const double lx = -sin(rad);
+        const double ly = cos(rad);
+        const double offset = STONE_WIDTH / 2.0;
+        for (int i = 0; i < 2; ++i) {
+            StoneObject pillar = face->stones[i];
+            pillar.pos = drop;
+            pillar.pos.x += (i == 0 ? -offset : offset) * lx;
+            pillar.pos.y += (i == 0 ? -offset : offset) * ly;
+            pillar.heightLevel = 0;
+            pillar.vertical = true;
+            pillar.carrying = false;
+            zone.stones.push_back(pillar);
+        }
+        StoneObject lintel = face->stones[2];
+        lintel.pos = drop;
+        lintel.heightLevel = 3;
+        lintel.vertical = false;
+        lintel.carrying = false;
+        zone.stones.push_back(lintel);
+    } else {
+        for (int i = 0; i < 3; ++i) {
+            StoneObject stone = face->stones[i];
+            stone.pos = drop;
+            stone.heightLevel = i;
+            stone.vertical = false;
+            stone.carrying = false;
+            zone.stones.push_back(stone);
+        }
     }
+    zone.bestConstruction = type;
 }
 
 position_t BuildAction::constructionTarget(const position_t& zone) const {
@@ -253,7 +340,7 @@ ReturnFSM BuildAction::runTower() {
 ReturnFSM BuildAction::runGate() {
     switch (step) {
     case 0:
-        if (gate->rotate(1)) 
+        if (gate->rotate(1))
             step++;
         break;
 

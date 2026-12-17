@@ -2,8 +2,10 @@ add_library(pathfind OBJECT)
 
 target_sources(pathfind
     PRIVATE
-        src/pathfind.cpp
-        src/astar.cpp
+        src/geom.cpp
+        src/convexPathfind.cpp
+        src/footprint.cpp
+        src/headingDp.cpp
 )
 
 target_include_directories(pathfind
