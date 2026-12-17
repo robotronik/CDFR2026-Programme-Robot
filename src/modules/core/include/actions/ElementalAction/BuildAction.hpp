@@ -1,10 +1,10 @@
 #pragma once
 #include "actions/VirtualAction.hpp"
+#include "defs/constante.h"
 #include "defs/structs.hpp"
 
 class Robot;
 class ActuatorFace;
-class Gate;
 
 /*
     Builds one construction (wall, tower or gate) in the team's free zone:
@@ -14,7 +14,7 @@ class Gate;
 */
 class BuildAction : public VirtualAction {
     public:
-        BuildAction(Robot& robot, ConstructionType type, ActuatorFace* face);
+        BuildAction(Robot& robot, ConstructionType type);
         ~BuildAction() override = default;
 
         ReturnFSM run() override;
@@ -26,9 +26,10 @@ class BuildAction : public VirtualAction {
 
     private:
         bool constructionNeeded();
+        bool releasable(int f, bool gateNeeded) const;
         bool findBestConstructionZone();
-        // Robot pose that seats the carried construction on the given zone.
-        position_t constructionTarget(const position_t& zone) const;
+        // Robot pose that seats the construction carried by `face` on the given zone.
+        position_t constructionTarget(const position_t& zone, const ActuatorFace* face) const;
         void completeZone();
 
         // Per-construction FSMs, run once the robot has reached the zone.
@@ -37,6 +38,8 @@ class BuildAction : public VirtualAction {
         ReturnFSM runGate();
 
         static constexpr double BACKOFF_DISTANCE_MM = 75.0;
+        // Zones handed to the planner per build (_build.TRIES is 300, but each try here is a full plan).
+        static constexpr int kMaxExactPlans = 5;
         void beginBackoff(); // step back from the construction, then Done next tick
 
         // Outer FSM: drive to the zone, hand over to the construction FSM, then
@@ -49,18 +52,18 @@ class BuildAction : public VirtualAction {
 
         Robot& robot;
         ConstructionType type;
-        ActuatorFace* face;
-        Gate* gate = nullptr;
+        ActuatorFace* faces[GRIPPER_COUNT]; // gate, tower, wall1-4
+        ActuatorFace* face = nullptr; // the face this build releases
 
         State state = State::Moving;
+        int selectedFace = -1; // index into faces
         int selectedZone = -1; // index into wallZone (Wall/Gate) or towerZone (Tower)
-        // Failed attempts at the forced far corner. The first plan happens while the
-        // robot is still moving off the take, so it can fail from a pose the robot
-        // is about to leave; give it a second, then settle for the closest zone
-        // rather than bounce between corners for ever.
-        int farSideFailures = 0;
+        // Zones the navigation refused, per face, skipped until a build succeeds (_build.Build.banned).
+        // Sized for wallZone, the larger zone list.
+        bool refused[GRIPPER_COUNT][WALL_ZONE_COUNT] = {};
+        int failures = 0;
         position_t target{0, 0, 0};
-        double bestPathLength = 0;
+        double bestPathLength = 0; // straight-line estimate (Pathfind::goalCost), no path is planned
 
         int step = 0;
         position_t backoffTarget{0, 0, 0};

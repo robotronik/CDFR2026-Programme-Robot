@@ -42,6 +42,11 @@ class TableState {
         int countMissingTowers();
         int countMissingWalls();
         bool isGateNeeded();
+        // The two walls of a team next to its throne, the only ones the gate goes on (_build.DOOR_WALLS).
+        static bool isDoorWall(int wallIdx) {
+            const int local = wallIdx % (WALL_ZONE_COUNT / 2);
+            return local == 0 || local == WALL_ZONE_COUNT / 2 - 1;
+        }
 
     private:
         Robot& robot_;

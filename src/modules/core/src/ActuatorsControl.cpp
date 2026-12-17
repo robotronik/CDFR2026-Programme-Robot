@@ -260,9 +260,9 @@ bool gripperAvailable(int face, const bool held[GRIPPER_COUNT]) {
     if (face < 0 || face >= GRIPPER_COUNT) return false;
     if (held[face]) return false;
     // Back walls need the gate on the same side loaded first: wall3 (4) needs
-    // the tower (1), wall4 (5) needs the gate (0). y is left-positive.
-    constexpr int kGateLeft = 0;   // gate
-    constexpr int kGateRight = 1;  // tower
+    // the gate (0), wall4 (5) needs the tower (1). y is left-positive.
+    constexpr int kGateRight = 0;  // gate
+    constexpr int kGateLeft = 1;   // tower
     constexpr int kBackRight = 4;  // wall3
     constexpr int kBackLeft = 5;   // wall4
     if (face == kBackRight && !held[kGateRight]) return false;
