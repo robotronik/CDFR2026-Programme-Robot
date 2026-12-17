@@ -31,12 +31,12 @@ class Robot {
         ActuatorsControl actuators;
 
     public:
+        Gate gate;
+        Gate tower;
         Wall wall1;
         Wall wall2;
         Wall wall3;
         Wall wall4;
-        Gate gate1;
-        Gate gate2;
 
         // Match state
         TeamColor colorTeam = TeamColor::None;
@@ -47,9 +47,9 @@ class Robot {
         Navigation navigation;
         ActionFSM actions;
 
-    private:
-        ActuatorFace* actuatorFaces[2];
+        ActuatorFace* actuatorFaces[GRIPPER_COUNT];
 
+    private:
         // Match state machine.
         RobotState currentState = RobotState::Init;
         RobotState nextState = RobotState::Init;

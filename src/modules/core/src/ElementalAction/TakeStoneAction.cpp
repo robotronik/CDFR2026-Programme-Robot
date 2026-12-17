@@ -123,7 +123,7 @@ float TakeStoneAction::bestTake(const position_t& from) {
 
 ReturnFSM TakeStoneAction::run() {
     switch (state) {
-    case TakeStoneState::MOVE1: {
+    case TakeStoneState::APPROACH: {
         NavReturn res1 = robot.navigation.goTo(target, true, false, false);
         switch (res1) {
         case NavReturn::Paused:
@@ -134,40 +134,80 @@ ReturnFSM TakeStoneAction::run() {
             return ReturnFSM::Error;
         case NavReturn::Done:
             approachStartTime = _millis();
-            state = TakeStoneState::MOVE2;
+            state = TakeStoneState::GRAB;
             break;
         case NavReturn::InProcess:
             break;
         }
         break;
     }
-    case TakeStoneState::MOVE2:
+    case TakeStoneState::GRAB: {
+        bool grabbed = false;
         if (_millis() - approachStartTime >= 1500UL) {
-            successManagement();
-            return ReturnFSM::Done;
+            grabbed = true;
+        } else {
+            selected_face->grabStone(); // TODO: implement face selection
+            NavReturn res2 = robot.navigation.goTo(diffPos, false, true, false); // TODO: fast mode
+            switch (res2) {
+            case NavReturn::Paused:
+                LOG_DEBUG("TakeStone: nav is paused");
+                break;
+            case NavReturn::Error:
+                // Contact approach became impossible: go back to searching.
+                if (!retargetQuarry())
+                    return ReturnFSM::Error;
+                state = TakeStoneState::APPROACH;
+                break;
+            case NavReturn::Done:
+                grabbed = true;
+                break;
+            case NavReturn::InProcess:
+                break;
+            }
         }
-        selected_face->grabStone(); // TODO: implement face selection
-        NavReturn res2 = robot.navigation.goTo(diffPos, false, true, true); // TODO: fast mode
-        switch (res2) {
+        if (grabbed) {
+            quarry->stone_count = 0;
+            selected_face->fillStones();
+            LOG_GREEN_INFO("TakeStone: stone grabbed");
+            state = TakeStoneState::BACKOFF;
+        }
+        break;
+    }
+    case TakeStoneState::BACKOFF: {
+        // Back straight out to the approach pose, undoing the forward grab move
+        // so the robot does not clip the wall on the next action.
+        NavReturn res3 = robot.navigation.goTo(target, false, false, false);
+        switch (res3) {
         case NavReturn::Paused:
             LOG_DEBUG("TakeStone: nav is paused");
             break;
         case NavReturn::Error:
-            errorManagement();
-            return ReturnFSM::Error;
         case NavReturn::Done:
-            successManagement();
+            reset();
             return ReturnFSM::Done;
         case NavReturn::InProcess:
             break;
         }
         break;
+    }
     }
     return ReturnFSM::Working;
 }
 
 bool TakeStoneAction::stop() {
     robot.drive.stopMotion();
+    return true;
+}
+
+// The latched target is no longer reachable: search again from where we are.
+// Returns false (after resetting) if no quarry can be reached any more.
+bool TakeStoneAction::retargetQuarry() {
+    LOG_WARNING("TakeStone: path to quarry impossible, searching another target");
+    if (getBestQuarry(robot.drive.getPosition()) < 0) {
+        LOG_ERROR("TakeStone: no reachable quarry left");
+        reset();
+        return false;
+    }
     return true;
 }
 
@@ -178,18 +218,10 @@ bool TakeStoneAction::errorManagement() {
     return true;
 }
 
-bool TakeStoneAction::successManagement() {
-    LOG_GREEN_INFO("TakeStone: arrivé à ", name.c_str());
-    quarry->stone_count = 0;
-    selected_face->fillStones();
-    reset();
-    return true;
-}
-
 void TakeStoneAction::reset() {
-    selected_face = &robot.gate1;
+    selected_face = &robot.gate;
     value = 23; // TODO change to be max value of points the opponent can make with 3 stones
-    state = TakeStoneState::MOVE1;
+    state = TakeStoneState::APPROACH;
     approachStartTime = 0;
     quarry = nullptr;
     target = {0, 0, 0};

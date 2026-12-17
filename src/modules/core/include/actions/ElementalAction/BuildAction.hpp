@@ -27,7 +27,8 @@ class BuildAction : public VirtualAction {
     private:
         bool constructionNeeded();
         bool findBestConstructionZone();
-        bool moveTargetToConstructionPosition();
+        // Robot pose that seats the carried construction on the given zone.
+        position_t constructionTarget(const position_t& zone) const;
         void completeZone();
 
         // Per-construction FSMs, run once the robot has reached the zone.
@@ -35,10 +36,15 @@ class BuildAction : public VirtualAction {
         ReturnFSM runTower();
         ReturnFSM runGate();
 
-        // Outer FSM: drive to the zone, then hand over to the construction FSM.
+        static constexpr double BACKOFF_DISTANCE_MM = 75.0;
+        void beginBackoff(); // step back from the construction, then Done next tick
+
+        // Outer FSM: drive to the zone, hand over to the construction FSM, then
+        // back off so the next action does not start clipped into the build.
         enum class State {
             Moving,
             Building,
+            Backoff,
         };
 
         Robot& robot;
@@ -52,4 +58,5 @@ class BuildAction : public VirtualAction {
         double bestPathLength = 0;
 
         int step = 0;
+        position_t backoffTarget{0, 0, 0};
 };

@@ -55,6 +55,12 @@ const position_t OPPONENT_POS_UNKNOWN = { .x = 3000, .y = 0, .a = 0 };
 #define EV_9_NUM             9
 #define EV_10_NUM            10
 
+// Valid id ranges for the generic /set_pump and /set_ev routes.
+#define PUMP_ID_MIN          PUMP_3_NUM
+#define PUMP_ID_MAX          PUMP_1_NUM
+#define EV_ID_MIN            EV_1_NUM
+#define EV_ID_MAX            EV_10_NUM
+
 
 #define TABLE_X_MAX 1000
 #define TABLE_Y_MAX 1500
@@ -126,3 +132,21 @@ const position_t QUARRY_POSITION[] = {
     position_t{ .x =  500, .y =    0, .a = 270}  // 9
 };
 const int QUARRY_ZONE_COUNT = sizeof(QUARRY_POSITION) / sizeof(position_t);
+
+// Gripper faces in the robot frame (x forward, y left, mm, deg).
+// Ordered gate, tower, then wall1-4.
+const position_t GRIPPER_POSITION[] = {
+    position_t{ .x =  -70, .y = -120, .a = -120}, // gate
+    position_t{ .x =  -70, .y =  120, .a =  120}, // tower
+    position_t{ .x =  142, .y = -165, .a =    0}, // wall1
+    position_t{ .x =  142, .y =  165, .a =    0}, // wall2
+    position_t{ .x = -280, .y = -165, .a =  180}, // wall3
+    position_t{ .x = -280, .y =  165, .a =  180}  // wall4
+};
+const int GRIPPER_COUNT = sizeof(GRIPPER_POSITION) / sizeof(position_t);
+
+// A stone block: 320 mm long along the gripper face, 110 mm wide.
+const double STONE_LENGTH = 320;
+const double STONE_WIDTH = 110;
+// Distance from a gripper face to the centre of the stone it carries.
+const double STONE_CENTER_OFFSET_MM = STONE_WIDTH / 2;
