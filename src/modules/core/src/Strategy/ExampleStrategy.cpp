@@ -77,11 +77,13 @@ void ExampleStrategy::buildPossibleActions() {
 
     //addAction(0.0f, std::make_unique<WaitAction>(400));
     //addAction(1.0f, std::make_unique<CalibrationAction>(robot));
-    addAction(0.5f, std::make_unique<NavHomeAction>(robot));
+    // take -> build -> take -> build -> home: a build (reward >= 6, its points) always beats a take (value / mm, well
+    // under 1), and home beats both once it is available (last 10 s).
+    addAction(100000.0f, std::make_unique<NavHomeAction>(robot));
     addAction(1.0f, std::make_unique<TakeStoneAction>(robot));
-    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Wall, &robot.gate));
-    //addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Tower, &robot.gate)); TODO implement towers
-    //addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Gate, &robot.gate));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Wall));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Tower));
+    addAction(1.0f, std::make_unique<BuildAction>(robot, ConstructionType::Gate));
 }
 
 VirtualAction* ExampleStrategy::tempAction() {
