@@ -13,10 +13,10 @@
 class Robot;
 
 // What an obstacle slot represents, so the JSON export can name it for the
-// display. The construction kinds mirror the wall zones the obstacles come from.
-enum class ObstacleType { Stone,
+// display. A gate is built in a wall zone and is drawn as a wall.
+enum class ObstacleType { QuarryStone,
+                          LooseStone,
                           Wall,
-                          Gate,
                           Tower,
                           Corner,
                           Opponent };
