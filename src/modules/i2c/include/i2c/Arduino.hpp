@@ -8,8 +8,8 @@ public:
     Arduino() = default;
 
     // Opens the I2C link and checks the protocol version. Returns false on
-    // failure; on desktop the Arduino is emulated (no-op success).
-    bool init();
+    // failure. When emulate is true, the Arduino is emulated (no-op success).
+    bool init(bool emulate = false);
 
     // Functions return true if successfully executed
     void enableServos();

@@ -101,6 +101,8 @@ class Robot {
         // Run the test loop instead of the match state machine.
         bool isTestMode = false;
         bool isLidarEnabled = true;
+        bool isMatEnabled = true;
+        bool isCameraEnabled = true;
         bool isEmulatingI2C = false;
 
         // Thread-safe request entry points (called from the API thread) and the

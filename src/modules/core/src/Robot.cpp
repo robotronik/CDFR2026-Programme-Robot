@@ -115,15 +115,19 @@ void Robot::startMatchHardware(position_t startPos) {
     drive.setCoordinates(startPos);
     navigation.goTo(startPos);
     homeActuators();
-    sensor.lidar.startSpin();
-    sensor.cam.start();
+    if (isLidarEnabled)
+        sensor.lidar.startSpin();
+    if (isCameraEnabled)
+        sensor.cam.start();
 }
 
 void Robot::stopMatchHardware() {
     drive.disable();
     actuators.disableActuators();
-    sensor.lidar.stopSpin();
-    sensor.cam.stop();
+    if (isLidarEnabled)
+        sensor.lidar.stopSpin();
+    if (isCameraEnabled)
+        sensor.cam.stop();
 }
 
 void Robot::switchTeamSide(TeamColor color) {
@@ -174,13 +178,13 @@ void Robot::updateTeamStrat() {
 }
 
 bool Robot::startup() {
-    if (!arduino.init()) {
+    if (!arduino.init(isEmulatingI2C)) {
         LOG_ERROR("Arduino init failed");
         return false;
     }
     arduino.RGB_Blinking(255, 0, 0); // Red blinking
 
-    if (!drive.init()) {
+    if (!drive.init(isEmulatingI2C)) {
         LOG_ERROR("Drive init failed");
         return false;
     }
@@ -194,7 +198,7 @@ bool Robot::startup() {
 
     // The mat thread retries in the background until the mat is reachable and is
     // only stopped at exit.
-    if (!sensor.mat.start())
+    if (isMatEnabled && !sensor.mat.start())
         LOG_ERROR("MAT not connected at init, retrying in the background");
 
     drive.reset();
@@ -207,9 +211,12 @@ bool Robot::startup() {
 }
 
 void Robot::shutdown() {
-    sensor.mat.stop();
-    sensor.lidar.Stop();
-    sensor.cam.stop();
+    if (isMatEnabled)
+        sensor.mat.stop();
+    if (isLidarEnabled)
+        sensor.lidar.Stop();
+    if (isCameraEnabled)
+        sensor.cam.stop();
 
     if (!isEmulatingI2C) {
         drive.disable();
@@ -230,14 +237,16 @@ void Robot::shutdown() {
 void Robot::update() {
     drive.update();
     // Feature localiser prior position
-    sensor.cam.setPrior(drive.position);
+    if (isCameraEnabled)
+        sensor.cam.setPrior(drive.position);
 
     if (currentState == RobotState::Init || currentState == RobotState::Fin)
         return;
 
     if (isLidarEnabled)
         pollLidar();
-    pollMat();
+    if (isMatEnabled)
+        pollMat();
 
     // Refresh the planner's world from the sensors every tick.
     pathfind.updateWorld();
