@@ -69,6 +69,7 @@ class ActuatorFace {
         bool disableAllElectro();
         bool dropStone(int index);
         bool dropAllStonesAndWait();
+        bool dropOneStoneAndWait(int index);
         bool rotate(int position);
 
         virtual bool home() = 0;

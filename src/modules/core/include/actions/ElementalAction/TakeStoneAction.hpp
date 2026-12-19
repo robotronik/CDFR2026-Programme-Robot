@@ -29,12 +29,10 @@ class TakeStoneAction : public VirtualAction {
                 Move moves[GRIPPER_COUNT];
         };
         static constexpr int kMaxExactPlans = 5; // takes the planner may refuse per round (_take.CANDIDATES)
-        static constexpr int kRounds = 2; // take/build rounds per match, as the simulator's CYCLES
 
         int value = 23; // TODO change to be max value of points the opponent can make with 3 stones
         TakeStoneState state;
         unsigned long approachStartTime = 0;
-        int rounds = 0; // rounds done this match, kept across reset()
 
         ActuatorFace* faces[GRIPPER_COUNT]; // gate, tower, wall1-4
         Round tour; // chosen by think()
