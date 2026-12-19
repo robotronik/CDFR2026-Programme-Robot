@@ -100,11 +100,11 @@ int TakeStoneAction::bestPositionToTake(const position_t& stone, position_t targ
     const position_t face = robotPosSuctionCupOffset(stone);
 
     targets[0] = face;
-    if (stone.x == 950) {
+    if (stone.x == 945) {
         targets[0].x -= OFFSET_TARGET.x;
         return 1;
     }
-    if (stone.x == -950) {
+    if (stone.x == -945) {
         targets[0].x += OFFSET_TARGET.x;
         return 1;
     } else {
