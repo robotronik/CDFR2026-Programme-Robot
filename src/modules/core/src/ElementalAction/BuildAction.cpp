@@ -98,6 +98,7 @@ void BuildAction::reset() {
     state = State::Moving;
     selectedFace = -1;
     selectedZone = -1;
+    droppedStone = -1;
     failures = 0;
     target = {0, 0, 0};
     bestPathLength = 0;
@@ -227,7 +228,7 @@ void BuildAction::completeZone() {
         for (bool& r : row) r = false;
     const position_t drop = dropPose();
     if (type == ConstructionType::Tower) {
-        StoneObject stone = face->stones[0];
+        StoneObject stone = face->stones[droppedStone >= 0 ? droppedStone : 0];
         stone.pos = drop;
         stone.heightLevel = 0;
         stone.vertical = true;
@@ -310,7 +311,7 @@ ReturnFSM BuildAction::runWall() {
     return ReturnFSM::Working;
 }
 
-// Tower FSM: raise the tower arm, drop the stones, let the air circuit settle.
+// Tower FSM: raise the tower arm, drop one stone, let the air circuit settle.
 // rotate() advances one servo step per call, so it is polled until the arm
 // reports that it has reached the tower position.
 ReturnFSM BuildAction::runTower() {
@@ -321,7 +322,14 @@ ReturnFSM BuildAction::runTower() {
         break;
 
     case 1:
-        if (face->dropAllStonesAndWait()) {
+        if (droppedStone < 0) {
+            for (int i = 0; i < 3; i++)
+                if (face->stones[i].carrying) {
+                    droppedStone = i;
+                    break;
+                }
+        }
+        if (droppedStone >= 0 && face->dropOneStoneAndWait(droppedStone)) {
             completeZone();
             LOG_GREEN_INFO("Build: tower dropped");
             beginBackoff();

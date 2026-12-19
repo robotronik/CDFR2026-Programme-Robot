@@ -393,7 +393,6 @@ ReturnFSM TakeStoneAction::run() {
                 state = TakeStoneState::APPROACH;
                 break;
             }
-            rounds++;
             reset();
             return ReturnFSM::Done;
         case NavReturn::InProcess:
@@ -424,7 +423,6 @@ bool TakeStoneAction::retargetQuarry() {
     legPlanned = false;
     if (++failures > kMaxExactPlans || getBestQuarry(robot.drive.getPosition()) < 0) {
         LOG_ERROR("TakeStone: no reachable quarry left");
-        rounds++; // a failed round counts, so an unreachable table is not retried every tick
         reset();
         return false;
     }
@@ -457,7 +455,6 @@ void TakeStoneAction::reset() {
 
 // Estimates only (Held-Karp, no path planned): run() then drives the round chosen here.
 bool TakeStoneAction::available(float& reward) {
-    if (rounds >= kRounds) return false;
     if (!robot.table.hasAvailableQuarry()) return false;
     hasTour = false; // the round from where the robot is now
     leg = 0;

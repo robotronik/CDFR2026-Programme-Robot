@@ -60,6 +60,7 @@ class BuildAction : public VirtualAction {
         State state = State::Moving;
         int selectedFace = -1; // index into faces
         int selectedZone = -1; // index into wallZone (Wall/Gate) or towerZone (Tower)
+        int droppedStone = -1; // tower stone released by the current drop (one per column)
         // Zones the navigation refused, per face, skipped until a build succeeds (_build.Build.banned).
         // Sized for wallZone, the larger zone list.
         bool refused[GRIPPER_COUNT][WALL_ZONE_COUNT] = {};
