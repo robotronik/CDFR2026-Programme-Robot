@@ -14,9 +14,9 @@
 namespace {
 
 // Pricing a turn as distance when ranking candidate goals: 180 deg of spin is
-// worth roughly 300 mm of driving, so a very close goal that needs a big turn
+// worth roughly 600 mm of driving, so a very close goal that needs a big turn
 // is not falsely cheaper than a slightly farther, already-aligned one.
-constexpr double TURN_MM_PER_DEG = 300.0 / 180.0;
+constexpr double TURN_MM_PER_DEG = 600.0 / 180.0;
 
 // Failure counters for the last plan, reported when no goal is reachable.
 int gFailPlanPath = 0;
