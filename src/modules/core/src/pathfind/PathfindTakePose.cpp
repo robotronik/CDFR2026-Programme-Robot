@@ -20,8 +20,9 @@ void Pathfind::takePoseRefusals(int& offTable, int& unreachable, int& blocked) c
     blocked = refusedBlocked_;
 }
 
-bool Pathfind::takePose(int face, position_t stone, int side, position_t& out, position_t* grabPose) {
-    if (!gripperAvailable(face, grippers_.data())) return false;
+bool Pathfind::takePose(int face, position_t stone, int side, position_t& out, position_t* grabPose,
+                        bool check_available) {
+    if (check_available && !gripperAvailable(face, grippers_.data())) return false;
 
     const position_t& g = GRIPPER_POSITION[face];
     // Heading that rotates the face normal onto the stone's own axis, turned
