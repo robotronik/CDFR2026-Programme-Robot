@@ -30,14 +30,6 @@ inline std::string currentTimeFormatted() {
     return std::string(buffer);
 }
 
-inline void setProgramPriority(int val = 99) // Max priority
-{
-    struct sched_param param;
-    param.sched_priority = val;
-
-    if (sched_setscheduler(0, SCHED_FIFO, &param) == -1) {
-        // TODO it shoud LOG_WARNING Could not set program priority, are you running in SUDO?
-    }
-}
+void setProgramPriority(int val = 99); // Max priority
 
 #endif //UTILS_H
