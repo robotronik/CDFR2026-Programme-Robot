@@ -19,14 +19,22 @@ constexpr int kWide = 20; // Held-Karp rounds handed to the face assignment (_ta
 constexpr double kAlignedMm = 5.0; // off-line tolerance of two stones taken by the faces of a pair (_take.ALIGNED)
 constexpr double kAdjacentMm = 520.0; // pairs only between neighbouring quarries (_take.ADJACENT, quick pass)
 constexpr double kPenaltyMm = 750.0; // _take.PENALTY: 1 s at the simulator's 750 mm/s, per COSTLY quarry
-constexpr double kReachMm = 200.0; // a side is usable when the robot stays this far onto the table
 constexpr double kInf = 1e18;
 
 // Held-Karp tables, (subset, last): fixed size, refilled per decision.
 double hkCost[1 << QUARRY_ZONE_COUNT][QUARRY_ZONE_COUNT];
 signed char hkPrev[1 << QUARRY_ZONE_COUNT][QUARRY_ZONE_COUNT];
-// First take of a round whose body fits on the real table now (Pathfind::takePose), refilled per decision.
-bool enterable[QUARRY_ZONE_COUNT][GRIPPER_COUNT][2];
+
+// Every way a quarry can be taken this decision (face and side), with its take pose.
+struct TakeWay {
+    bool valid = false;
+    position_t pose{};
+};
+TakeWay ways[QUARRY_ZONE_COUNT][GRIPPER_COUNT][2];
+
+double distance(const position_t& a, const position_t& b) {
+    return position_distance(a, b);
+}
 
 double msSince(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
@@ -37,7 +45,7 @@ bool aligned(const position_t& a, const position_t& b) {
     const double r = a.a * DEG_TO_RAD; // a quarry's angle is its face normal: the line runs across it
     return std::fabs(std::remainder(a.a - b.a, 180.0)) < 1e-6 &&
            std::fabs((b.x - a.x) * cos(r) + (b.y - a.y) * sin(r)) < kAlignedMm &&
-           hypot(b.x - a.x, b.y - a.y) <= kAdjacentMm;
+           distance(b, a) <= kAdjacentMm;
 }
 
 // The simulator's stocks 1 and 5 (_take.COSTLY), mirrored for yellow.
@@ -92,7 +100,7 @@ void TakeStoneAction::destinations(bool allowed[GRIPPER_COUNT]) {
 // _take.assign, quick pass: per stone the best-ranked face of the first group of tries that leads to a full round.
 double TakeStoneAction::assign(const int order[], int count, int at, position_t pose, bool held[GRIPPER_COUNT],
                                const bool allowed[GRIPPER_COUNT], const Move* previous, Move out[]) {
-    if (at == count) return Pathfind::goalCost(hypot(home.x - pose.x, home.y - pose.y), pose.a, home.a);
+    if (at == count) return Pathfind::goalCost(distance(pose, home), pose.a, home.a);
 
     const int q = order[at];
     const position_t& stone = robot.table.quarry[q].stones[0].pos;
@@ -109,24 +117,15 @@ double TakeStoneAction::assign(const int order[], int count, int at, position_t 
         return -1;
     };
 
-    // A side is usable when the robot taking it stays on the table (the quarries on a border have one).
-    bool side[2];
-    for (int s = 0; s < 2; s++) {
-        const double back = (stone.a + (s ? 0.0 : 180.0)) * DEG_TO_RAD;
-        side[s] = std::fabs(stone.x + kReachMm * cos(back)) < TABLE_X_MAX &&
-                  std::fabs(stone.y + kReachMm * sin(back)) < TABLE_Y_MAX;
-    }
-
     // _take.cup_tries: the previous face's twin on the same side, then a free pair, then every free face.
     Move tries[3][2 * GRIPPER_COUNT];
     int sizes[3] = {0, 0, 0};
     const int previousTwin = previous ? twin(previous->face) : -1;
-    if (previousTwin >= 0 && side[previous->side]) tries[0][sizes[0]++] = {q, previousTwin, previous->side};
+    if (previousTwin >= 0) tries[0][sizes[0]++] = {q, previousTwin, previous->side};
     int lead = -1;
     for (int f = 0; f < GRIPPER_COUNT && lead < 0; f++)
         if (usable(f) && twin(f) >= 0) lead = f;
     for (int s = 0; s < 2; s++) {
-        if (!side[s]) continue;
         if (next && lead >= 0) {
             tries[1][sizes[1]++] = {q, lead, s};
             tries[1][sizes[1]++] = {q, twin(lead), s};
@@ -137,12 +136,14 @@ double TakeStoneAction::assign(const int order[], int count, int at, position_t 
 
     for (int g = 0; g < 3; g++) {
         int pick = -1, pickRank = 0;
-        double pickCost = kInf, pickHeading = 0.0;
+        double pickCost = kInf;
+        position_t pickPose{};
         for (int i = 0; i < sizes[g]; i++) {
             const Move& m = tries[g][i];
-            if (refused[q][m.face][m.side] || (at == 0 && !enterable[q][m.face][m.side])) continue;
-            const double heading = normalize_angle(stone.a + (m.side ? 180.0 : 0.0) - GRIPPER_POSITION[m.face].a);
-            const double cost = Pathfind::goalCost(hypot(stone.x - pose.x, stone.y - pose.y), pose.a, heading);
+            const TakeWay& way = ways[q][m.face][m.side];
+            if (refused[q][m.face][m.side] || !way.valid) continue;
+            const double heading = way.pose.a;
+            const double cost = Pathfind::goalCost(distance(pose, way.pose), pose.a, heading);
             // _take.cup_rank: the free twin on the side of the next stone (the pair slides to it), then a lone stone
             // that does not spoil a free pair, then the cheapest.
             held[m.face] = true;
@@ -160,14 +161,14 @@ double TakeStoneAction::assign(const int order[], int count, int at, position_t 
                 pick = i;
                 pickRank = rank;
                 pickCost = cost;
-                pickHeading = heading;
+                pickPose = way.pose;
             }
         }
         if (pick < 0) continue;
 
         const Move chosen = tries[g][pick];
         held[chosen.face] = true;
-        const double rest = assign(order, count, at + 1, position_t{stone.x, stone.y, pickHeading}, held, allowed, &chosen, out);
+        const double rest = assign(order, count, at + 1, pickPose, held, allowed, &chosen, out);
         held[chosen.face] = false;
         if (rest >= kInf) continue;
         out[at] = chosen;
@@ -194,20 +195,36 @@ bool TakeStoneAction::think() {
     robot.gripperHeld(held);
     int freeFaces = 0;
     for (bool a : allowed) freeFaces += a;
-    // A first take the body cannot fit (a neighbour stack in the way) would only cost an exact plan to refuse.
-    for (int i = 0; i < n; i++)
+    // Every way each quarry can be taken this decision, with its real take pose.
+    for (int i = 0; i < n; i++) {
+        const int q = stocks[i];
+        const position_t& stone = robot.table.quarry[q].stones[0].pos;
         for (int f = 0; f < GRIPPER_COUNT; f++)
             for (int s = 0; s < 2; s++) {
+                ways[q][f][s] = {};
+                if (!allowed[f]) continue;
                 position_t pose;
-                enterable[stocks[i]][f][s] = allowed[f] && robot.pathfind.takePose(f, robot.table.quarry[stocks[i]].stones[0].pos, s, pose);
+                if (robot.pathfind.takePose(f, stone, s, pose, nullptr, false))
+                    ways[q][f][s] = {true, pose};
             }
+    }
 
     double d[QUARRY_ZONE_COUNT][QUARRY_ZONE_COUNT];
     for (int i = 0; i < n; i++)
         for (int j = 0; j < n; j++) {
-            const position_t& a = robot.table.quarry[stocks[i]].stones[0].pos;
-            const position_t& b = robot.table.quarry[stocks[j]].stones[0].pos;
-            d[i][j] = hypot(b.x - a.x, b.y - a.y);
+            double best = kInf;
+            for (int f1 = 0; f1 < GRIPPER_COUNT; f1++)
+                for (int s1 = 0; s1 < 2; s1++) {
+                    const TakeWay& a = ways[stocks[i]][f1][s1];
+                    if (!a.valid) continue;
+                    for (int f2 = 0; f2 < GRIPPER_COUNT; f2++)
+                        for (int s2 = 0; s2 < 2; s2++) {
+                            const TakeWay& b = ways[stocks[j]][f2][s2];
+                            if (!b.valid) continue;
+                            best = std::min(best, distance(a.pose, b.pose));
+                        }
+                }
+            d[i][j] = best;
         }
 
     // A stone no face can take makes every round holding it fail: one stone fewer.
@@ -220,8 +237,14 @@ bool TakeStoneAction::think() {
         for (int m = 0; m < full; m++)
             for (int l = 0; l < n; l++) hkCost[m][l] = kInf;
         for (int i = 0; i < n; i++) {
-            const position_t& p = robot.table.quarry[stocks[i]].stones[0].pos;
-            hkCost[1 << i][i] = hypot(p.x - from.x, p.y - from.y);
+            double best = kInf;
+            for (int f = 0; f < GRIPPER_COUNT; f++)
+                for (int s = 0; s < 2; s++) {
+                    const TakeWay& way = ways[stocks[i]][f][s];
+                    if (way.valid)
+                        best = std::min(best, distance(from, way.pose));
+                }
+            hkCost[1 << i][i] = best;
             hkPrev[1 << i][i] = -1;
         }
         for (int m = 1; m < full; m++) {
@@ -250,8 +273,14 @@ bool TakeStoneAction::think() {
             if (__builtin_popcount(m) != k) continue;
             for (int l = 0; l < n; l++) {
                 if (hkCost[m][l] >= kInf) continue;
-                const position_t& p = robot.table.quarry[stocks[l]].stones[0].pos;
-                const double c = hkCost[m][l] + hypot(home.x - p.x, home.y - p.y);
+                double homeDistance = kInf;
+                for (int f = 0; f < GRIPPER_COUNT; f++)
+                    for (int s = 0; s < 2; s++) {
+                        const TakeWay& way = ways[stocks[l]][f][s];
+                        if (way.valid)
+                            homeDistance = std::min(homeDistance, distance(way.pose, home));
+                    }
+                const double c = hkCost[m][l] + homeDistance;
                 if (wideCount == kWide && c >= wide[kWide - 1].cost) continue;
                 int slot = std::min(wideCount, kWide - 1);
                 for (; slot > 0 && wide[slot - 1].cost > c; slot--) wide[slot] = wide[slot - 1];
@@ -306,7 +335,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
         }
         selected_face = faces[m.face];
         quarry = &robot.table.quarry[m.quarry];
-        return (float)Pathfind::goalCost(hypot(target.x - from.x, target.y - from.y), from.a, target.a);
+        return (float)Pathfind::goalCost(distance(from, target), from.a, target.a);
     }
 }
 

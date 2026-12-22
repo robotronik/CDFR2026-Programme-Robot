@@ -194,7 +194,7 @@ bool BuildAction::findBestConstructionZone() {
                 position_t zonePos = pos;
                 zonePos.a = normalize_angle(zonePos.a + 180.0 * flip);
                 const position_t cand = constructionTarget(zonePos, faces[f]);
-                const double est = Pathfind::goalCost(std::hypot(cand.x - robotPos.x, cand.y - robotPos.y), robotPos.a, cand.a);
+                const double est = Pathfind::goalCost(position_distance(cand, robotPos), robotPos.a, cand.a);
                 if (est < bestPathLength) {
                     bestPathLength = est;
                     selectedFace = f;
