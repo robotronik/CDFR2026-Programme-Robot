@@ -492,6 +492,10 @@ bool TakeStoneAction::available(float& reward) {
     if (!robot.table.hasAvailableQuarry()) return false;
     hasTour = false; // the round from where the robot is now
     leg = 0;
+    // Retry every take every decision: a temporary blocker (e.g. the opponent) may have moved.
+    for (auto& faceSides : refused)
+        for (auto& sides : faceSides)
+            sides[0] = sides[1] = false;
     float dist = bestTake(robot.drive.getPosition());
     if (dist != -1) {
         reward = value / dist;
