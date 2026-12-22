@@ -33,7 +33,7 @@ class Robot {
 
     public:
         Gate gate;
-        Gate tower;
+        Tower tower;
         Wall wall1;
         Wall wall2;
         Wall wall3;

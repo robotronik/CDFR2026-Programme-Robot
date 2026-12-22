@@ -259,8 +259,13 @@ void BuildAction::completeZone() {
             for (bool& r : zoneRow) r = false;
     const position_t drop = dropPose();
     if (type == ConstructionType::Tower) {
-        StoneObject stone = face->stones[droppedStone >= 0 ? droppedStone : 0];
+        const int slot = droppedStone >= 0 ? droppedStone : 0;
+        StoneObject stone = face->stones[slot];
         stone.pos = drop;
+        const position_t carriedOffset = face->stoneOffsets[slot];
+        const double robotRad = robot.drive.position.a * DEG_TO_RAD;
+        stone.pos.x += carriedOffset.x * cos(robotRad) - carriedOffset.y * sin(robotRad);
+        stone.pos.y += carriedOffset.x * sin(robotRad) + carriedOffset.y * cos(robotRad);
         stone.heightLevel = 0;
         stone.vertical = true;
         stone.carrying = false;

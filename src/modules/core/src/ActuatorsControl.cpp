@@ -257,9 +257,54 @@ bool ActuatorFace::rotate(int position) {
     if (!rotationDone || !armDone) return false;
 
     // Finish at the target, otherwise advance one step toward it.
-    if (atTarget) return true;
+    if (atTarget) {
+        if (position == 1)
+            shapeCarriedStones();
+        return true;
+    }
     rotateSequenceStep += position == 1 ? 1 : -1;
     return false;
+}
+
+static position_t faceTangent(const position_t& face) {
+    const double rad = face.a * DEG_TO_RAD;
+    return position_t{-sin(rad), cos(rad), 0.0};
+}
+
+void Tower::shapeCarriedStones() {
+    // A tower load carries three separate pillars (one per tower zone): lay them
+    // out side by side, standing on their edge.
+    const position_t tangent = faceTangent(offset);
+    int count = 0;
+    for (int i = 0; i < 3; ++i)
+        if (stones[i].carrying) ++count;
+    int index = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (!stones[i].carrying) continue;
+        const double along = (index - (count - 1) * 0.5) * STONE_WIDTH;
+        stones[i].vertical = true;
+        stones[i].heightLevel = 0;
+        stoneOffsets[i] = position_t{tangent.x * along, tangent.y * along, 0.0};
+        ++index;
+    }
+}
+
+void Gate::shapeCarriedStones() {
+    // Door load: two vertical pillars side by side, lintel on top at level 3.
+    const position_t tangent = faceTangent(offset);
+    for (int i = 0; i < 3; ++i) {
+        if (!stones[i].carrying) continue;
+        if (i < 2) {
+            const double along = (i == 0 ? -0.5 : 0.5) * STONE_WIDTH;
+            stones[i].vertical = true;
+            stones[i].heightLevel = 0;
+            stoneOffsets[i] = position_t{tangent.x * along, tangent.y * along, 0.0};
+        } else {
+            stones[i].vertical = false;
+            stones[i].heightLevel = 3;
+            stoneOffsets[i] = position_t{0.0, 0.0, 0.0};
+        }
+    }
 }
 
 // ------------------------------------------------------
