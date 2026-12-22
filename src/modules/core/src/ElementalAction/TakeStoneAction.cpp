@@ -36,6 +36,11 @@ double distance(const position_t& a, const position_t& b) {
     return position_distance(a, b);
 }
 
+// Straight-line estimate with the same turn pricing as Pathfind::goalCost.
+double straightCost(const position_t& from, const position_t& to) {
+    return Pathfind::goalCost(distance(from, to), from.a, to.a);
+}
+
 double msSince(std::chrono::steady_clock::time_point t) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 }
@@ -100,7 +105,7 @@ void TakeStoneAction::destinations(bool allowed[GRIPPER_COUNT]) {
 // _take.assign, quick pass: per stone the best-ranked face of the first group of tries that leads to a full round.
 double TakeStoneAction::assign(const int order[], int count, int at, position_t pose, bool held[GRIPPER_COUNT],
                                const bool allowed[GRIPPER_COUNT], const Move* previous, Move out[]) {
-    if (at == count) return Pathfind::goalCost(distance(pose, home), pose.a, home.a);
+    if (at == count) return straightCost(pose, home);
 
     const int q = order[at];
     const position_t& stone = robot.table.quarry[q].stones[0].pos;
@@ -143,7 +148,7 @@ double TakeStoneAction::assign(const int order[], int count, int at, position_t 
             const TakeWay& way = ways[q][m.face][m.side];
             if (refused[q][m.face][m.side] || !way.valid) continue;
             const double heading = way.pose.a;
-            const double cost = Pathfind::goalCost(distance(pose, way.pose), pose.a, heading);
+            const double cost = straightCost(pose, way.pose);
             // _take.cup_rank: the free twin on the side of the next stone (the pair slides to it), then a lone stone
             // that does not spoil a free pair, then the cheapest.
             held[m.face] = true;
@@ -221,7 +226,7 @@ bool TakeStoneAction::think() {
                         for (int s2 = 0; s2 < 2; s2++) {
                             const TakeWay& b = ways[stocks[j]][f2][s2];
                             if (!b.valid) continue;
-                            best = std::min(best, distance(a.pose, b.pose));
+                            best = std::min(best, straightCost(a.pose, b.pose));
                         }
                 }
             d[i][j] = best;
@@ -242,7 +247,7 @@ bool TakeStoneAction::think() {
                 for (int s = 0; s < 2; s++) {
                     const TakeWay& way = ways[stocks[i]][f][s];
                     if (way.valid)
-                        best = std::min(best, distance(from, way.pose));
+                        best = std::min(best, straightCost(from, way.pose));
                 }
             hkCost[1 << i][i] = best;
             hkPrev[1 << i][i] = -1;
@@ -278,7 +283,7 @@ bool TakeStoneAction::think() {
                     for (int s = 0; s < 2; s++) {
                         const TakeWay& way = ways[stocks[l]][f][s];
                         if (way.valid)
-                            homeDistance = std::min(homeDistance, distance(way.pose, home));
+                            homeDistance = std::min(homeDistance, straightCost(way.pose, home));
                     }
                 const double c = hkCost[m][l] + homeDistance;
                 if (wideCount == kWide && c >= wide[kWide - 1].cost) continue;
@@ -335,7 +340,7 @@ float TakeStoneAction::getBestQuarry(const position_t& from) {
         }
         selected_face = faces[m.face];
         quarry = &robot.table.quarry[m.quarry];
-        return (float)Pathfind::goalCost(distance(from, target), from.a, target.a);
+        return (float)straightCost(from, target);
     }
 }
 
