@@ -1,6 +1,13 @@
 #include "lidar/Lidar.hpp"
+
+#include <rplidar.h>
+
 #include <iterator> // std::size
 #include <vector>
+
+#include "utils/utils.h" // delay()
+
+using namespace sl;
 
 static bool checkSLAMTECLIDARHealth(ILidarDriver * drv);
 

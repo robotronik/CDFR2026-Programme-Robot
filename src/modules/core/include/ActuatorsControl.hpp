@@ -42,17 +42,21 @@ class ActuatorFace {
         virtual ~ActuatorFace() = default;
 
         StoneObject stones[3]; // carrying marks a stone present on the face
+        position_t stoneOffsets[3] = {}; // robot-frame layout offsets, set when a build rotates
         bool disabled = false; // true when the face has no actuator wired (skip it)
         position_t offset;
         void setStone(int index, bool value) { stones[index].carrying = value; }
         void clearStones() {
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 3; i++) {
                 stones[i].carrying = false;
+                stoneOffsets[i] = {0.0, 0.0, 0.0};
+            }
         }
         void fillStones() {
             for (int i = 0; i < 3; i++) {
                 stones[i] = StoneObject{};
                 stones[i].carrying = true;
+                stoneOffsets[i] = {0.0, 0.0, 0.0};
             }
         }
         bool hasAnyStone() const {
@@ -69,9 +73,11 @@ class ActuatorFace {
         bool disableAllElectro();
         bool dropStone(int index);
         bool dropAllStonesAndWait();
+        bool dropOneStoneAndWait(int index);
         bool rotate(int position);
 
         virtual bool home() = 0;
+        virtual void shapeCarriedStones() {}
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
@@ -97,6 +103,7 @@ class Tower : public ActuatorFace {
         Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
             : ActuatorFace(idx, offset, actuators) {}
         bool home() override;
+        void shapeCarriedStones() override;
 };
 
 class Gate : public ActuatorFace {
@@ -104,4 +111,5 @@ class Gate : public ActuatorFace {
         Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
             : ActuatorFace(idx, offset, actuators) {}
         bool home() override;
+        void shapeCarriedStones() override;
 };

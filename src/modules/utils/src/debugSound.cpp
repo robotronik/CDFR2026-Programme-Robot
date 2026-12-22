@@ -5,12 +5,14 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <string>
+
 #include "utils/logger.hpp"
 
 namespace debugSound {
 
-void play(const std::string& name) {
-    const std::string path = "data/sounds/" + name;
+void play(const char* name) {
+    const std::string path = std::string("data/sounds/") + name;
     if (access(path.c_str(), R_OK) != 0) {
         LOG_WARNING("Debug sound not found: ", path);
         return;

@@ -45,7 +45,8 @@ class Pathfind {
         // Drive cost used to rank goals: length plus the spin to the goal heading.
         static double goalCost(double length, double startHeading, double goalHeading);
 
-        bool takePose(int face, position_t stone, int side, position_t& out);
+        bool takePose(int face, position_t stone, int side, position_t& out,
+                      position_t* grab = nullptr, bool check_available = true);
         void resetTakePoseRefusals() const;
         void takePoseRefusals(int& offTable, int& unreachable, int& blocked) const;
 

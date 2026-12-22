@@ -2,6 +2,7 @@ add_library(utils OBJECT)
 
 target_sources(utils
     PRIVATE
+        src/utils.cpp
         src/logger.cpp
         src/debugSound.cpp
 )
