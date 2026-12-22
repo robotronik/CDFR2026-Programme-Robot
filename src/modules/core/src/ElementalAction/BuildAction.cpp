@@ -37,9 +37,10 @@ ReturnFSM BuildAction::run() {
         NavReturn nav = robot.navigation.goTo(target, true);
         if (nav == NavReturn::Error) {
             // Path to the chosen zone became impossible: the next one by estimate.
-            refused[selectedFace][selectedZone] = true;
+            refused[selectedFace][selectedZone][selectedFlip] = true;
             if (++failures >= kMaxExactPlans || !findBestConstructionZone()) {
                 LOG_ERROR("Build: no reachable construction zone left");
+                retryAtMs = _millis() + kRetryAfterMs;
                 reset();
                 return ReturnFSM::Error;
             }
@@ -98,6 +99,7 @@ void BuildAction::reset() {
     state = State::Moving;
     selectedFace = -1;
     selectedZone = -1;
+    selectedFlip = 0;
     droppedStone = -1;
     failures = 0;
     target = {0, 0, 0};
@@ -112,8 +114,11 @@ bool BuildAction::available(float& reward) {
         reward = 0.0f;
         return false;
     }
-    // Gain first (gate 20, wall 8, tower 6 points), then the nearest (_build.choices).
-    reward = static_cast<float>(static_cast<int>(type)) + 1.0f / (1.0f + static_cast<float>(bestPathLength));
+    // Build order: highest zone first (y max to y min), then gate > wall > tower, then nearest.
+    const double zoneY = type == ConstructionType::Tower ? robot.table.towerZone[selectedZone].pos.y
+                                                         : robot.table.wallZone[selectedZone].pos.y;
+    reward = static_cast<float>((zoneY + 2000.0) * 100.0) + static_cast<float>(static_cast<int>(type)) +
+             1.0f / (1.0f + static_cast<float>(bestPathLength));
     return true;
 }
 
@@ -154,9 +159,28 @@ bool BuildAction::releasable(int f, bool gateNeeded) const {
     }
 }
 
-// The nearest free zone by estimate (Pathfind::goalCost on the straight line), over every stack this build may
+// The free zone highest in y first (y max to y min, then nearest by estimate) over every stack this build may
 // release; no path is planned here (_build.choices).
 bool BuildAction::findBestConstructionZone() {
+    // Another take/build changed the carried faces or the built zones: zones
+    // refused before get another chance now that the footprint differs.
+    unsigned mask = 0;
+    for (int f = 0; f < GRIPPER_COUNT; f++)
+        if (faces[f]->hasAnyStone()) mask |= 1u << f;
+    unsigned wallCount = 0, towerCount = 0;
+    for (const wallZone_t& z : robot.table.wallZone)
+        wallCount += !z.stones.empty() && z.colorTeam == robot.colorTeam;
+    for (const towerZone_t& z : robot.table.towerZone)
+        towerCount += !z.stones.empty() && z.colorTeam == robot.colorTeam;
+    const unsigned sig = mask | (wallCount << 6) | (towerCount << 10);
+    const bool retry = retryAtMs != 0 && _millis() >= retryAtMs;
+    if (sig != heldMask || retry) {
+        heldMask = sig;
+        retryAtMs = 0;
+        for (auto& faceRow : refused)
+            for (auto& zoneRow : faceRow)
+                for (bool& r : zoneRow) r = false;
+    }
     const position_t robotPos = robot.drive.getPosition();
     const bool gateNeeded = robot.table.isGateNeeded();
     // While the gate stack waits, no wall takes the last free door wall and no tower the round zone next to a free
@@ -173,6 +197,7 @@ bool BuildAction::findBestConstructionZone() {
     selectedFace = -1;
     selectedZone = -1;
     bestPathLength = INFINITY;
+    double bestZoneY = -INFINITY;
     for (int f = 0; f < GRIPPER_COUNT; f++) {
         if (!releasable(f, gateNeeded)) continue;
         for (int i = 0; i < count; i++) {
@@ -180,7 +205,7 @@ bool BuildAction::findBestConstructionZone() {
             const bool empty = tower ? robot.table.towerZone[i].stones.empty()
                                      : robot.table.wallZone[i].stones.empty();
             const TeamColor color = tower ? robot.table.towerZone[i].colorTeam : robot.table.wallZone[i].colorTeam;
-            if (!empty || color != robot.colorTeam || refused[f][i]) continue;
+            if (!empty || color != robot.colorTeam) continue;
             const bool door = !tower && TableState::isDoorWall(i);
             if (type == ConstructionType::Gate && !door) continue;
             if (type == ConstructionType::Wall && gateWaits && door && freeDoors <= 1) continue;
@@ -191,14 +216,18 @@ bool BuildAction::findBestConstructionZone() {
             // stone stack, vertical tower stone), so try approaching from both
             // sides before declaring the zone unreachable.
             for (int flip = 0; flip < 2; flip++) {
+                if (refused[f][i][flip]) continue;
                 position_t zonePos = pos;
                 zonePos.a = normalize_angle(zonePos.a + 180.0 * flip);
                 const position_t cand = constructionTarget(zonePos, faces[f]);
                 const double est = Pathfind::goalCost(position_distance(cand, robotPos), robotPos.a, cand.a);
-                if (est < bestPathLength) {
+                // Build from y max to y min so a construction never blocks the approach to a zone above it.
+                if (pos.y > bestZoneY + 1e-6 || (std::fabs(pos.y - bestZoneY) <= 1e-6 && est < bestPathLength)) {
+                    bestZoneY = pos.y;
                     bestPathLength = est;
                     selectedFace = f;
                     selectedZone = i;
+                    selectedFlip = flip;
                     target = cand;
                 }
             }
@@ -224,8 +253,10 @@ position_t BuildAction::dropPose() const {
 void BuildAction::completeZone() {
     if (selectedZone < 0 || face == nullptr) return;
     // The table changed: the zones refused so far get another chance.
-    for (auto& row : refused)
-        for (bool& r : row) r = false;
+    retryAtMs = 0;
+    for (auto& faceRow : refused)
+        for (auto& zoneRow : faceRow)
+            for (bool& r : zoneRow) r = false;
     const position_t drop = dropPose();
     if (type == ConstructionType::Tower) {
         StoneObject stone = face->stones[droppedStone >= 0 ? droppedStone : 0];
