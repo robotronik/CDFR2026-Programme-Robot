@@ -93,7 +93,11 @@ Pathfind::GoalPlan Pathfind::planOneGoal(const position_t& start, const position
         input_.margin = 0.0;
         const pf::Polygon foot = attemptShape(kind, goal.a);
         input_.robot = planner::offset_polygon(foot, attemptOffset(kind, extra));
-        input_.robot_contact = planner::offset_polygon(foot, 0.0);
+        // Contact only exempts the chassis: carried stones may reach into the
+        // notch between them, and the heading DP still checks every part
+        // against the target stone before accepting the path.
+        input_.robot_contact =
+            planner::rotate_polygon(pf::buildChassisPolygon(), goal.a);
         pf::PlanOutput attemptPlan = planner::plan_path(input_);
 
         if (!attemptPlan.found || attemptPlan.point_count <= 0) {

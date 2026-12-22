@@ -73,19 +73,28 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
     // rigid stones side by side is a legal pose - so this is a contact test, not
     // the driving clearance used along the path.
     constexpr double kTakeClearance = 0.0; // the grabbed stone may be touched
-    std::vector<pf::Polygon> parts;
+    std::vector<pf::Polygon> rotatedParts;
+    rotatedParts.reserve(footprint_.parts.size());
     for (const pf::Polygon& part : footprint_.parts)
-        parts.push_back(planner::rotate_polygon(part, theta));
+        rotatedParts.push_back(planner::rotate_polygon(part, theta));
+    auto placeParts = [&](const pf::Vec& p) {
+        std::vector<pf::Polygon> placedParts = rotatedParts;
+        for (pf::Polygon& placed : placedParts) {
+            for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
+            placed.finalize();
+        }
+        return placedParts;
+    };
+    auto minPartGap = [](const std::vector<pf::Polygon>& parts, const pf::Polygon& obstacle) {
+        double gap = planner::kInf;
+        for (const pf::Polygon& part : parts)
+            gap = std::min(gap, planner::sat_gap(part, obstacle));
+        return gap;
+    };
     double standoff = kTakeStandoff;
     for (int attempt = 0; attempt < 4; ++attempt) {
         const pf::Vec p = grab + back * standoff;
-        double gap = planner::kInf;
-        for (const pf::Polygon& rotated : parts) {
-            pf::Polygon placed = rotated;
-            for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
-            placed.finalize();
-            gap = std::min(gap, planner::sat_gap(placed, stonePoly));
-        }
+        const double gap = minPartGap(placeParts(p), stonePoly);
         if (gap >= kTakeClearance) break;
         standoff += kTakeClearance - gap;
     }
@@ -99,18 +108,11 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
     // same cluster can sit where the body would go, and the planner can never
     // reach a goal like that.
     {
-        const pf::Vec p = grab + back * kTakeStandoff;
+        const std::vector<pf::Polygon> placedParts = placeParts(grab + back * kTakeStandoff);
         for (int j = 0; j < input_.obstacle_count; ++j) {
             const pf::Polygon& ob = input_.obstacles[j].poly;
             if (pf::sameShape(ob, stonePoly)) continue; // the target, handled above
-            double gap = planner::kInf;
-            for (const pf::Polygon& rotated : parts) {
-                pf::Polygon placed = rotated;
-                for (int k = 0; k < placed.n; ++k) placed.pts[k] = placed.pts[k] + p;
-                placed.finalize();
-                gap = std::min(gap, planner::sat_gap(placed, ob));
-            }
-            if (gap < 0.0) {
+            if (minPartGap(placedParts, ob) < 0.0) {
                 ++refusedBlocked_;
                 return false;
             }
