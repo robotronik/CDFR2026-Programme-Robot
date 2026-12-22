@@ -123,12 +123,12 @@ bool test_pathfind() {
     }
 
     // Goal ranking must price the turn: a close goal needing a big spin must
-    // not beat a slightly farther, already-aligned one. 180 deg ~= 300 mm.
+    // not beat a slightly farther, already-aligned one. 180 deg ~= 600 mm.
     {
-        const double kPerDeg = 300.0 / 180.0;
-        const double closeBigTurn = Pathfind::goalCost(100.0, 0.0, 180.0); // 100 + 300
+        const double kPerDeg = 600.0 / 180.0;
+        const double closeBigTurn = Pathfind::goalCost(100.0, 0.0, 180.0); // 100 + 600
         const double farAligned = Pathfind::goalCost(250.0, 0.0, 0.0);     // 250
-        const double farBigTurn = Pathfind::goalCost(400.0, 0.0, 180.0);   // 400 + 300
+        const double farBigTurn = Pathfind::goalCost(400.0, 0.0, 180.0);   // 400 + 600
         if (!(closeBigTurn > farAligned) || !(farBigTurn > farAligned)) {
             LOG_ERROR("Pathfind test: turn cost did not penalise the big turn");
             ok = false;
