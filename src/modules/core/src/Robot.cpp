@@ -58,7 +58,8 @@ Robot::Robot()
       wall4(IDX_WALL4, GRIPPER_POSITION[5], actuators),
       table(*this),
       navigation(*this),
-      actions(*this) {
+      actions(*this),
+      pathfind(*this) {
     // Order matches GRIPPER_POSITION: gate, tower, then wall1-4.
     actuatorFaces[0] = &gate;
     actuatorFaces[1] = &tower;
@@ -66,7 +67,7 @@ Robot::Robot()
     actuatorFaces[3] = &wall2;
     actuatorFaces[4] = &wall3;
     actuatorFaces[5] = &wall4;
-    // Only gate is wired on this robot
+    // Only the gate is wired on this robot
     wall1.disabled = true;
     wall2.disabled = true;
     wall3.disabled = true;
@@ -75,6 +76,26 @@ Robot::Robot()
 }
 
 Robot::~Robot() = default;
+
+void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
+    held[0] = gate.hasAnyStone();
+    held[1] = tower.hasAnyStone();
+    held[2] = wall1.hasAnyStone();
+    held[3] = wall2.hasAnyStone();
+    held[4] = wall3.hasAnyStone();
+    held[5] = wall4.hasAnyStone();
+    // A back face only holds a stone when the gate on the same side does.
+    if (held[4] && !held[1]) held[4] = false;
+    if (held[5] && !held[0]) held[5] = false;
+}
+
+bool Robot::isCarrying() const {
+    bool held[GRIPPER_COUNT];
+    gripperHeld(held);
+    for (bool h : held)
+        if (h) return true;
+    return false;
+}
 
 bool Robot::homeActuators() {
     actuators.homeActuators();
@@ -179,7 +200,6 @@ bool Robot::startup() {
     drive.reset();
 
     manual_init();
-    pathfind_setup(table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     LOG_GREEN_INFO("Init sequence done");
     debugSound::play("start.wav");
@@ -218,6 +238,9 @@ void Robot::update() {
     if (isLidarEnabled)
         pollLidar();
     pollMat();
+
+    // Refresh the planner's world from the sensors every tick.
+    pathfind.updateWorld();
 }
 
 bool Robot::step() {
@@ -365,6 +388,7 @@ bool Robot::step() {
     return shouldExit;
 }
 
+
 void Robot::runTests() {
     /*
         * Call test functions here.
@@ -381,7 +405,6 @@ void Robot::pollLidar() {
         return;
 
     convertAngularToAxial(sensor.lidar.data, sensor.lidar.count, drive.position, 150);
-    pathfind_fill_lidar(&sensor.lidar, table.quarry, QUARRY_ZONE_COUNT, table.wallZone, WALL_ZONE_COUNT);
 
     // Only update the opponent position if the robot is not moving too fast, to
     // avoid noise.

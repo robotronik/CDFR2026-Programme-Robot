@@ -29,6 +29,8 @@ class BuildAction : public VirtualAction {
         bool findBestConstructionZone();
         // Robot pose that seats the carried construction on the given zone.
         position_t constructionTarget(const position_t& zone) const;
+        // Table pose of the carried stone stack at the current robot pose.
+        position_t dropPose() const;
         void completeZone();
 
         // Per-construction FSMs, run once the robot has reached the zone.
@@ -54,6 +56,11 @@ class BuildAction : public VirtualAction {
 
         State state = State::Moving;
         int selectedZone = -1; // index into wallZone (Wall/Gate) or towerZone (Tower)
+        // Failed attempts at the forced far corner. The first plan happens while the
+        // robot is still moving off the take, so it can fail from a pose the robot
+        // is about to leave; give it a second, then settle for the closest zone
+        // rather than bounce between corners for ever.
+        int farSideFailures = 0;
         position_t target{0, 0, 0};
         double bestPathLength = 0;
 

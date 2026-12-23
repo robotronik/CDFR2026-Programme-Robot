@@ -1,6 +1,7 @@
 #pragma once
 #include "drive_interface.h"
 #include <utils/json.hpp>
+#include <vector>
 using json = nlohmann::json;
 
 /* Already defined in drive_interface.h
@@ -48,11 +49,20 @@ enum class ConstructionType
     Gate=20,
 };
 
+// A stone on the table: planar pose (mm/deg, `pos.a` = heading), stacking level
+// and whether it stands on an edge.
+struct StoneObject {
+    position_t pos = {0.0, 0.0, 0.0}; // x, y in mm, a = heading in deg
+    int heightLevel = 0;              // 0..3: flat stone at z = 55 + level*110 mm
+    bool vertical = false;            // standing on an edge (marker x axis vertical)
+    bool carrying = false;
+};
+
 typedef struct
 {
     int idx; //index of wallZone
     position_t pos; // position of wallZone
-    int stone_count; // number of stones in the wall zone
+    std::vector<StoneObject> stones;
     ConstructionType bestConstruction; //Best construction in zone
     TeamColor colorTeam; // Color of the team that owns the zone
 
@@ -62,7 +72,7 @@ typedef struct
 {
     int idx; //index of towerZone
     position_t pos; // position of towerZone
-    int stone_count; // number of stones in the tower zone
+    std::vector<StoneObject> stones;
     ConstructionType bestConstruction; //Best construction in zone
     TeamColor colorTeam; // Color of the team that owns the zone
 
@@ -72,7 +82,7 @@ typedef struct
 {
     int idx; //index of quarry
     position_t pos; // position of quarry
-    int stone_count; // number of stones in the quarry
+    std::vector<StoneObject> stones;
     float trustFactor;
 
 } quarry_t;

@@ -13,7 +13,7 @@
 #include "i2c/Arduino.hpp"
 #include "lidar/Lidar.hpp"
 #include "navigation/navigation.hpp"
-#include "navigation/astar.hpp" // for astar_get_costmap_json
+#include "navigation/pathfind.hpp" // for to_json(Pathfind)
 #include "vision/Cam.hpp" // for vision functions
 #include "manual_mode.hpp" // for manual mode functions
 
@@ -173,11 +173,12 @@ void RestAPI::start() {
         json current_navigation_path;
         robot.navigation.pathJson(current_navigation_path);
         response["navigation"] = current_navigation_path;
-
         response["target_pos"] = (position_t)robot.drive.target;
         response["pos"] = (position_t)robot.drive.position;
-        // Costmap
-        response["costmap"] = astar_get_costmap_json();
+        // Obstacles and the planned path, for the web display.
+        json pathfinding;
+        to_json(pathfinding, robot.pathfind);
+        response["pathfinding"] = pathfinding;
 
         return crow::response(response.dump());
     });
@@ -266,10 +267,11 @@ void RestAPI::start() {
         return crow::response(response.dump(4));
     });
 
-    CROW_ROUTE(app, "/get_costmap")
+    // Obstacles and the last planned path (replaces the old grid costmap).
+    CROW_ROUTE(app, "/get_pathfinding")
     ([this]() {
         json response;
-        response["costmap"] = astar_get_costmap_json();
+        to_json(response, robot.pathfind);
         return crow::response(response.dump());
     });
 

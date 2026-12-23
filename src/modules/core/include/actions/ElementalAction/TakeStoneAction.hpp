@@ -16,7 +16,7 @@ class TakeStoneAction : public VirtualAction {
             BACKOFF,
         };
 
-        const position_t OFFSET_TARGET = {250, 250, 0};
+        const double OFFSET_TARGET = 100.0; // standoff from the stone before the grab approach (mm)
         int value = 23; // TODO change to be max value of points the opponent can make with 3 stones
         TakeStoneState state;
         unsigned long approachStartTime = 0;
@@ -32,7 +32,7 @@ class TakeStoneAction : public VirtualAction {
         float getBestQuarry(const position_t& from);
         bool retargetQuarry();
         position_t robotPosSuctionCupOffset(const position_t& stone) const;
-        int bestPositionToTake(const position_t& stone, position_t targets[2]) const; // offset to line the correct face up with the stone
+        void bestPositionToTake(const position_t& stone, position_t targets[2]) const; // both approach sides for this face
         position_t robotTakeOffset(position_t stone, const position_t& from) const; // offset from the stone centre to its face
         ActuatorFace* getBestPossibleFace();
 

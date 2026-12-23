@@ -6,6 +6,8 @@ add_executable(robot_tests
     MatTest.cpp
     test_aruco.cpp
     test_features.cpp
+    test_pathfind.cpp
+    test_pathfind_bench.cpp
 )
 
 target_link_libraries(robot_tests PRIVATE
@@ -14,7 +16,7 @@ target_link_libraries(robot_tests PRIVATE
 
 # One test per group. Tests run from the project root so the shared relative
 # test-data paths (tests/data, data, tests/lidar) resolve.
-foreach(group log sound lidar mat aruco features)
+foreach(group log sound lidar mat aruco features pathfind pathfind_bench)
     add_test(NAME ${group} COMMAND robot_tests ${group})
     set_tests_properties(${group} PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"

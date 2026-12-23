@@ -27,6 +27,7 @@ class TableState {
         // Strategies use them to target the element closest to the robot.
         std::vector<MatGameElement> elements;
         quarry_t quarry[10];
+        std::vector<StoneObject> looseStones;
         bool hasAvailableQuarry();
         bool hasQuarryAvailable(int idx);
 
