@@ -17,23 +17,7 @@ function Write-Log([string]$Message) {
     Write-Host $Message
 }
 
-function Ensure-Submodules {
-    $submoduleSrc = Join-Path $RepoRoot 'dependencies\rplidar_sdk\sdk\src\sl_lidar_driver.cpp'
-    if (Test-Path $submoduleSrc) { return }
-
-    Write-Log 'Initializing git submodules'
-    git -C $RepoRoot submodule sync --recursive
-    if ($LASTEXITCODE -ne 0) { throw 'git submodule sync failed' }
-    git -C $RepoRoot submodule update --init --recursive
-    if ($LASTEXITCODE -ne 0) { throw 'git submodule update failed' }
-
-    if (-not (Test-Path $submoduleSrc)) {
-        throw 'The RPLIDAR SDK submodule is still missing. Check git submodule status and ensure dependencies/rplidar_sdk is populated.'
-    }
-}
-
 function Assert-Docker {
-    Ensure-Submodules
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         throw 'docker was not found in PATH. Install Docker Desktop for Windows and reopen the terminal.'
     }

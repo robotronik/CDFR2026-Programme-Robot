@@ -1,3 +1,0 @@
-[submodule "dependencies/rplidar_sdk"]
-	path = dependencies/rplidar_sdk
-	url = https://github.com/slamtec/rplidar_sdk
