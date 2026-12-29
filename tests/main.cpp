@@ -8,6 +8,8 @@ bool test_aruco_localizer();
 bool test_camera_robot_conversion();
 bool test_game_element_cube_center();
 bool test_features_localizer();
+bool test_pathfind();
+bool test_pathfind_bench();
 bool test_mat_parse();
 bool testDebugSound();
 
@@ -33,8 +35,13 @@ int main(int argc, char** argv) {
         ok &= test_game_element_cube_center();
     } else if (group == "features") {
         ok &= test_features_localizer();
+    } else if (group == "pathfind") {
+        ok = test_pathfind();
+    } else if (group == "pathfind_bench") {
+        ok = test_pathfind_bench();
     } else {
-        LOG_ERROR("Unknown test '", group, "'. Expected log, sound, lidar, mat, aruco or features.");
+        LOG_ERROR("Unknown test '", group,
+                  "'. Expected log, sound, lidar, mat, aruco, features, pathfind or pathfind_bench.");
         return 1;
     }
 
