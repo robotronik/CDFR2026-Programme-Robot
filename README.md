@@ -12,17 +12,10 @@ The program that controls the Robotronik robot for the CDFR (Coupe de France de 
 
 ## 📥 Installation
 
-1. **Do not clone this repository by itself!** Clone the main CDFR repository
-   with `--recursive` so the `rplidar_sdk` submodule is checked out:
+1. Clone the main CDFR repository:
 
    ```bash
    git clone git@github.com:robotronik/CDFR.git --recursive
-   ```
-
-   If you already cloned it without `--recursive`:
-
-   ```bash
-   git submodule update --init --recursive
    ```
 
 2. Go to the project directory:

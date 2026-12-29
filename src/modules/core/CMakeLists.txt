@@ -3,6 +3,7 @@ add_library(core OBJECT)
 target_sources(core
     PRIVATE
         src/Robot.cpp
+        src/Lidar.cpp
         src/ActuatorsControl.cpp
         src/SensorControl.cpp
         src/tableState.cpp

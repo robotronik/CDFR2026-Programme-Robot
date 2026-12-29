@@ -22,6 +22,9 @@ class TableState {
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
 
+        // Called by Lidar on the main thread when a valid detection is ready.
+        void updateOpponentFromLidar(position_t position);
+
         /* data the Legend of Camelot */
         // Game objects seen by the mat, cached by updateMapStatus().
         // Strategies use them to target the element closest to the robot.
@@ -43,6 +46,7 @@ class TableState {
 
     private:
         Robot& robot_;
+        void opponentInAction(position_t position);
         void initQuarry();
         void initConstructionZones();
 };

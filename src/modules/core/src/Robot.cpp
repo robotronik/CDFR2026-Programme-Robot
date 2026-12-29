@@ -13,7 +13,6 @@
 #include <cmath>
 
 #include "TableState.hpp"
-#include "lidar/lidarAnalize.hpp"
 #include "navigation/pathfind.hpp"
 #include "utils/utils.h"
 
@@ -47,7 +46,8 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL4{
 
 Robot::Robot()
     : arduino(),
-      sensor(arduino),
+      table(*this),
+      sensor(*this),
       drive(),
       actuators(arduino),
       gate(IDX_GATE, GRIPPER_POSITION[0], actuators),
@@ -56,7 +56,6 @@ Robot::Robot()
       wall2(IDX_WALL2, GRIPPER_POSITION[3], actuators),
       wall3(IDX_WALL3, GRIPPER_POSITION[4], actuators),
       wall4(IDX_WALL4, GRIPPER_POSITION[5], actuators),
-      table(*this),
       navigation(*this),
       actions(*this),
       pathfind(*this) {
@@ -187,7 +186,7 @@ bool Robot::startup() {
 
     sensor.init();
 
-    if (isLidarEnabled && !sensor.lidar.setup("/dev/ttyAMA0", 256000)) {
+    if (isLidarEnabled && !sensor.lidar.setup()) {
         LOG_ERROR("Cannot find the lidar");
         return false;
     }
@@ -236,7 +235,7 @@ void Robot::update() {
         return;
 
     if (isLidarEnabled)
-        pollLidar();
+        sensor.lidar.poll();
     pollMat();
 
     // Refresh the planner's world from the sensors every tick.
@@ -396,30 +395,6 @@ void Robot::runTests() {
     */
 }
 
-void Robot::pollLidar() {
-    static position_t opponentPos = OPPONENT_POS_UNKNOWN;
-    const bool isDataValid = (fabs(drive.velocity.a) <= 45.0) ||
-                             (position_distance(drive.position, opponentPos) < 1000);
-
-    if (!sensor.lidar.getData())
-        return;
-
-    convertAngularToAxial(sensor.lidar.data, sensor.lidar.count, drive.position, 150);
-
-    // Only update the opponent position if the robot is not moving too fast, to
-    // avoid noise.
-    const bool running = currentState == RobotState::Run || currentState == RobotState::Manual;
-    if (isDataValid && position_opponentV2(sensor.lidar.data, sensor.lidar.count, drive.position, opponentPos) &&
-        running &&
-        // No match clock yet (startTime == 0): nothing to wait for. Otherwise
-        // ignore the first second of the match to avoid false readings.
-        (table.startTime == 0 || _millis() - table.startTime > 1000)) {
-        table.opponentPos.x = opponentPos.x;
-        table.opponentPos.y = opponentPos.y;
-        opponentInAction(opponentPos);
-    }
-}
-
 void Robot::pollMat() {
     // The mat background thread refreshes the table: only read the latest data,
     // without blocking the loop.
@@ -428,8 +403,6 @@ void Robot::pollMat() {
     if (mastStatus)
         table.updateMapStatus(matData);
 }
-
-void Robot::opponentInAction(position_t /*position*/) {}
 
 void to_json(json& j, const Robot& robot) {
     j = json{

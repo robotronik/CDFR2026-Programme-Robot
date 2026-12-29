@@ -16,7 +16,6 @@ target_include_directories(pathfind
 target_link_libraries(pathfind
     PUBLIC
         defs
-        lidar
         utils
         external_robot_interfaces
         project_compiler_options
