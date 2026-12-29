@@ -27,13 +27,12 @@ class RpLidar {
         bool startScan();
         void stop();
 
-        bool readScan(lidarScan_t& out, int timeoutMs);
+        bool readScan(lidarScan_t& out);
 
     private:
         bool getInfo(rplidar::rpDeviceInfo_t& outInfo);
         bool getHealth(rplidar::rpHealth_t& health);
         bool getScanModes();
-        bool readScanNodes(rplidar::rpNode_t* out, int& outCount, int maxCount, int timeoutMs);
         bool sendCommand(uint8_t cmd, const uint8_t* payload, size_t payloadSize);
         bool transact(uint8_t cmd, const uint8_t* payload, size_t payloadSize, uint8_t answerType,
                       uint8_t* response, size_t responseCapacity, size_t& responseSize, int timeoutMs);

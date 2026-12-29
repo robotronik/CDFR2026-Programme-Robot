@@ -47,7 +47,7 @@ const ActuatorFace::actuatorsIdx_t IDX_WALL4{
 Robot::Robot()
     : arduino(),
       table(*this),
-      sensor(arduino, table),
+      sensor(*this),
       drive(),
       actuators(arduino),
       gate(IDX_GATE, GRIPPER_POSITION[0], actuators),
@@ -123,7 +123,6 @@ void Robot::startMatchHardware(position_t startPos) {
 void Robot::stopMatchHardware() {
     drive.disable();
     actuators.disableActuators();
-    table.setLidarOpponentAllowed(false);
     sensor.lidar.stopSpin();
     sensor.cam.stop();
 }
@@ -233,13 +232,12 @@ void Robot::update() {
     drive.update();
     // Feature localiser prior position
     sensor.cam.setPrior(drive.position);
-    sensor.lidar.setRobotMotion(drive.position, drive.velocity);
 
     if (currentState == RobotState::Init || currentState == RobotState::Fin)
         return;
 
     if (isLidarEnabled)
-        pollLidar();
+        sensor.lidar.poll();
     pollMat();
 
     // Refresh the planner's world from the sensors every tick.
@@ -397,21 +395,6 @@ void Robot::runTests() {
         * Call test functions here.
         * They will be executed in loop until the program is stopped.
     */
-}
-
-void Robot::pollLidar() {
-    // The lidar worker validates the opponent detection from the robot pose and
-    // velocity; here we only gate on the match state and clock.
-    const bool running = currentState == RobotState::Run || currentState == RobotState::Manual;
-    const bool acceptOpponent = running &&
-                                // No match clock yet (startTime == 0): nothing to wait for. Otherwise
-                                // ignore the first second of the match to avoid false readings.
-                                (table.startTime == 0 || _millis() - table.startTime > 1000);
-    table.setLidarOpponentAllowed(acceptOpponent);
-
-    // The worker thread owns the serial reads and the scan analysis; here we
-    // only take the latest result.
-    sensor.lidar.getData();
 }
 
 void Robot::pollMat() {

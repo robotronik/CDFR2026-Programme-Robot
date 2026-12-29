@@ -1,6 +1,6 @@
 #include "Lidar.hpp"
 
-#include "TableState.hpp"
+#include "Robot.hpp"
 #include "lidar/lidarAnalize.hpp"
 #include "utils/logger.hpp"
 
@@ -8,17 +8,14 @@
 
 namespace {
 
-constexpr int SCAN_READ_TIMEOUT_MS = 20;
-constexpr int SCAN_IDLE_SLEEP_MS = 1;
 constexpr int LIDAR_TABLE_NARROW_MM = 150;
 constexpr double MAX_ANGULAR_VELOCITY_DEG = 45.0;
 constexpr double OPPONENT_CLOSE_DISTANCE_MM = 1000.0;
 
 } // namespace
 
-Lidar::Lidar(Arduino& arduinoRef, TableState& tableRef)
-    : arduino(arduinoRef),
-      table(tableRef) {
+Lidar::Lidar(Robot& robotRef)
+    : robot(robotRef) {
 }
 
 Lidar::~Lidar() {
@@ -53,121 +50,57 @@ void Lidar::Stop(void) {
 }
 
 void Lidar::Delete() {
-    stopWorker();
     driver.close();
     isReady = false;
-    resetSnapshot();
+    count = 0;
+    lastOpponent = OPPONENT_POS_UNKNOWN;
 }
 
 void Lidar::startSpin() {
-    arduino.SetLidarPWM(150);
+    robot.arduino.SetLidarPWM(150);
     isSpinning = true;
-    startWorker();
 }
 
 void Lidar::stopSpin() {
-    stopWorker();
-    arduino.SetLidarPWM(0);
+    robot.arduino.SetLidarPWM(0);
     isSpinning = false;
 }
 
-void Lidar::setRobotMotion(position_t position, position_t velocity) {
-    std::lock_guard<std::mutex> lock(mutex);
-    robotPose = position;
-    robotVelocity = velocity;
-}
-
-void Lidar::startWorker() {
+void Lidar::poll() {
     if (!isReady) return;
-    if (worker.joinable()) {
-        if (running.load()) return;
-        worker.join();
-    }
-    running.store(true);
-    worker = std::thread(&Lidar::workerLoop, this);
-}
-
-void Lidar::stopWorker() {
-    running.store(false);
-    if (worker.joinable()) {
-        worker.join();
-    }
-}
-
-void Lidar::workerLoop() {
-    lidarScan_t points;
-    lidarAnalize_t scan[LIDAR_MAX_SCAN_POINTS];
-    position_t lastOpponent = OPPONENT_POS_UNKNOWN;
-
-    while (running.load()) {
-        if (!driver.readScan(points, SCAN_READ_TIMEOUT_MS)) {
-            usleep(SCAN_IDLE_SLEEP_MS * 1000);
-            continue;
-        }
-
-        int pointCount = points.count;
-        if (pointCount > LIDAR_MAX_SCAN_POINTS) pointCount = LIDAR_MAX_SCAN_POINTS;
-        for (int i = 0; i < pointCount; i++) {
-            scan[i].onTable = 0;
-            scan[i].dist = points.points[i].dist;
-            scan[i].angle = points.points[i].angle;
-        }
-
-        position_t pose;
-        position_t velocity;
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            pose = robotPose;
-            velocity = robotVelocity;
-        }
-
-        bool hasOpp = false;
-        position_t opponent = {0.0, 0.0, 0.0};
-        if (pointCount > 0) {
-            convertAngularToAxial(scan, pointCount, pose, LIDAR_TABLE_NARROW_MM);
-            hasOpp = position_opponentV2(scan, pointCount, pose, opponent);
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            latestCount = pointCount;
-            for (int i = 0; i < pointCount; i++)
-                latestData[i] = scan[i];
-            scanSequence++;
-        }
-
-        // Ignore samples taken while turning fast unless the opponent is close
-        // to the last accepted position. The velocity will also drive motion
-        // compensation in the future.
-        const bool isDataValid = hasOpp && ((fabs(velocity.a) <= MAX_ANGULAR_VELOCITY_DEG) ||
-                                            (position_distance(pose, lastOpponent) < OPPONENT_CLOSE_DISTANCE_MM));
-        if (isDataValid) {
-            lastOpponent = opponent;
-            table.updateOpponentFromLidar(opponent);
-        }
-    }
-}
-
-void Lidar::resetSnapshot() {
-    std::lock_guard<std::mutex> lock(mutex);
-    latestCount = 0;
-    scanSequence = 0;
-    consumedSequence = 0;
-    count = 0;
-}
-
-bool Lidar::getData() {
-    if (!isReady) return false;
     if (!isSpinning) startSpin();
 
-    std::lock_guard<std::mutex> lock(mutex);
-    if (scanSequence == consumedSequence) return false;
-    consumedSequence = scanSequence;
+    lidarScan_t scan;
+    if (!driver.readScan(scan)) return;
 
-    count = latestCount;
+    count = scan.count;
     if (count > SIZEDATALIDAR) count = SIZEDATALIDAR;
     for (int i = 0; i < count; i++) {
-        data[i] = latestData[i];
+        data[i].onTable = 0;
+        data[i].dist = scan.points[i].dist;
+        data[i].angle = scan.points[i].angle;
     }
-    return true;
+
+    position_t position = robot.drive.position;
+    position_t velocity = robot.drive.velocity;
+    convertAngularToAxial(data, count, position, LIDAR_TABLE_NARROW_MM);
+
+    position_t opponent = {0.0, 0.0, 0.0};
+    bool hasOpponent = position_opponentV2(data, count, position, opponent);
+
+    // Ignore samples taken while turning fast unless the opponent is close to
+    // the last accepted position. The velocity will also drive motion
+    // compensation in the future.
+    const bool isDataValid = hasOpponent &&
+                             ((fabs(velocity.a) <= MAX_ANGULAR_VELOCITY_DEG) ||
+                              (position_distance(position, lastOpponent) < OPPONENT_CLOSE_DISTANCE_MM));
+    const bool running = robot.state() == RobotState::Run || robot.state() == RobotState::Manual;
+    // No match clock yet (startTime == 0): nothing to wait for. Otherwise ignore
+    // the first second of the match to avoid false readings.
+    const bool acceptOpponent = running && (robot.table.startTime == 0 || _millis() - robot.table.startTime > 1000);
+
+    if (isDataValid && acceptOpponent) {
+        lastOpponent = opponent;
+        robot.table.updateOpponentFromLidar(opponent);
+    }
 }

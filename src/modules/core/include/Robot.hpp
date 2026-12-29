@@ -73,7 +73,6 @@ class Robot {
         void updateTeamStrat();
 
         // Per-loop sensor polling
-        void pollLidar();
         void pollMat();
 
     public:

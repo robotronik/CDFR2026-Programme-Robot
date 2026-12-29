@@ -29,8 +29,8 @@ class LidarDriver {
         void logInfo();
         bool startScan();
         void stop();
-        // Returns true with a complete scan sorted by angle when one is ready.
-        bool readScan(lidarScan_t& scan, int timeoutMs);
+        // Non-blocking: drains pending data and returns the newest complete scan.
+        bool readScan(lidarScan_t& scan);
 
     private:
         struct Impl;

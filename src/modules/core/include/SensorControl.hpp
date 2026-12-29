@@ -5,14 +5,14 @@
 #include "vision/Cam.hpp"
 
 class Arduino;
-class TableState;
+class Robot;
 
 class SensorControl {
     private:
         Arduino& arduino_;
 
     public:
-        SensorControl(Arduino& arduino, TableState& table);
+        SensorControl(Robot& robot);
 
         // Selects and configures the camera (see Cam::init).
         void init();

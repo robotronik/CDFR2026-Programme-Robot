@@ -2,7 +2,6 @@
 #include "defs/structs.hpp"
 #include "mat/matTypes.hpp"
 #include "defs/constante.h"
-#include <atomic>
 #include <utils/json.hpp>
 #include <vector>
 
@@ -23,9 +22,7 @@ class TableState {
 
         void updateMapStatus(const MatTableData& data); // update of tableState relative to data recived by mast
 
-        // Lidar worker thread hooks: the main loop allows the update, the worker
-        // calls updateOpponentFromLidar() when it detects the opponent.
-        void setLidarOpponentAllowed(bool allowed);
+        // Called by Lidar on the main thread when a valid detection is ready.
         void updateOpponentFromLidar(position_t position);
 
         /* data the Legend of Camelot */
@@ -49,7 +46,6 @@ class TableState {
 
     private:
         Robot& robot_;
-        std::atomic<bool> lidarOpponentAllowed{false};
         void opponentInAction(position_t position);
         void initQuarry();
         void initConstructionZones();

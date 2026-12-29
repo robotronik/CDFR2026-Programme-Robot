@@ -156,12 +156,7 @@ void TableState::updateMapStatus(const MatTableData& data) {
     opponentPos.a = data.opponentA;
 }
 
-void TableState::setLidarOpponentAllowed(bool allowed) {
-    lidarOpponentAllowed.store(allowed);
-}
-
 void TableState::updateOpponentFromLidar(position_t position) {
-    if (!lidarOpponentAllowed.load()) return;
     opponentPos.x = position.x;
     opponentPos.y = position.y;
     opponentInAction(position);

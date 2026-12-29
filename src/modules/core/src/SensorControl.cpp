@@ -1,10 +1,11 @@
 #include "SensorControl.hpp"
 #include "defs/constante.h"
+#include "Robot.hpp"
 #include "i2c/Arduino.hpp"
 
-SensorControl::SensorControl(Arduino& arduino, TableState& table)
-    : arduino_(arduino),
-      lidar(arduino, table),
+SensorControl::SensorControl(Robot& robot)
+    : arduino_(robot.arduino),
+      lidar(robot),
       cam(),
       mat() {
 }

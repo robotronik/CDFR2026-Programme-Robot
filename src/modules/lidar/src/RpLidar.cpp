@@ -551,58 +551,35 @@ void RpLidar::processScanPayload(const uint8_t* data, size_t length) {
     }
 }
 
-bool RpLidar::readScan(lidarScan_t& out, int timeoutMs) {
-    rplidar::rpNode_t nodes[rplidar::MAX_SCAN_NODES];
-    int nodeCount = 0;
-    if (!readScanNodes(nodes, nodeCount, rplidar::MAX_SCAN_NODES, timeoutMs)) return false;
-
-    rplidar::ascendScan(nodes, static_cast<size_t>(nodeCount));
-
-    out.count = 0;
-    for (int i = 0; i < nodeCount; i++) {
-        if ((nodes[i].quality >> rplidar::QUALITY_SHIFT) == 0) continue;
-        if (out.count >= LIDAR_MAX_SCAN_POINTS) break;
-        out.points[out.count].angle = (nodes[i].angleZQ14 * 90.f) / 16384.f;
-        out.points[out.count].dist = nodes[i].distMmQ2 / 4.0f;
-        out.count++;
-    }
-    return true;
-}
-
-bool RpLidar::readScanNodes(rplidar::rpNode_t* out, int& outCount, int maxCount, int timeoutMs) {
-    outCount = 0;
+bool RpLidar::readScan(lidarScan_t& out) {
     if (fd < 0 || scanPayloadLength == 0) return false;
 
-    if (hasReadyScan) {
-        outCount = readyCount;
-        if (outCount > maxCount) outCount = maxCount;
-        for (int i = 0; i < outCount; i++)
-            out[i] = readyScan[i];
-        hasReadyScan = false;
-        readyCount = 0;
-        return true;
-    }
-
-    unsigned long deadline = _millis() + timeoutMs;
+    // Drain everything currently available without blocking. Several scans may
+    // have piled up while the main thread was busy; keep only the newest one.
     for (;;) {
         while (rxCount >= scanPayloadLength) {
             processScanPayload(rx, scanPayloadLength);
             size_t remaining = rxCount - scanPayloadLength;
             std::memmove(rx, rx + scanPayloadLength, remaining);
             rxCount = remaining;
-            if (hasReadyScan) {
-                outCount = readyCount;
-                if (outCount > maxCount) outCount = maxCount;
-                for (int i = 0; i < outCount; i++)
-                    out[i] = readyScan[i];
-                hasReadyScan = false;
-                readyCount = 0;
-                return true;
-            }
         }
-
-        int remaining = remainingMs(deadline);
-        if (remaining < 0) remaining = 0;
-        if (!fillRx(remaining)) return false;
+        if (!fillRx(0)) break;
     }
+
+    if (!hasReadyScan) return false;
+
+    rplidar::ascendScan(readyScan, static_cast<size_t>(readyCount));
+
+    out.count = 0;
+    for (int i = 0; i < readyCount; i++) {
+        if ((readyScan[i].quality >> rplidar::QUALITY_SHIFT) == 0) continue;
+        if (out.count >= LIDAR_MAX_SCAN_POINTS) break;
+        out.points[out.count].angle = (readyScan[i].angleZQ14 * 90.f) / 16384.f;
+        out.points[out.count].dist = readyScan[i].distMmQ2 / 4.0f;
+        out.count++;
+    }
+
+    hasReadyScan = false;
+    readyCount = 0;
+    return true;
 }

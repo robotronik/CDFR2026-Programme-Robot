@@ -32,6 +32,6 @@ void LidarDriver::stop() {
     impl->rp.stop();
 }
 
-bool LidarDriver::readScan(lidarScan_t& scan, int timeoutMs) {
-    return impl->rp.readScan(scan, timeoutMs);
+bool LidarDriver::readScan(lidarScan_t& scan) {
+    return impl->rp.readScan(scan);
 }
