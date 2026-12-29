@@ -1,17 +1,18 @@
 #pragma once
 
-#include "lidar/Lidar.hpp"
+#include "Lidar.hpp"
 #include "mat/Mat.hpp"
 #include "vision/Cam.hpp"
 
 class Arduino;
+class TableState;
 
 class SensorControl {
     private:
         Arduino& arduino_;
 
     public:
-        SensorControl(Arduino& arduino);
+        SensorControl(Arduino& arduino, TableState& table);
 
         // Selects and configures the camera (see Cam::init).
         void init();

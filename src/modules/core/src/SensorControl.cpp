@@ -2,9 +2,9 @@
 #include "defs/constante.h"
 #include "i2c/Arduino.hpp"
 
-SensorControl::SensorControl(Arduino& arduino)
+SensorControl::SensorControl(Arduino& arduino, TableState& table)
     : arduino_(arduino),
-      lidar(arduino),
+      lidar(arduino, table),
       cam(),
       mat() {
 }
@@ -22,7 +22,7 @@ void SensorControl::init() {
 // ------------------------------------------------------
 
 // Returns true if button sensor was high for the last N calls
-bool SensorControl::readButtonSensor(){
+bool SensorControl::readButtonSensor() {
     static int count = 0;
     bool state;
     if (!arduino_.readSensor(BUTTON_SENSOR_NUM, state)) return false;
@@ -34,7 +34,7 @@ bool SensorControl::readButtonSensor(){
 }
 
 // Returns true if the latch sensor is disconnected
-bool SensorControl::readLatchSensor(){
+bool SensorControl::readLatchSensor() {
     static int count = 0;
     static bool prev_state = false;
     bool state;
@@ -47,13 +47,13 @@ bool SensorControl::readLatchSensor(){
     return (count >= 5);
 }
 
-bool SensorControl::readLimitSwitchBottom(){
+bool SensorControl::readLimitSwitchBottom() {
     bool state;
     if (!arduino_.readSensor(LS_BOTTOM_NUM, state)) return false;
     return state;
 }
 
-bool SensorControl::readLimitSwitchTop(){
+bool SensorControl::readLimitSwitchTop() {
     bool state;
     if (!arduino_.readSensor(LS_TOP_NUM, state)) return false;
     return state;

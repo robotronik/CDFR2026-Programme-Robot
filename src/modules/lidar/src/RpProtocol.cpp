@@ -1,6 +1,6 @@
 #include "lidar/RpProtocol.hpp"
 
-#include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 namespace rplidar {
@@ -23,23 +23,27 @@ void writeU32LE(uint8_t* data, uint32_t value) {
     data[3] = static_cast<uint8_t>((value >> 24) & 0xFF);
 }
 
-std::vector<uint8_t> encodeRequest(uint8_t cmd, const std::vector<uint8_t>& payload) {
-    std::vector<uint8_t> frame;
+size_t encodeRequest(uint8_t cmd, const uint8_t* payload, size_t payloadSize, uint8_t* frame) {
+    size_t size = 0;
     uint8_t checksum = CMD_SYNC_BYTE ^ cmd;
-    frame.push_back(CMD_SYNC_BYTE);
-    frame.push_back(cmd);
+    frame[size] = CMD_SYNC_BYTE;
+    size++;
+    frame[size] = cmd;
+    size++;
 
     if (cmd & CMD_HAS_PAYLOAD) {
-        uint8_t size = static_cast<uint8_t>(payload.size());
-        frame.push_back(size);
-        checksum ^= size;
-        for (uint8_t byte : payload) {
-            frame.push_back(byte);
-            checksum ^= byte;
+        frame[size] = static_cast<uint8_t>(payloadSize);
+        size++;
+        checksum ^= static_cast<uint8_t>(payloadSize);
+        for (size_t i = 0; i < payloadSize; i++) {
+            frame[size] = payload[i];
+            size++;
+            checksum ^= payload[i];
         }
-        frame.push_back(checksum);
+        frame[size] = checksum;
+        size++;
     }
-    return frame;
+    return size;
 }
 
 bool parseResponseHeader(const uint8_t* data, size_t size, rpResponseHeader_t& header) {
@@ -76,7 +80,9 @@ static size_t capsuleCabinOffset(size_t index) {
     return 4 + index * 5;
 }
 
-bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t size, std::vector<rpNode_t>& nodes, bool& newScan) {
+bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t size,
+                          rpNode_t* nodes, int& count, int maxCount, bool& newScan) {
+    count = 0;
     newScan = false;
     if (size < sizeof(state.previous)) return false;
 
@@ -87,7 +93,7 @@ bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t s
 
     uint8_t receivedChecksum = static_cast<uint8_t>((data[0] & 0xF) | ((data[1] & 0xF) << 4));
     uint8_t checksum = 0;
-    for (size_t i = 2; i < sizeof(state.previous); ++i)
+    for (size_t i = 2; i < sizeof(state.previous); i++)
         checksum ^= data[i];
     if (checksum != receivedChecksum) {
         state.hasPrevious = false;
@@ -109,7 +115,7 @@ bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t s
         int angleIncQ16 = diffAngleQ8 << 3;
         int currentAngleRawQ16 = prevStartAngleQ8 << 8;
 
-        for (int pos = 0; pos < 16; ++pos) {
+        for (int pos = 0; pos < 16; pos++) {
             const uint8_t* cabin = state.previous + capsuleCabinOffset(static_cast<size_t>(pos));
             uint16_t distanceAngle1 = readU16LE(cabin);
             uint16_t distanceAngle2 = readU16LE(cabin + 2);
@@ -130,7 +136,7 @@ bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t s
             syncBit[1] = (((currentAngleRawQ16 + angleIncQ16) % (360 << 16)) < angleIncQ16) ? 1 : 0;
             currentAngleRawQ16 += angleIncQ16;
 
-            for (int cpos = 0; cpos < 2; ++cpos) {
+            for (int cpos = 0; cpos < 2; cpos++) {
                 if (angleQ6[cpos] < 0) angleQ6[cpos] += (360 << 6);
                 if (angleQ6[cpos] >= (360 << 6)) angleQ6[cpos] -= (360 << 6);
 
@@ -139,7 +145,10 @@ bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t s
                 node.quality = static_cast<uint8_t>(distQ2[cpos] ? (0x2F << QUALITY_SHIFT) : 0);
                 node.angleZQ14 = static_cast<uint16_t>((angleQ6[cpos] << 8) / 90);
                 node.distMmQ2 = static_cast<uint32_t>(distQ2[cpos]);
-                nodes.push_back(node);
+                if (count < maxCount) {
+                    nodes[count] = node;
+                    count++;
+                }
             }
         }
     }
@@ -157,17 +166,26 @@ static void setNodeAngle(rpNode_t& node, float angle) {
     node.angleZQ14 = static_cast<uint16_t>(angle * 16384.f / 90.f);
 }
 
-bool ascendScan(std::vector<rpNode_t>& nodes) {
-    const size_t count = nodes.size();
+static int compareNodeAngle(const void* left, const void* right) {
+    const rpNode_t* a = static_cast<const rpNode_t*>(left);
+    const rpNode_t* b = static_cast<const rpNode_t*>(right);
+    float angleA = nodeAngle(*a);
+    float angleB = nodeAngle(*b);
+    if (angleA < angleB) return -1;
+    if (angleA > angleB) return 1;
+    return 0;
+}
+
+bool ascendScan(rpNode_t* nodes, size_t count) {
     if (count == 0) return false;
 
     float incOriginAngle = 360.f / static_cast<float>(count);
 
     size_t i = 0;
-    for (i = 0; i < count; ++i) {
+    for (i = 0; i < count; i++) {
         if (nodes[i].distMmQ2 == 0) continue;
         while (i != 0) {
-            --i;
+            i--;
             float expectAngle = nodeAngle(nodes[i + 1]) - incOriginAngle;
             if (expectAngle < 0.0f) expectAngle = 0.0f;
             setNodeAngle(nodes[i], expectAngle);
@@ -177,10 +195,10 @@ bool ascendScan(std::vector<rpNode_t>& nodes) {
     if (i == count) return false;
 
     int tail = static_cast<int>(count) - 1;
-    for (; tail >= 0; --tail) {
+    for (; tail >= 0; tail--) {
         if (nodes[tail].distMmQ2 == 0) continue;
         while (tail != static_cast<int>(count) - 1) {
-            ++tail;
+            tail++;
             float expectAngle = nodeAngle(nodes[tail - 1]) + incOriginAngle;
             if (expectAngle > 360.0f) expectAngle -= 360.0f;
             setNodeAngle(nodes[tail], expectAngle);
@@ -189,16 +207,14 @@ bool ascendScan(std::vector<rpNode_t>& nodes) {
     }
 
     float frontAngle = nodeAngle(nodes[0]);
-    for (size_t k = 1; k < count; ++k) {
+    for (size_t k = 1; k < count; k++) {
         if (nodes[k].distMmQ2 != 0) continue;
         float expectAngle = frontAngle + k * incOriginAngle;
         if (expectAngle > 360.0f) expectAngle -= 360.0f;
         setNodeAngle(nodes[k], expectAngle);
     }
 
-    std::sort(nodes.begin(), nodes.end(), [](const rpNode_t& a, const rpNode_t& b) {
-        return nodeAngle(a) < nodeAngle(b);
-    });
+    qsort(nodes, count, sizeof(rpNode_t), compareNodeAngle);
     return true;
 }
 

@@ -11,7 +11,7 @@
 #include "utils/logger.hpp"
 #include "TableState.hpp"
 #include "i2c/Arduino.hpp"
-#include "lidar/Lidar.hpp"
+#include "Lidar.hpp"
 #include "navigation/navigation.hpp"
 #include "navigation/pathfind.hpp" // for to_json(Pathfind)
 #include "vision/Cam.hpp" // for vision functions

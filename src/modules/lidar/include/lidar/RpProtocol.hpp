@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
 // Minimal RPLIDAR A2M12 protocol layer, derived from Slamtec's public
 // "RPLIDAR Interface Protocol and Application Notes" (rev 2.1):
@@ -45,7 +44,7 @@ constexpr uint8_t CAPSULE_SYNC_1 = 0xA;
 constexpr uint8_t CAPSULE_SYNC_2 = 0x5;
 constexpr uint16_t CAPSULE_SYNCBIT = 0x8000;
 
-constexpr size_t MAX_SCAN_NODES = 8192;
+constexpr int MAX_SCAN_NODES = 8192;
 
 struct rpNode_t {
         uint16_t angleZQ14 = 0;
@@ -91,14 +90,15 @@ uint16_t readU16LE(const uint8_t* data);
 uint32_t readU32LE(const uint8_t* data);
 void writeU32LE(uint8_t* data, uint32_t value);
 
-std::vector<uint8_t> encodeRequest(uint8_t cmd, const std::vector<uint8_t>& payload);
+size_t encodeRequest(uint8_t cmd, const uint8_t* payload, size_t payloadSize, uint8_t* frame);
 bool parseResponseHeader(const uint8_t* data, size_t size, rpResponseHeader_t& header);
 
 bool decodeNormalNode(const uint8_t* data, size_t size, rpNode_t& node);
-bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t size, std::vector<rpNode_t>& nodes, bool& newScan);
+bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t size,
+                          rpNode_t* nodes, int& count, int maxCount, bool& newScan);
 
 // Sorts nodes by angle and fills the gaps of invalid samples, matching the
 // SDK's ascendScanData so downstream analysis sees an ordered scan.
-bool ascendScan(std::vector<rpNode_t>& nodes);
+bool ascendScan(rpNode_t* nodes, size_t count);
 
 } // namespace rplidar
