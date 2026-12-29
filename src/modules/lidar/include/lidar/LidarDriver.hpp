@@ -8,6 +8,7 @@ constexpr int LIDAR_MAX_SCAN_POINTS = 8192;
 struct lidarScanPoint_t {
         float angle = 0;
         float dist = 0;
+        float timeOffsetMs = 0; // relative to the end of the scan
 };
 
 struct lidarScan_t {

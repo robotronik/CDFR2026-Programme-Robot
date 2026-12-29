@@ -31,6 +31,7 @@ constexpr size_t NORMAL_NODE_SIZE = 5;
 constexpr size_t CAPSULE_SIZE = 84;
 constexpr size_t ULTRA_CAPSULE_SIZE = 132;
 
+constexpr uint32_t CONF_SCAN_MODE_US_PER_SAMPLE = 0x71;
 constexpr uint32_t CONF_SCAN_MODE_ANS_TYPE = 0x75;
 constexpr uint32_t CONF_SCAN_MODE_TYPICAL = 0x7C;
 

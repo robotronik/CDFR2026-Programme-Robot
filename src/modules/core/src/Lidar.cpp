@@ -83,7 +83,16 @@ void Lidar::poll() {
 
     position_t position = robot.drive.position;
     position_t velocity = robot.drive.velocity;
-    convertAngularToAxial(data, count, position, LIDAR_TABLE_NARROW_MM);
+    for (int i = 0; i < count; i++) {
+        position_t pointPosition = position;
+        if (enableCorrection) {
+            double dt = scan.points[i].timeOffsetMs / 1000.0;
+            pointPosition.x += velocity.x * dt;
+            pointPosition.y += velocity.y * dt;
+            pointPosition.a += velocity.a * dt;
+        }
+        convertAngularToAxial(&data[i], 1, pointPosition, LIDAR_TABLE_NARROW_MM);
+    }
 
     position_t opponent = {0.0, 0.0, 0.0};
     bool hasOpponent = position_opponentV2(data, count, position, opponent);

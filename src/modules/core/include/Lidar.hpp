@@ -22,6 +22,7 @@ class Lidar {
 
         lidarAnalize_t data[SIZEDATALIDAR];
         int count = 0;
+        bool enableCorrection = true;
 
         bool setup();
         void poll();

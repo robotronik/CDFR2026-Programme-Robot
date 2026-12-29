@@ -42,6 +42,7 @@ class RpLidar {
                           uint8_t* out, size_t outCapacity, size_t& outSize);
         bool queryU8(uint32_t type, const uint8_t* extra, size_t extraSize, uint8_t& value);
         bool queryU16(uint32_t type, const uint8_t* extra, size_t extraSize, uint16_t& value);
+        bool queryU32(uint32_t type, const uint8_t* extra, size_t extraSize, uint32_t& value);
         bool getTypicalMode(uint16_t& modeId);
 
         bool processScanPayload(const uint8_t* data, size_t length);
@@ -56,6 +57,7 @@ class RpLidar {
 
         uint8_t answerType = 0;
         size_t scanPayloadLength = 0;
+        float sampleDurationMs = 0;
         rplidar::rpCapsuleState_t capsuleState;
         rplidar::rpUltraCapsuleState_t ultraCapsuleState;
 

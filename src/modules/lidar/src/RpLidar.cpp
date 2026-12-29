@@ -347,6 +347,14 @@ bool RpLidar::queryU16(uint32_t type, const uint8_t* extra, size_t extraSize, ui
     return true;
 }
 
+bool RpLidar::queryU32(uint32_t type, const uint8_t* extra, size_t extraSize, uint32_t& value) {
+    uint8_t raw[4] = {};
+    size_t size = 0;
+    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), size) || size < sizeof(raw)) return false;
+    value = rplidar::readU32LE(raw);
+    return true;
+}
+
 bool RpLidar::getTypicalMode(uint16_t& modeId) {
     return queryU16(rplidar::CONF_SCAN_MODE_TYPICAL, nullptr, 0, modeId);
 }
@@ -360,6 +368,12 @@ bool RpLidar::startScan() {
     uint8_t ansType = 0;
     uint8_t extra[2] = {static_cast<uint8_t>(typicalMode & 0xFF), static_cast<uint8_t>(typicalMode >> 8)};
     if (!queryU8(rplidar::CONF_SCAN_MODE_ANS_TYPE, extra, 2, ansType)) return false;
+
+    uint32_t usPerSampleQ8 = 0;
+    if (queryU32(rplidar::CONF_SCAN_MODE_US_PER_SAMPLE, extra, 2, usPerSampleQ8))
+        sampleDurationMs = usPerSampleQ8 / 256000.0f;
+    else
+        sampleDurationMs = 0;
 
     uint8_t command = rplidar::CMD_SCAN;
     uint8_t payload[5];
@@ -508,6 +522,7 @@ bool RpLidar::readScan(lidarScan_t& out) {
         if (out.count >= LIDAR_MAX_SCAN_POINTS) break;
         out.points[out.count].angle = (readyScan[i].angleZQ14 * 90.f) / 16384.f;
         out.points[out.count].dist = readyScan[i].distMmQ2 / 4.0f;
+        out.points[out.count].timeOffsetMs = static_cast<float>(i - (readyCount - 1)) * sampleDurationMs;
         out.count++;
     }
 
