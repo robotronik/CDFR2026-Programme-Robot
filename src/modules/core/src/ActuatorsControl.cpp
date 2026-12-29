@@ -40,6 +40,10 @@ bool ActuatorsControl::moveServoAndWait(int servo, int target, int speed) {
     return s == target;
 }
 
+bool ActuatorsControl::deployBackGripper(bool state) {
+    return moveServoAndWait(SERVO_CLAW_CLOSE_1, state ? 0 : 120, 360);
+}
+
 // ------------------------------------------------------
 //                  PUMP CONTROL
 // ------------------------------------------------------
@@ -93,7 +97,7 @@ bool ActuatorsControl::moveColumnsElevator(int level) {
 
 // Returns true if actuators are home
 bool ActuatorsControl::homeActuators() {
-    return true; // add specific home if needed proper home is done in the different faces
+    return deployBackGripper(false);
 }
 
 void ActuatorsControl::enableActuators() {
@@ -113,25 +117,25 @@ void ActuatorsControl::disableActuators() {
 }
 
 // ------------------------------------------------------
-//                   Walls CONTROL
+//                   Faces Control
 // ------------------------------------------------------
 
 bool Wall::home() {
     disableAllElectro();
-    actuator.setPumpState(false, idx.pumpIdx);
-    return deployBackGripper(false);
+    actuators.setPumpState(false, idx.pumpIdx);
+    return true;
 }
 
 bool ActuatorFace::releaseStone(int index) {
     if (!enableElectro(index)) return false;
-    actuator.setPumpState(false, idx.pumpIdx);
+    actuators.setPumpState(false, idx.pumpIdx);
     clearStones();
     return true;
 }
 
 bool ActuatorFace::grabStone() {
     disableAllElectro();
-    actuator.setPumpState(true, idx.pumpIdx);
+    actuators.setPumpState(true, idx.pumpIdx);
     return true;
 }
 
@@ -140,7 +144,7 @@ bool ActuatorFace::enableElectro(int index) {
         LOG_ERROR("Invalid electrovalve index: ", index);
         return false;
     }
-    actuator.setElectroState(true, idx.electroIdx[index]);
+    actuators.setElectroState(true, idx.electroIdx[index]);
     return true;
 }
 
@@ -149,32 +153,25 @@ bool ActuatorFace::disableElectro(int index) {
         LOG_ERROR("Invalid electrovalve index: ", index);
         return false;
     }
-    actuator.setElectroState(false, idx.electroIdx[index]);
+    actuators.setElectroState(false, idx.electroIdx[index]);
     return true;
 }
 
 bool ActuatorFace::enableAllElectro() {
     for (int i = 0; i < 3; i++)
-        actuator.setElectroState(true, idx.electroIdx[i]);
+        actuators.setElectroState(true, idx.electroIdx[i]);
     return true;
 }
 
 bool ActuatorFace::disableAllElectro() {
     for (int i = 0; i < 3; i++)
-        actuator.setElectroState(false, idx.electroIdx[i]);
+        actuators.setElectroState(false, idx.electroIdx[i]);
     return true;
 }
 
-bool ActuatorFace::deployBackGripper(bool state) {
-    return actuator.moveServoAndWait(idx.servoIdx[0], state ? 0 : 120, 360);
-}
-// ------------------------------------------------------
-//                   Towers CONTROL
-// ------------------------------------------------------
-
 bool Tower::home() {
     disableAllElectro();
-    actuator.setPumpState(false, idx.pumpIdx);
+    actuators.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }
 
@@ -183,10 +180,10 @@ bool ActuatorFace::dropStone(int index) {
         LOG_INFO("Invalid stone index: ", index);
         return false;
     }
-    actuator.setElectroState(true, idx.electroIdx[index]);
+    actuators.setElectroState(true, idx.electroIdx[index]);
     setStone(index, false);
     if (!hasAnyStone())
-        actuator.setPumpState(false, idx.pumpIdx);
+        actuators.setPumpState(false, idx.pumpIdx);
     return true;
 }
 
@@ -227,7 +224,7 @@ bool ActuatorFace::rotate(int position) {
         return false;
     }
     if (position == 2) // Graal
-        return actuator.moveServoAndWait(idx.servoIdx[0], 0, 360); //position servo Graal : 0°
+        return actuators.moveServoAndWait(idx.servoIdx[0], 0, 360); //position servo Graal : 0°
     const int tiltAngle = rotateSequenceStep * 10;
     const double calculatedArmAngle = armAngle(tiltAngle);
     int armCommand = isnan(calculatedArmAngle) ? 180 : MIN(180, (int)lround(calculatedArmAngle));
@@ -236,8 +233,8 @@ bool ActuatorFace::rotate(int position) {
 
     const int towerOffset = rotateSequenceStep == TOWER_POSITION_STEP ? TOWER_ROTATION_EXTRA_DEGREES : 0;
     const int rotationServoTarget = 180 - tiltAngle - towerOffset;
-    const bool rotationDone = actuator.moveServoAndWait(idx.servoIdx[0], rotationServoTarget, 360);
-    const bool armDone = actuator.moveServoAndWait(idx.servoIdx[2], armCommand, 360);
+    const bool rotationDone = actuators.moveServoAndWait(idx.servoIdx[0], rotationServoTarget, 360);
+    const bool armDone = actuators.moveServoAndWait(idx.servoIdx[2], armCommand, 360);
     if (!rotationDone || !armDone) return false;
 
     // Finish at the target, otherwise advance one step toward it.
@@ -252,6 +249,6 @@ bool ActuatorFace::rotate(int position) {
 
 bool Gate::home() {
     disableAllElectro();
-    actuator.setPumpState(false, idx.pumpIdx);
+    actuators.setPumpState(false, idx.pumpIdx);
     return rotate(0);
 }

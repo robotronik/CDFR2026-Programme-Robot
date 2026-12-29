@@ -21,93 +21,85 @@ int I2COpenSlave(int slave_address){
         LOG_INFO("Emulating I2C");
         return -1;
     }
-    else{
-        snprintf(filename, 19, "/dev/i2c-%d", adapter_nr);
-        i2cFile = open(filename, O_RDWR);
-        if (i2cFile < 0) {
-            /* ERROR HANDLING; you can check errno to see what went wrong */
-            throw std::runtime_error("Couldn't open I2C file");
-        }
-
-        if (ioctl(i2cFile, I2C_SLAVE, slave_address) < 0) {
-            close(i2cFile);
-            LOG_ERROR("ioctl error");
-            throw std::runtime_error("Couldn't ioctl I2C file");
-        }
-        LOG_GREEN_INFO("Opened I2C file for slave ", slave_address);
+    snprintf(filename, 19, "/dev/i2c-%d", adapter_nr);
+    i2cFile = open(filename, O_RDWR);
+    if (i2cFile < 0) {
+        LOG_ERROR("Couldn't open I2C file");
+        return -1;
     }
+
+    if (ioctl(i2cFile, I2C_SLAVE, slave_address) < 0) {
+        close(i2cFile);
+        LOG_ERROR("Couldn't ioctl I2C file");
+        return -1;
+    }
+    LOG_GREEN_INFO("Opened I2C file for slave ", slave_address);
     return i2cFile;
 }
 
 int I2cSendData (int f, uint8_t command, uint8_t* data, int length, int tries){
-    if (f >= 0){
-        for (int i = 0; i < tries; i++){
-            if(length != 0){
-                if (0 == i2c_smbus_write_i2c_block_data(f, command, length, data))
-                    return 0;
-            }
-            else{
-                if (0 == i2c_smbus_write_byte(f, command))
-                    return 0;
-            }
-        }
-        LOG_ERROR("I2C Send Data failed after ", tries, " tries");
-        return -1;
-    }
-    else
+    if (f < 0) // Emulation
         return 0;
+    for (int i = 0; i < tries; i++){
+        if (length != 0){
+            if (0 == i2c_smbus_write_i2c_block_data(f, command, length, data))
+                return 0;
+        }
+        else {
+            if (0 == i2c_smbus_write_byte(f, command))
+                return 0;
+        }
+    }
+    LOG_ERROR("I2C Send Data failed after ", tries, " tries");
+    return -1;
 }
 
 
 int I2cReceiveData (int f, uint8_t command, uint8_t* data, int length, int tries){
-    if (f >= 0){
-        for (int i = 0; i < tries; i++){
-            if (i2c_smbus_write_byte(f, command))
-                continue;        
-            usleep(200); // wait for sensor to finish loading the output buffer data
-            i2c_smbus_read_byte(f);
-            if (read(f, data, length) != length)
-                continue;
-            return 0;
-        }
-        LOG_ERROR("I2C Send Data failed after ", tries, " tries");
-        return -1;
-    }
-    else{
+    if (f < 0){
         // Emulate I2C by return data full of 0x00
         for (int i = 0; i < length; i++){
             data[i] = 0x00;
         }
         return 0;
     }
+    for (int i = 0; i < tries; i++){
+        if (i2c_smbus_write_byte(f, command))
+            continue;        
+        usleep(200); // wait for sensor to finish loading the output buffer data
+        i2c_smbus_read_byte(f);
+        if (read(f, data, length) != length)
+            continue;
+        return 0;
+    }
+    LOG_ERROR("I2C Send Data failed after ", tries, " tries");
+    return -1;
 }
 
 int I2cSendBlockReceiveData (int f, uint8_t command, uint8_t* data, int length, uint8_t* out_data, int out_length, int tries){
     if (f >= 0){
-        for (int i = 0; i < tries; i++){
-            if(length != 0){
-                if (i2c_smbus_write_i2c_block_data(f, command, length, data))
-                    continue;
-            }
-            else{
-                if (i2c_smbus_write_byte(f, command))
-                    continue;
-            }
-            usleep(200); // wait for sensor to finish loading the output buffer data
-            if (read(f, out_data, out_length) != out_length)
-                continue;
-            return 0;
-        }
-        LOG_ERROR("I2C Send Data failed after ", tries, " tries");
-        return -1;
-    }
-    else{
         // Emulate I2C by return data full of 0x00
         for (int i = 0; i < out_length; i++){
             out_data[i] = 0x00;
         }
         return 0;
     }
+    for (int i = 0; i < tries; i++){
+        if (length != 0){
+            if (i2c_smbus_write_i2c_block_data(f, command, length, data))
+                continue;
+        }
+        else {
+            if (i2c_smbus_write_byte(f, command))
+                continue;
+        }
+        usleep(200); // wait for sensor to finish loading the output buffer data
+        if (read(f, out_data, out_length) != out_length)
+            continue;
+        return 0;
+    }
+    LOG_ERROR("I2C Send Data failed after ", tries, " tries");
+    return -1;
 }
 
 // Pointer to an array pointer

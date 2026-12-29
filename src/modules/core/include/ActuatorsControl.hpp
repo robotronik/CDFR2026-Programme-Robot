@@ -10,6 +10,7 @@ class ActuatorsControl {
         void setPumpState(bool state, int pumpIdx);
         void setElectroState(bool state, int electroIdx);
         bool moveServoAndWait(int servo, int target, int speed);
+        bool deployBackGripper(bool state);
         bool moveColumnsElevator(int level);
         bool homeActuators();
         void enableActuators();
@@ -29,11 +30,12 @@ class ActuatorFace {
                 int servoIdx[3];
         } actuatorsIdx_t;
 
-        ActuatorFace(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : offset(offset), idx(idx), actuator(actuator) {}
+        ActuatorFace(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
+            : offset(offset), idx(idx), actuators(actuators) {}
         virtual ~ActuatorFace() = default;
 
         bool stones[3] = {false, false, false}; // stones present on the face (true = present)
+        bool disabled = false; // true when the face has no actuator wired (skip it)
         position_t offset;
         void setStone(int index, bool value) { stones[index] = value; }
         void clearStones() {
@@ -44,7 +46,7 @@ class ActuatorFace {
             for (int i = 0; i < 3; i++)
                 stones[i] = true;
         }
-        bool hasAnyStone() {
+        bool hasAnyStone() const {
             for (int i = 0; i < 3; i++)
                 if (stones[i]) return true;
             return false;
@@ -56,7 +58,6 @@ class ActuatorFace {
         bool disableElectro(int index);
         bool enableAllElectro();
         bool disableAllElectro();
-        bool deployBackGripper(bool state);
         bool dropStone(int index);
         bool dropAllStonesAndWait();
         bool rotate(int position);
@@ -65,7 +66,7 @@ class ActuatorFace {
 
     protected:
         actuatorsIdx_t idx; // pins for the servo, pump and electro of each face
-        ActuatorsControl& actuator;
+        ActuatorsControl& actuators;
 
     private:
         static constexpr unsigned long RELEASE_WAIT_MS = 200;
@@ -77,21 +78,21 @@ class ActuatorFace {
 
 class Wall : public ActuatorFace {
     public:
-        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : ActuatorFace(idx, offset, actuator) {}
+        Wall(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
+            : ActuatorFace(idx, offset, actuators) {}
         bool home() override;
 };
 
 class Tower : public ActuatorFace {
     public:
-        Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : ActuatorFace(idx, offset, actuator) {}
+        Tower(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
+            : ActuatorFace(idx, offset, actuators) {}
         bool home() override;
 };
 
 class Gate : public ActuatorFace {
     public:
-        Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuator)
-            : ActuatorFace(idx, offset, actuator) {}
+        Gate(actuatorsIdx_t idx, position_t offset, ActuatorsControl& actuators)
+            : ActuatorFace(idx, offset, actuators) {}
         bool home() override;
 };
