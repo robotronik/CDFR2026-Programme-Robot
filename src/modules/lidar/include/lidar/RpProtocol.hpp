@@ -26,12 +26,8 @@ constexpr uint8_t ANS_TYPE_GET_LIDAR_CONF = 0x20;
 constexpr uint8_t ANS_TYPE_MEASUREMENT = 0x81;
 constexpr uint8_t ANS_TYPE_CAPSULED = 0x82;
 
-constexpr uint32_t CONF_SCAN_MODE_COUNT = 0x70;
-constexpr uint32_t CONF_SCAN_MODE_US_PER_SAMPLE = 0x71;
-constexpr uint32_t CONF_SCAN_MODE_MAX_DISTANCE = 0x74;
 constexpr uint32_t CONF_SCAN_MODE_ANS_TYPE = 0x75;
 constexpr uint32_t CONF_SCAN_MODE_TYPICAL = 0x7C;
-constexpr uint32_t CONF_SCAN_MODE_NAME = 0x7F;
 
 constexpr uint8_t HEALTH_STATUS_ERROR = 2;
 
@@ -63,14 +59,6 @@ struct rpDeviceInfo_t {
 struct rpHealth_t {
         uint8_t status = 0;
         uint16_t errorCode = 0;
-};
-
-struct rpScanMode_t {
-        uint16_t id = 0;
-        float usPerSample = 0;
-        float maxDistance = 0;
-        uint8_t ansType = 0;
-        char name[64] = {};
 };
 
 struct rpResponseHeader_t {

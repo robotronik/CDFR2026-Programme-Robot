@@ -23,7 +23,6 @@ constexpr int LIDAR_BAUDRATE = 256000;
 constexpr int DEFAULT_TIMEOUT_MS = 1000;
 constexpr int STOP_DELAY_US = 100 * 1000;
 constexpr size_t REQUEST_BUFFER_SIZE = 32;
-constexpr size_t READ_CHUNK_SIZE = 1024;
 constexpr int CAPSULE_NODE_BUFFER_SIZE = 64;
 
 int remainingMs(unsigned long deadline) {
@@ -81,16 +80,10 @@ bool RpLidar::open() {
         return false;
     }
 
-    tcflush(fd, TCIFLUSH);
-    rxCount = 0;
+    stop();
 
     if (!getInfo(info)) {
         LOG_ERROR("Error, cannot retrieve the lidar device info");
-        close();
-        return false;
-    }
-    if (!getScanModes()) {
-        LOG_ERROR("Error: Unable to retrieve scan modes.");
         close();
         return false;
     }
@@ -112,15 +105,6 @@ void RpLidar::logInfo() {
     LOG_INFO("SLAMTEC LIDAR S/N: ", formatSerialNumber(info.serialNumber));
     LOG_INFO("Firmware Ver: ", formatFirmwareVersion(info.firmwareVersion));
     LOG_INFO("Hardware Rev: ", static_cast<int>(info.hardwareVersion));
-    LOG_INFO("Supported Scan Modes:");
-    for (int i = 0; i < scanModeCount; i++) {
-        const rplidar::rpScanMode_t& mode = scanModes[i];
-        LOG_INFO("Mode ID: ", static_cast<int>(mode.id));
-        LOG_INFO("Mode Name: ", mode.name);
-        LOG_INFO("Time per Sample: ", mode.usPerSample, " us");
-        LOG_INFO("Max Distance: ", mode.maxDistance, " m");
-        LOG_INFO("Answer Type: ", static_cast<int>(mode.ansType));
-    }
     LOG_INFO("SLAMTEC Lidar health status : ", static_cast<int>(health.status));
     LOG_INFO("============================");
 }
@@ -301,7 +285,6 @@ bool RpLidar::getInfo(rplidar::rpDeviceInfo_t& outInfo) {
     std::memcpy(outInfo.serialNumber, response + 4, 16);
 
     info = outInfo;
-    hasInfo = true;
     return true;
 }
 
@@ -364,67 +347,7 @@ bool RpLidar::queryU16(uint32_t type, const uint8_t* extra, size_t extraSize, ui
     return true;
 }
 
-bool RpLidar::queryU32(uint32_t type, const uint8_t* extra, size_t extraSize, uint32_t& value) {
-    uint8_t raw[4] = {};
-    size_t size = 0;
-    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), size) || size < sizeof(raw)) return false;
-    value = rplidar::readU32LE(raw);
-    return true;
-}
-
-bool RpLidar::configSupported(bool& supported) {
-    if (!hasInfo && !getInfo(info)) return false;
-    supported = ((info.model >> 4) >= 4) || (info.firmwareVersion >= 0x0118);
-    return true;
-}
-
-bool RpLidar::getScanModes() {
-    scanModeCount = 0;
-    bool supported = false;
-    if (!configSupported(supported)) return false;
-    if (!supported) return true;
-
-    uint16_t count = 0;
-    if (!queryU16(rplidar::CONF_SCAN_MODE_COUNT, nullptr, 0, count)) return false;
-    if (count > RP_MAX_SCAN_MODES) count = RP_MAX_SCAN_MODES;
-
-    for (uint16_t id = 0; id < count; id++) {
-        rplidar::rpScanMode_t mode;
-        mode.id = id;
-        uint8_t extra[2] = {static_cast<uint8_t>(id & 0xFF), static_cast<uint8_t>(id >> 8)};
-
-        uint32_t usPerSampleQ8 = 0;
-        uint32_t maxDistanceQ8 = 0;
-        uint8_t ansType = 0;
-        if (!queryU32(rplidar::CONF_SCAN_MODE_US_PER_SAMPLE, extra, 2, usPerSampleQ8)) return false;
-        if (!queryU32(rplidar::CONF_SCAN_MODE_MAX_DISTANCE, extra, 2, maxDistanceQ8)) return false;
-        if (!queryU8(rplidar::CONF_SCAN_MODE_ANS_TYPE, extra, 2, ansType)) return false;
-
-        mode.usPerSample = usPerSampleQ8 / 256.0f;
-        mode.maxDistance = maxDistanceQ8 / 256.0f;
-        mode.ansType = ansType;
-
-        uint8_t nameRaw[RP_RESPONSE_BUFFER_SIZE];
-        size_t nameSize = 0;
-        if (!getLidarConf(rplidar::CONF_SCAN_MODE_NAME, extra, 2, nameRaw, sizeof(nameRaw), nameSize)) return false;
-        size_t nameLength = nameSize;
-        if (nameLength > sizeof(mode.name) - 1) nameLength = sizeof(mode.name) - 1;
-        std::memcpy(mode.name, nameRaw, nameLength);
-        mode.name[nameLength] = '\0';
-
-        scanModes[scanModeCount] = mode;
-        scanModeCount++;
-    }
-    return true;
-}
-
 bool RpLidar::getTypicalMode(uint16_t& modeId) {
-    bool supported = false;
-    if (!configSupported(supported)) return false;
-    if (!supported) {
-        modeId = 1; // legacy express scan mode
-        return true;
-    }
     return queryU16(rplidar::CONF_SCAN_MODE_TYPICAL, nullptr, 0, modeId);
 }
 
@@ -432,16 +355,11 @@ bool RpLidar::startScan() {
     if (fd < 0) return false;
     stop();
 
-    bool supported = false;
-    if (!configSupported(supported)) return false;
-
-    uint16_t typicalMode = 1;
-    uint8_t ansType = rplidar::ANS_TYPE_CAPSULED;
-    if (supported) {
-        if (!getTypicalMode(typicalMode)) return false;
-        uint8_t extra[2] = {static_cast<uint8_t>(typicalMode & 0xFF), static_cast<uint8_t>(typicalMode >> 8)};
-        if (!queryU8(rplidar::CONF_SCAN_MODE_ANS_TYPE, extra, 2, ansType)) return false;
-    }
+    uint16_t typicalMode = 0;
+    if (!getTypicalMode(typicalMode)) return false;
+    uint8_t ansType = 0;
+    uint8_t extra[2] = {static_cast<uint8_t>(typicalMode & 0xFF), static_cast<uint8_t>(typicalMode >> 8)};
+    if (!queryU8(rplidar::CONF_SCAN_MODE_ANS_TYPE, extra, 2, ansType)) return false;
 
     uint8_t command = rplidar::CMD_SCAN;
     uint8_t payload[5];
@@ -450,8 +368,7 @@ bool RpLidar::startScan() {
         command = rplidar::CMD_SCAN;
     } else if (ansType == rplidar::ANS_TYPE_CAPSULED) {
         command = rplidar::CMD_EXPRESS_SCAN;
-        uint8_t workingMode = supported ? static_cast<uint8_t>(typicalMode) : 0;
-        payload[0] = workingMode;
+        payload[0] = static_cast<uint8_t>(typicalMode);
         payload[1] = 0;
         payload[2] = 0;
         payload[3] = 0;
@@ -461,6 +378,8 @@ bool RpLidar::startScan() {
         LOG_ERROR("Unsupported lidar scan answer type ", static_cast<int>(ansType));
         return false;
     }
+
+    LOG_INFO("Lidar scan mode ", static_cast<int>(typicalMode), ", answer type ", static_cast<int>(ansType));
 
     resetScanState();
     rxCount = 0;
@@ -489,6 +408,7 @@ void RpLidar::stop() {
     if (fd < 0) return;
     sendCommand(rplidar::CMD_STOP, nullptr, 0);
     usleep(STOP_DELAY_US);
+    tcflush(fd, TCIFLUSH);
     rxCount = 0;
     scanPayloadLength = 0;
     answerType = 0;
@@ -523,23 +443,26 @@ void RpLidar::feedNode(const rplidar::rpNode_t& node) {
     }
 }
 
-void RpLidar::processScanPayload(const uint8_t* data, size_t length) {
+bool RpLidar::processScanPayload(const uint8_t* data, size_t length) {
     if (answerType == rplidar::ANS_TYPE_MEASUREMENT) {
         rplidar::rpNode_t node;
-        if (!rplidar::decodeNormalNode(data, length, node)) return;
+        if (!rplidar::decodeNormalNode(data, length, node)) return false;
         feedNode(node);
-        return;
+        return true;
     }
 
     if (answerType == rplidar::ANS_TYPE_CAPSULED) {
         rplidar::rpNode_t nodes[CAPSULE_NODE_BUFFER_SIZE];
         int nodeCount = 0;
         bool newScan = false;
-        if (!rplidar::decodeCapsulePayload(capsuleState, data, length, nodes, nodeCount, CAPSULE_NODE_BUFFER_SIZE, newScan)) return;
+        if (!rplidar::decodeCapsulePayload(capsuleState, data, length, nodes, nodeCount, CAPSULE_NODE_BUFFER_SIZE, newScan)) return false;
         if (newScan) currentCount = 0;
         for (int i = 0; i < nodeCount; i++)
             feedNode(nodes[i]);
+        return true;
     }
+
+    return false;
 }
 
 bool RpLidar::readScan(lidarScan_t& out) {
@@ -548,11 +471,12 @@ bool RpLidar::readScan(lidarScan_t& out) {
     // Drain everything currently available without blocking. Several scans may
     // have piled up while the main thread was busy; keep only the newest one.
     for (;;) {
-        while (rxCount >= scanPayloadLength) {
-            processScanPayload(rx, scanPayloadLength);
-            size_t remaining = rxCount - scanPayloadLength;
-            std::memmove(rx, rx + scanPayloadLength, remaining);
-            rxCount = remaining;
+        size_t pos = 0;
+        while (rxCount - pos >= scanPayloadLength)
+            pos += processScanPayload(rx + pos, scanPayloadLength) ? scanPayloadLength : 1;
+        if (pos > 0) {
+            rxCount -= pos;
+            std::memmove(rx, rx + pos, rxCount);
         }
         if (!fillRx(0)) break;
     }
