@@ -77,7 +77,7 @@ int I2cReceiveData (int f, uint8_t command, uint8_t* data, int length, int tries
 }
 
 int I2cSendBlockReceiveData (int f, uint8_t command, uint8_t* data, int length, uint8_t* out_data, int out_length, int tries){
-    if (f >= 0){
+    if (f < 0){
         // Emulate I2C by return data full of 0x00
         for (int i = 0; i < out_length; i++){
             out_data[i] = 0x00;
