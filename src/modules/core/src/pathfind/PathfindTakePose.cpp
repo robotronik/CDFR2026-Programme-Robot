@@ -20,8 +20,9 @@ void Pathfind::takePoseRefusals(int& offTable, int& unreachable, int& blocked) c
     blocked = refusedBlocked_;
 }
 
-bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
-    if (!gripperAvailable(face, grippers_.data())) return false;
+bool Pathfind::takePose(int face, position_t stone, int side, position_t& out, position_t* grabPose,
+                        bool check_available) {
+    if (check_available && !gripperAvailable(face, grippers_.data())) return false;
 
     const position_t& g = GRIPPER_POSITION[face];
     // Heading that rotates the face normal onto the stone's own axis, turned
@@ -112,7 +113,10 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
         for (int j = 0; j < input_.obstacle_count; ++j) {
             const pf::Polygon& ob = input_.obstacles[j].poly;
             if (pf::sameShape(ob, stonePoly)) continue; // the target, handled above
-            if (minPartGap(placedParts, ob) < 0.0) {
+            // The planner's driving shape keeps ROBOT_CLEARANCE from every
+            // obstacle other than the stone being taken; a goal closer than
+            // that is rejected as inside an obstacle.
+            if (minPartGap(placedParts, ob) < pf::ROBOT_CLEARANCE) {
                 ++refusedBlocked_;
                 return false;
             }
@@ -123,5 +127,10 @@ bool Pathfind::takePose(int face, position_t stone, int side, position_t& out) {
     out.x = approach.x;
     out.y = approach.y;
     out.a = pf::wrap180(theta);
+    if (grabPose != nullptr) {
+        grabPose->x = grab.x;
+        grabPose->y = grab.y;
+        grabPose->a = out.a;
+    }
     return true;
 }

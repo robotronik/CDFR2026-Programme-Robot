@@ -66,12 +66,6 @@ Robot::Robot()
     actuatorFaces[3] = &wall2;
     actuatorFaces[4] = &wall3;
     actuatorFaces[5] = &wall4;
-    // Only the gate is wired on this robot
-    wall1.disabled = true;
-    wall2.disabled = true;
-    wall3.disabled = true;
-    wall4.disabled = true;
-    tower.disabled = true;
 }
 
 Robot::~Robot() {
@@ -86,8 +80,8 @@ void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
     held[4] = wall3.hasAnyStone();
     held[5] = wall4.hasAnyStone();
     // A back face only holds a stone when the gate on the same side does.
-    if (held[4] && !held[1]) held[4] = false;
-    if (held[5] && !held[0]) held[5] = false;
+    if (held[4] && !held[0]) held[4] = false;
+    if (held[5] && !held[1]) held[5] = false;
 }
 
 bool Robot::isCarrying() const {
