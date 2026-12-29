@@ -55,9 +55,12 @@ bool NavHomeAction::available(float& reward) {
     const position_t homePos = homePosition();
     double path_length_mm;
     position_t path[1024];
-    LOG_INFO("position du robot x=%lf, y=%lf, a=%lf, position homePos x=%lf y=%lf a=%lf",
-             robot.drive.getPosition().x, robot.drive.getPosition().y, robot.drive.getPosition().a,
-             homePos.x, homePos.y, homePos.a);
+    LOG_INFO("position du robot x=", robot.drive.getPosition().x,
+             " y=", robot.drive.getPosition().y,
+             " a=", robot.drive.getPosition().a,
+             ", position homePos x=", homePos.x,
+             " y=", homePos.y,
+             " a=", homePos.a);
     if (!pathfind(robot.drive.getPosition(), homePos, path, path_length_mm)) {
         return false;
     }
