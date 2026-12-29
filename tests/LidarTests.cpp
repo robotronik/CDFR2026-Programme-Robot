@@ -2,11 +2,17 @@
 #include <fstream>
 #include <utils/json.hpp>
 #include "lidar/lidarAnalize.hpp"
-#include "lidar/Lidar.hpp"
+#include "Lidar.hpp"
 #include "defs/structs.hpp"
 #include "utils/logger.hpp"
 
-#define LIDAR_UNIT_TEST(x) numTests++; if(!(x)) {LOG_WARNING("Test failed on line ", __LINE__ );} else {numPassed++;}
+#define LIDAR_UNIT_TEST(x)                             \
+    numTests++;                                        \
+    if (!(x)) {                                        \
+        LOG_WARNING("Test failed on line ", __LINE__); \
+    } else {                                           \
+        numPassed++;                                   \
+    }
 
 bool run_lidar_opponent_test(std::string testName, std::string data_file_name, position_t robot_pos, position_t expected_opponent_pos, bool has_opponent);
 int loadLidarJson(std::string filename, lidarAnalize_t* lidarData);
@@ -22,7 +28,7 @@ bool test_lidar_opponent() {
         robot_pos.y = 0;
         robot_pos.a = 0;
         expected_opponent_pos.x = 340;
-        expected_opponent_pos.y = 340;    
+        expected_opponent_pos.y = 340;
         LIDAR_UNIT_TEST(run_lidar_opponent_test("Lidar Opponent Case 1", "tests/lidar/opponent42cm45degLeft.json", robot_pos, expected_opponent_pos, true))
     }
 
@@ -32,7 +38,7 @@ bool test_lidar_opponent() {
         robot_pos.y = 0;
         robot_pos.a = 0;
         expected_opponent_pos.x = 300;
-        expected_opponent_pos.y = 0;  
+        expected_opponent_pos.y = 0;
         LIDAR_UNIT_TEST(run_lidar_opponent_test("Lidar Opponent Case 2", "tests/lidar/opponent30cmFront.json", robot_pos, expected_opponent_pos, true))
     }
 
@@ -41,7 +47,7 @@ bool test_lidar_opponent() {
     {
         robot_pos.x = 0;
         robot_pos.y = 0;
-        robot_pos.a = 0;    
+        robot_pos.a = 0;
         LIDAR_UNIT_TEST(run_lidar_opponent_test("Lidar Opponent Case 3", "tests/lidar/opponentNone.json", robot_pos, expected_opponent_pos, false))
     }
 
@@ -72,7 +78,7 @@ bool run_lidar_opponent_test(std::string testName, std::string data_file_name, p
     position_t opponentPos;
     bool test_passed = false;
     int tolerance = 50; //50mm of tolerance on each axis
-    
+
     // Load the json data into lidarData
     int lidar_count = loadLidarJson(data_file_name, lidarData);
     if (lidar_count < 0)
@@ -80,13 +86,12 @@ bool run_lidar_opponent_test(std::string testName, std::string data_file_name, p
 
     convertAngularToAxial(lidarData, lidar_count, robot_pos, 50);
 
-    if (position_opponentV2(lidarData, lidar_count, robot_pos, opponentPos)){
+    if (position_opponentV2(lidarData, lidar_count, robot_pos, opponentPos)) {
         LOG_INFO(testName, " Found opponent_pos\t= {\tx=", opponentPos.x, ",\ty=", opponentPos.y, " }");
         LOG_INFO(testName, " Expects opponent_pos\t= {\tx=", expected_opponent_pos.x, ",\ty=", expected_opponent_pos.y, " }");
         test_passed = std::abs(opponentPos.x - expected_opponent_pos.x) < tolerance &&
-                    std::abs(opponentPos.y - expected_opponent_pos.y) < tolerance;
-    }
-    else{        
+                      std::abs(opponentPos.y - expected_opponent_pos.y) < tolerance;
+    } else {
         LOG_INFO(testName, " Did not find any opponent");
         test_passed = !has_opponent;
     }
@@ -96,7 +101,7 @@ bool run_lidar_opponent_test(std::string testName, std::string data_file_name, p
 // Returns lidar count
 int loadLidarJson(std::string filename, lidarAnalize_t* lidarData) {
     std::ifstream file(filename);
-    
+
     // Check if the file was opened successfully
     if (!file.is_open()) {
         std::cerr << "Error: Could not open file " << filename << std::endl;
@@ -127,7 +132,7 @@ int loadLidarJson(std::string filename, lidarAnalize_t* lidarData) {
         }
 
         // Check if required fields are present and valid
-        if (item.contains("valid")){
+        if (item.contains("valid")) {
             bool valid = item["valid"].get<bool>();
             if (!valid)
                 continue;
@@ -141,6 +146,6 @@ int loadLidarJson(std::string filename, lidarAnalize_t* lidarData) {
         } else {
             std::cerr << "Warning: Missing required fields in data item." << std::endl;
         }
-    }    
+    }
     return lidar_count; // Return the count of loaded lidar data
 }

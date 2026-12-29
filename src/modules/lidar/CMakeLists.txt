@@ -2,7 +2,9 @@ add_library(lidar OBJECT)
 
 target_sources(lidar
     PRIVATE
-        src/Lidar.cpp
+        src/LidarDriver.cpp
+        src/RpLidar.cpp
+        src/RpProtocol.cpp
         src/lidarAnalize.cpp
 )
 
@@ -16,6 +18,6 @@ target_link_libraries(lidar
         defs
         i2c
         utils
-        rplidar_sdk
+        Threads::Threads
         project_compiler_options
 )

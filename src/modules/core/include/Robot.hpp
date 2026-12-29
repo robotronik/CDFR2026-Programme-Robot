@@ -27,6 +27,7 @@ class Robot {
         ~Robot();
 
         Arduino arduino;
+        TableState table;
         SensorControl sensor;
         DriveControl drive;
         ActuatorsControl actuators;
@@ -44,7 +45,6 @@ class Robot {
         int calibrationAge = 0;
         bool mastStatus = false;
 
-        TableState table;
         Navigation navigation;
         ActionFSM actions;
         Pathfind pathfind;
@@ -73,10 +73,7 @@ class Robot {
         void updateTeamStrat();
 
         // Per-loop sensor polling
-        void pollLidar();
         void pollMat();
-        // TODO: detect the opponent's action from its position.
-        void opponentInAction(position_t position);
 
     public:
         // One-time bring-up

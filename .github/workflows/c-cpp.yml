@@ -12,10 +12,8 @@ jobs:
     env:
       DOCKER_CACHE_REGISTRY: ghcr.io/${{ github.repository_owner }}/cdfr2026-programme-robot
     steps:
-      - name: Checkout with submodules
+      - name: Checkout
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
 
       # Cache the image layers in GHCR: build.sh pulls the image pushed by a
       # previous run and uses it as --cache-from, then the new one is pushed, so

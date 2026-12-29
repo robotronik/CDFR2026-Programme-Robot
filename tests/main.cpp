@@ -4,6 +4,7 @@
 
 bool testLogger();
 bool test_lidar_opponent();
+bool test_rpLidarProtocol();
 bool test_aruco_localizer();
 bool test_camera_robot_conversion();
 bool test_game_element_cube_center();
@@ -15,7 +16,7 @@ bool testDebugSound();
 
 int main(int argc, char** argv) {
     if (argc != 2) {
-        LOG_ERROR("Usage: ", argv[0], " <log|sound|lidar|mat|aruco|features>");
+        LOG_ERROR("Usage: ", argv[0], " <log|sound|lidar|rplidar|mat|aruco|features|pathfind|pathfind_bench>");
         return 1;
     }
 
@@ -27,6 +28,8 @@ int main(int argc, char** argv) {
         ok = testDebugSound();
     } else if (group == "lidar") {
         ok = test_lidar_opponent();
+    } else if (group == "rplidar") {
+        ok = test_rpLidarProtocol();
     } else if (group == "mat") {
         ok = test_mat_parse();
     } else if (group == "aruco") {
@@ -41,7 +44,7 @@ int main(int argc, char** argv) {
         ok = test_pathfind_bench();
     } else {
         LOG_ERROR("Unknown test '", group,
-                  "'. Expected log, sound, lidar, mat, aruco, features, pathfind or pathfind_bench.");
+                  "'. Expected log, sound, lidar, rplidar, mat, aruco, features, pathfind or pathfind_bench.");
         return 1;
     }
 
