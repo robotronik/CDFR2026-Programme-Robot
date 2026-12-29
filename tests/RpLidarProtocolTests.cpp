@@ -27,6 +27,24 @@ static void fillCapsule(uint8_t* buffer, uint16_t startAngleSyncQ6, uint16_t dis
     buffer[1] = static_cast<uint8_t>((0x5 << 4) | ((checksum >> 4) & 0xF));
 }
 
+static void fillUltraCapsule(uint8_t* buffer, uint16_t startAngleSyncQ6, uint32_t combinedX3) {
+    std::memset(buffer, 0, rplidar::ULTRA_CAPSULE_SIZE);
+    buffer[2] = static_cast<uint8_t>(startAngleSyncQ6 & 0xFF);
+    buffer[3] = static_cast<uint8_t>(startAngleSyncQ6 >> 8);
+    for (int i = 0; i < 32; i++) {
+        buffer[4 + i * 4] = static_cast<uint8_t>(combinedX3 & 0xFF);
+        buffer[5 + i * 4] = static_cast<uint8_t>((combinedX3 >> 8) & 0xFF);
+        buffer[6 + i * 4] = static_cast<uint8_t>((combinedX3 >> 16) & 0xFF);
+        buffer[7 + i * 4] = static_cast<uint8_t>((combinedX3 >> 24) & 0xFF);
+    }
+
+    uint8_t checksum = 0;
+    for (size_t i = 2; i < rplidar::ULTRA_CAPSULE_SIZE; i++)
+        checksum ^= buffer[i];
+    buffer[0] = static_cast<uint8_t>((0xA << 4) | (checksum & 0xF));
+    buffer[1] = static_cast<uint8_t>((0x5 << 4) | ((checksum >> 4) & 0xF));
+}
+
 bool test_rpLidarProtocol() {
     bool ok = true;
 
@@ -102,6 +120,37 @@ bool test_rpLidarProtocol() {
         ok &= check(rplidar::decodeCapsulePayload(state, capsule, sizeof(capsule), nodes, nodeCount, 64, newScan), "new scan capsule");
         ok &= check(newScan, "new scan flag");
         ok &= check(nodeCount == 0, "new scan capsule emits nothing");
+    }
+
+    // Ultra capsule decode: 96 samples per packet, interpolated from the previous capsule.
+    {
+        rplidar::rpUltraCapsuleState_t state;
+        rplidar::rpNode_t nodes[96];
+        int nodeCount = 0;
+        bool newScan = false;
+
+        uint8_t capsule[rplidar::ULTRA_CAPSULE_SIZE];
+        fillUltraCapsule(capsule, 0x0000, 100);
+        ok &= check(rplidar::decodeUltraCapsulePayload(state, capsule, sizeof(capsule), nodes, nodeCount, 96, newScan), "first ultra capsule");
+        ok &= check(nodeCount == 0, "first ultra capsule emits nothing");
+        ok &= check(!newScan, "first ultra capsule not a new scan");
+
+        fillUltraCapsule(capsule, 0x0040, 100);
+        ok &= check(rplidar::decodeUltraCapsulePayload(state, capsule, sizeof(capsule), nodes, nodeCount, 96, newScan), "second ultra capsule");
+        ok &= check(nodeCount == 96, "second ultra capsule emits 96 nodes");
+        ok &= check(nodes[0].distMmQ2 == 400, "ultra capsule major distance");
+        ok &= check(nodes[95].distMmQ2 == 400, "ultra capsule last distance");
+        ok &= check(nodes[0].quality != 0, "ultra capsule quality");
+
+        fillUltraCapsule(capsule, 0x8040, 100);
+        ok &= check(rplidar::decodeUltraCapsulePayload(state, capsule, sizeof(capsule), nodes, nodeCount, 96, newScan), "ultra new scan capsule");
+        ok &= check(newScan, "ultra new scan flag");
+        ok &= check(nodeCount == 0, "ultra new scan capsule emits nothing");
+
+        fillUltraCapsule(capsule, 0x0080, 100);
+        capsule[10] ^= 0xFF;
+        ok &= check(!rplidar::decodeUltraCapsulePayload(state, capsule, sizeof(capsule), nodes, nodeCount, 96, newScan), "reject bad ultra checksum");
+        ok &= check(!state.hasPrevious, "ultra state reset after bad checksum");
     }
 
     // ascendScan sorts by angle and rejects an all-invalid scan.

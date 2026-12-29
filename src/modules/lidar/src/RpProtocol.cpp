@@ -158,6 +158,136 @@ bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t s
     return true;
 }
 
+static uint32_t varBitScaleDecode(uint32_t scaled, uint32_t& scaleLevel) {
+    static const uint32_t kScaledBase[] = {3328, 1792, 1280, 512, 0};
+    static const uint32_t kScaledLevel[] = {4, 3, 2, 1, 0};
+    static const uint32_t kTargetBase[] = {1u << 14, 1u << 12, 1u << 11, 1u << 9, 0};
+
+    for (int i = 0; i < 5; i++) {
+        int remain = static_cast<int>(scaled) - static_cast<int>(kScaledBase[i]);
+        if (remain >= 0) {
+            scaleLevel = kScaledLevel[i];
+            return kTargetBase[i] + (static_cast<uint32_t>(remain) << scaleLevel);
+        }
+    }
+    return 0;
+}
+
+bool decodeUltraCapsulePayload(rpUltraCapsuleState_t& state, const uint8_t* data, size_t size,
+                               rpNode_t* nodes, int& count, int maxCount, bool& newScan) {
+    count = 0;
+    newScan = false;
+    if (size < sizeof(state.previous)) return false;
+
+    if ((data[0] >> 4) != CAPSULE_SYNC_1 || (data[1] >> 4) != CAPSULE_SYNC_2) {
+        state.hasPrevious = false;
+        return false;
+    }
+
+    uint8_t receivedChecksum = static_cast<uint8_t>((data[0] & 0xF) | ((data[1] & 0xF) << 4));
+    uint8_t checksum = 0;
+    for (size_t i = 2; i < sizeof(state.previous); i++)
+        checksum ^= data[i];
+    if (checksum != receivedChecksum) {
+        state.hasPrevious = false;
+        return false;
+    }
+
+    uint16_t currentStartAngleSyncQ6 = readU16LE(data + 2);
+    newScan = (currentStartAngleSyncQ6 & CAPSULE_SYNCBIT) != 0;
+    if (newScan) state.hasPrevious = false;
+
+    if (state.hasPrevious) {
+        uint16_t previousStartAngleSyncQ6 = readU16LE(state.previous + 2);
+        int currentStartAngleQ8 = (currentStartAngleSyncQ6 & 0x7FFF) << 2;
+        int prevStartAngleQ8 = (previousStartAngleSyncQ6 & 0x7FFF) << 2;
+
+        int diffAngleQ8 = currentStartAngleQ8 - prevStartAngleQ8;
+        if (prevStartAngleQ8 > currentStartAngleQ8) diffAngleQ8 += (360 << 8);
+
+        int angleIncQ16 = (diffAngleQ8 << 3) / 3;
+        int currentAngleRawQ16 = prevStartAngleQ8 << 8;
+
+        for (int pos = 0; pos < 32; pos++) {
+            uint32_t combinedX3 = readU32LE(state.previous + 4 + pos * 4);
+
+            int distMajor = static_cast<int>(combinedX3 & 0xFFF);
+            int distPredict1 = (static_cast<int>(combinedX3 << 10)) >> 22;
+            int distPredict2 = static_cast<int>(combinedX3) >> 22;
+            int distMajor2;
+
+            uint32_t scaleLevel1 = 0;
+            uint32_t scaleLevel2 = 0;
+
+            if (pos == 31)
+                distMajor2 = static_cast<int>(readU32LE(data + 4) & 0xFFF);
+            else
+                distMajor2 = static_cast<int>(readU32LE(state.previous + 4 + (pos + 1) * 4) & 0xFFF);
+
+            distMajor = static_cast<int>(varBitScaleDecode(static_cast<uint32_t>(distMajor), scaleLevel1));
+            distMajor2 = static_cast<int>(varBitScaleDecode(static_cast<uint32_t>(distMajor2), scaleLevel2));
+
+            int distBase1 = distMajor;
+            int distBase2 = distMajor2;
+            if (!distMajor && distMajor2) {
+                distBase1 = distMajor2;
+                scaleLevel1 = scaleLevel2;
+            }
+
+            int distQ2[3];
+            distQ2[0] = distMajor << 2;
+            if (static_cast<uint32_t>(distPredict1) == 0xFFFFFE00 || static_cast<uint32_t>(distPredict1) == 0x1FF) {
+                distQ2[1] = 0;
+            } else {
+                distPredict1 = distPredict1 << scaleLevel1;
+                distQ2[1] = (distPredict1 + distBase1) << 2;
+            }
+
+            if (static_cast<uint32_t>(distPredict2) == 0xFFFFFE00 || static_cast<uint32_t>(distPredict2) == 0x1FF) {
+                distQ2[2] = 0;
+            } else {
+                distPredict2 = distPredict2 << scaleLevel2;
+                distQ2[2] = (distPredict2 + distBase2) << 2;
+            }
+
+            for (int cabin = 0; cabin < 3; cabin++) {
+                int syncBit = (((currentAngleRawQ16 + angleIncQ16) % (360 << 16)) < angleIncQ16) ? 1 : 0;
+
+                int offsetAngleMeanQ16 = static_cast<int>(7.5 * 3.1415926535 * (1 << 16) / 180.0);
+                if (distQ2[cabin] >= (50 * 4)) {
+                    const int k1 = 98361;
+                    const int k2 = static_cast<int>(k1 / distQ2[cabin]);
+                    offsetAngleMeanQ16 = static_cast<int>(8 * 3.1415926535 * (1 << 16) / 180) -
+                                         (k2 << 6) - (k2 * k2 * k2) / 98304;
+                }
+
+                int angleQ6 = (currentAngleRawQ16 -
+                               static_cast<int>(offsetAngleMeanQ16 * 180 / 3.14159265)) >>
+                              10;
+                currentAngleRawQ16 += angleIncQ16;
+
+                if (angleQ6 < 0) angleQ6 += (360 << 6);
+                if (angleQ6 >= (360 << 6)) angleQ6 -= (360 << 6);
+
+                rpNode_t node;
+                node.flag = static_cast<uint8_t>(syncBit | ((!syncBit) << 1));
+                node.quality = static_cast<uint8_t>(distQ2[cabin] ? (0x2F << QUALITY_SHIFT) : 0);
+                node.angleZQ14 = static_cast<uint16_t>((angleQ6 << 8) / 90);
+                node.distMmQ2 = static_cast<uint32_t>(distQ2[cabin]);
+
+                if (count < maxCount) {
+                    nodes[count] = node;
+                    count++;
+                }
+            }
+        }
+    }
+
+    std::memcpy(state.previous, data, sizeof(state.previous));
+    state.hasPrevious = true;
+    return true;
+}
+
 static float nodeAngle(const rpNode_t& node) {
     return node.angleZQ14 * 90.f / 16384.f;
 }

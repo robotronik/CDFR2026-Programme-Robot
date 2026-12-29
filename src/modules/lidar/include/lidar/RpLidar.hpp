@@ -57,6 +57,7 @@ class RpLidar {
         uint8_t answerType = 0;
         size_t scanPayloadLength = 0;
         rplidar::rpCapsuleState_t capsuleState;
+        rplidar::rpUltraCapsuleState_t ultraCapsuleState;
 
         rplidar::rpNode_t currentScan[rplidar::MAX_SCAN_NODES];
         int currentCount = 0;

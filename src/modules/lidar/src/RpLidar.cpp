@@ -23,7 +23,7 @@ constexpr int LIDAR_BAUDRATE = 256000;
 constexpr int DEFAULT_TIMEOUT_MS = 1000;
 constexpr int STOP_DELAY_US = 100 * 1000;
 constexpr size_t REQUEST_BUFFER_SIZE = 32;
-constexpr int CAPSULE_NODE_BUFFER_SIZE = 64;
+constexpr int CAPSULE_NODE_BUFFER_SIZE = 96;
 
 int remainingMs(unsigned long deadline) {
     unsigned long now = _millis();
@@ -366,7 +366,7 @@ bool RpLidar::startScan() {
     size_t payloadSize = 0;
     if (ansType == rplidar::ANS_TYPE_MEASUREMENT) {
         command = rplidar::CMD_SCAN;
-    } else if (ansType == rplidar::ANS_TYPE_CAPSULED) {
+    } else if (ansType == rplidar::ANS_TYPE_CAPSULED || ansType == rplidar::ANS_TYPE_CAPSULED_ULTRA) {
         command = rplidar::CMD_EXPRESS_SCAN;
         payload[0] = static_cast<uint8_t>(typicalMode);
         payload[1] = 0;
@@ -394,7 +394,12 @@ bool RpLidar::startScan() {
         LOG_ERROR("Unexpected lidar scan response type ", static_cast<int>(header.type));
         return false;
     }
-    if (header.length != (ansType == rplidar::ANS_TYPE_MEASUREMENT ? 5u : 84u)) {
+    size_t expectedLength = rplidar::ULTRA_CAPSULE_SIZE;
+    if (ansType == rplidar::ANS_TYPE_MEASUREMENT)
+        expectedLength = rplidar::NORMAL_NODE_SIZE;
+    else if (ansType == rplidar::ANS_TYPE_CAPSULED)
+        expectedLength = rplidar::CAPSULE_SIZE;
+    if (header.length != expectedLength) {
         LOG_ERROR("Invalid lidar scan payload length ", static_cast<int>(header.length));
         return false;
     }
@@ -420,6 +425,7 @@ void RpLidar::resetScanState() {
     readyCount = 0;
     hasReadyScan = false;
     capsuleState = rplidar::rpCapsuleState_t{};
+    ultraCapsuleState = rplidar::rpUltraCapsuleState_t{};
 }
 
 void RpLidar::feedNode(const rplidar::rpNode_t& node) {
@@ -456,6 +462,17 @@ bool RpLidar::processScanPayload(const uint8_t* data, size_t length) {
         int nodeCount = 0;
         bool newScan = false;
         if (!rplidar::decodeCapsulePayload(capsuleState, data, length, nodes, nodeCount, CAPSULE_NODE_BUFFER_SIZE, newScan)) return false;
+        if (newScan) currentCount = 0;
+        for (int i = 0; i < nodeCount; i++)
+            feedNode(nodes[i]);
+        return true;
+    }
+
+    if (answerType == rplidar::ANS_TYPE_CAPSULED_ULTRA) {
+        rplidar::rpNode_t nodes[CAPSULE_NODE_BUFFER_SIZE];
+        int nodeCount = 0;
+        bool newScan = false;
+        if (!rplidar::decodeUltraCapsulePayload(ultraCapsuleState, data, length, nodes, nodeCount, CAPSULE_NODE_BUFFER_SIZE, newScan)) return false;
         if (newScan) currentCount = 0;
         for (int i = 0; i < nodeCount; i++)
             feedNode(nodes[i]);

@@ -25,6 +25,11 @@ constexpr uint8_t ANS_TYPE_DEVHEALTH = 0x06;
 constexpr uint8_t ANS_TYPE_GET_LIDAR_CONF = 0x20;
 constexpr uint8_t ANS_TYPE_MEASUREMENT = 0x81;
 constexpr uint8_t ANS_TYPE_CAPSULED = 0x82;
+constexpr uint8_t ANS_TYPE_CAPSULED_ULTRA = 0x84;
+
+constexpr size_t NORMAL_NODE_SIZE = 5;
+constexpr size_t CAPSULE_SIZE = 84;
+constexpr size_t ULTRA_CAPSULE_SIZE = 132;
 
 constexpr uint32_t CONF_SCAN_MODE_ANS_TYPE = 0x75;
 constexpr uint32_t CONF_SCAN_MODE_TYPICAL = 0x7C;
@@ -71,7 +76,12 @@ struct rpResponseHeader_t {
 // decoder keeps the last payload between calls.
 struct rpCapsuleState_t {
         bool hasPrevious = false;
-        uint8_t previous[84] = {};
+        uint8_t previous[CAPSULE_SIZE] = {};
+};
+
+struct rpUltraCapsuleState_t {
+        bool hasPrevious = false;
+        uint8_t previous[ULTRA_CAPSULE_SIZE] = {};
 };
 
 uint16_t readU16LE(const uint8_t* data);
@@ -84,6 +94,8 @@ bool parseResponseHeader(const uint8_t* data, size_t size, rpResponseHeader_t& h
 bool decodeNormalNode(const uint8_t* data, size_t size, rpNode_t& node);
 bool decodeCapsulePayload(rpCapsuleState_t& state, const uint8_t* data, size_t size,
                           rpNode_t* nodes, int& count, int maxCount, bool& newScan);
+bool decodeUltraCapsulePayload(rpUltraCapsuleState_t& state, const uint8_t* data, size_t size,
+                               rpNode_t* nodes, int& count, int maxCount, bool& newScan);
 
 // Sorts nodes by angle and fills the gaps of invalid samples, matching the
 // SDK's ascendScanData so downstream analysis sees an ordered scan.
