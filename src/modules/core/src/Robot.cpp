@@ -74,9 +74,7 @@ Robot::Robot()
     tower.disabled = true;
 }
 
-Robot::~Robot() {
-    sensor.lidar.Stop();
-}
+Robot::~Robot() = default;
 
 void Robot::gripperHeld(bool held[GRIPPER_COUNT]) const {
     held[0] = gate.hasAnyStone();

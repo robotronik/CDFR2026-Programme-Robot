@@ -88,8 +88,8 @@ void Lidar::poll() {
     position_t opponent = {0.0, 0.0, 0.0};
     bool hasOpponent = position_opponentV2(data, count, position, opponent);
 
-    // Ignore samples taken while turning fast unless the opponent is close to
-    // the last accepted position. The velocity will also drive motion
+    // Ignore samples taken while turning fast unless the robot is close to the
+    // last accepted opponent position. The velocity will also drive motion
     // compensation in the future.
     const bool isDataValid = hasOpponent &&
                              ((fabs(velocity.a) <= MAX_ANGULAR_VELOCITY_DEG) ||

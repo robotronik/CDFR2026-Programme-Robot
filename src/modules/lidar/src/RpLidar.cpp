@@ -186,16 +186,13 @@ bool RpLidar::fillRx(int timeoutMs) {
         return false;
     }
 
-    uint8_t buffer[READ_CHUNK_SIZE];
     bool gotData = false;
     for (;;) {
-        size_t freeSpace = static_cast<size_t>(RP_RX_BUFFER_SIZE) - rxCount;
+        size_t freeSpace = sizeof(rx) - rxCount;
         if (freeSpace == 0) break;
-        size_t maxRead = freeSpace < sizeof(buffer) ? freeSpace : sizeof(buffer);
 
-        ssize_t count = ::read(fd, buffer, maxRead);
+        ssize_t count = ::read(fd, rx + rxCount, freeSpace);
         if (count > 0) {
-            std::memcpy(rx + rxCount, buffer, static_cast<size_t>(count));
             rxCount += static_cast<size_t>(count);
             gotData = true;
             continue;
@@ -355,28 +352,22 @@ bool RpLidar::getLidarConf(uint32_t type, const uint8_t* extra, size_t extraSize
 }
 
 bool RpLidar::queryU8(uint32_t type, const uint8_t* extra, size_t extraSize, uint8_t& value) {
-    uint8_t raw[RP_RESPONSE_BUFFER_SIZE];
-    size_t rawSize = 0;
-    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), rawSize)) return false;
-    if (rawSize < 1) return false;
-    value = raw[0];
-    return true;
+    size_t size = 0;
+    return getLidarConf(type, extra, extraSize, &value, 1, size) && size == 1;
 }
 
 bool RpLidar::queryU16(uint32_t type, const uint8_t* extra, size_t extraSize, uint16_t& value) {
-    uint8_t raw[RP_RESPONSE_BUFFER_SIZE];
-    size_t rawSize = 0;
-    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), rawSize)) return false;
-    if (rawSize < 2) return false;
+    uint8_t raw[2] = {};
+    size_t size = 0;
+    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), size) || size < sizeof(raw)) return false;
     value = rplidar::readU16LE(raw);
     return true;
 }
 
 bool RpLidar::queryU32(uint32_t type, const uint8_t* extra, size_t extraSize, uint32_t& value) {
-    uint8_t raw[RP_RESPONSE_BUFFER_SIZE];
-    size_t rawSize = 0;
-    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), rawSize)) return false;
-    if (rawSize < 4) return false;
+    uint8_t raw[4] = {};
+    size_t size = 0;
+    if (!getLidarConf(type, extra, extraSize, raw, sizeof(raw), size) || size < sizeof(raw)) return false;
     value = rplidar::readU32LE(raw);
     return true;
 }
@@ -484,7 +475,7 @@ bool RpLidar::startScan() {
         LOG_ERROR("Unexpected lidar scan response type ", static_cast<int>(header.type));
         return false;
     }
-    if (header.length == 0 || header.length > 1024) {
+    if (header.length != (ansType == rplidar::ANS_TYPE_MEASUREMENT ? 5u : 84u)) {
         LOG_ERROR("Invalid lidar scan payload length ", static_cast<int>(header.length));
         return false;
     }

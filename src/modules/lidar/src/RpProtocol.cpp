@@ -163,7 +163,7 @@ static float nodeAngle(const rpNode_t& node) {
 }
 
 static void setNodeAngle(rpNode_t& node, float angle) {
-    node.angleZQ14 = static_cast<uint16_t>(angle * 16384.f / 90.f);
+    node.angleZQ14 = static_cast<uint16_t>(static_cast<uint32_t>(angle * 16384.f / 90.f));
 }
 
 static int compareNodeAngle(const void* left, const void* right) {

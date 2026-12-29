@@ -15,7 +15,7 @@ The program that controls the Robotronik robot for the CDFR (Coupe de France de 
 1. Clone the main CDFR repository:
 
    ```bash
-   git clone git@github.com:robotronik/CDFR.git
+   git clone git@github.com:robotronik/CDFR.git --recursive
    ```
 
 2. Go to the project directory:
