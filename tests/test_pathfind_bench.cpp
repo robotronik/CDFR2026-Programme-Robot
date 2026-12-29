@@ -35,8 +35,8 @@ int heldCount(const Robot& robot) {
     return n;
 }
 
-// Match start, wall faces wired: TakeStone fills the faces it can, the builds empty them, twice, then home. The gate
-// and tower faces stay off: their arm (rotate()) waits for servos the emulated Arduino always reports at 0 deg.
+// Match start, wall faces wired: the front pair fills and the builds empty it, twice, then the last wall, then home.
+// The gate and tower faces stay off: their arm (rotate()) waits for servos the emulated Arduino always reports at 0 deg.
 // The robot follows the navigation's set point tick by tick. Timed: the decision compute (every available() in
 // bestAction(), the Held-Karp included), the planner (each run() call: the navigation plans inside), and the
 // decision as a whole, from bestAction() to the first drive order.
@@ -113,9 +113,8 @@ bool takeBuildMatch() {
         }
         if (action->name == "TakeStone" && ret == ReturnFSM::Done) {
             LOG_INFO("  take ", takes, " holds ", heldCount(robot), " stacks");
-            // shortcut: one stack per take is enough here: with a stone on one face of a pair, Pathfind tests the goal on
-            // the convex hull, which covers the twin's stone, so walls alone never fill two faces; ask for 2 once the
-            // goal check uses the footprint parts (or the gate and tower can run in emulation).
+            // One stack per take is enough here: the two front faces fill a take, and the five team wall zones take
+            // two full rounds and a one-stack round.
             if (heldCount(robot) < 1) {
                 LOG_ERROR("Take/build bench: take ", takes, " filled ", heldCount(robot), " face(s)");
                 ok = false;
@@ -128,7 +127,7 @@ bool takeBuildMatch() {
     LOG_INFO("  ", ticks, " ticks; decision compute (bestAction) worst ", worstChooseMs, " ms, budget ",
              kTickBudgetMs, " ms; worst run() tick, planner included, ", worstTickMs,
              " ms; worst decision to the first drive order ", worstDecisionMs, " ms");
-    if (takes != 2 || errors != 0 || heldCount(robot) != 0) {
+    if (takes != 3 || errors != 0 || heldCount(robot) != 0) {
         LOG_ERROR("Take/build bench: ", takes, " takes, ", errors, " errors, ", heldCount(robot),
                   " stacks left at the end");
         ok = false;
@@ -145,7 +144,9 @@ bool takeBuildMatch() {
         LOG_ERROR("Take/build bench: the decision compute is over ", kTickBudgetMs, " ms in one tick");
         ok = false;
     }
-    // Last 10 s: home wins.
+    // Last 10 s: home wins. Open the centre wall so the robot can still get back inside.
+    robot.table.wallZone[2].stones.clear();
+    robot.pathfind.updateWorld();
     robot.table.startTime = _millis() - 91000;
     VirtualAction* last = strategy->bestAction();
     if (last == nullptr || last->name != "NavHome") {

@@ -13,10 +13,9 @@ drive_interface::~drive_interface(){
         close(i2cFile);
 }
 
-bool drive_interface_init() {
-#ifndef __CROSS_COMPILE_ARM__
-    return true; // Emulated drive
-#else
+bool drive_interface_init(bool emulate) {
+    if (emulate)
+        return true; // Emulated drive
     if (i2cFile != -1)
         return true;
     i2cFile = I2COpenSlave(DRIVE_I2C_ADRESS);
@@ -25,7 +24,6 @@ bool drive_interface_init() {
         return false;
     }
     return true;
-#endif
 }
 
 uint8_t drive_interface::get_version()

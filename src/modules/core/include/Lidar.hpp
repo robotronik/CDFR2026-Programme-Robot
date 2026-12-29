@@ -1,6 +1,5 @@
 #pragma once
 
-#include <unistd.h>
 #include "defs/constante.h"
 #include "defs/structs.hpp"
 #include "lidar/LidarDriver.hpp"
@@ -39,7 +38,3 @@ class Lidar {
         Robot& robot;
         position_t lastOpponent = OPPONENT_POS_UNKNOWN;
 };
-
-static inline void delay(unsigned int ms) {
-    usleep(ms * 1000);
-}

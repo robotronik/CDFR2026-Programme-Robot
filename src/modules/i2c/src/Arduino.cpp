@@ -5,12 +5,12 @@
 
 #define ARDUINO_SLAVE_ADDRESS 100
 
-bool Arduino::init() {
+bool Arduino::init(bool emulate) {
     // Check if the device has the same protocol version
-#ifndef __CROSS_COMPILE_ARM__
-    i2cFile = -1;
-    return true; // Emulated Arduino
-#else
+    if (emulate) {
+        i2cFile = -1;
+        return true; // Emulated Arduino
+    }
     i2cFile = I2COpenSlave(ARDUINO_SLAVE_ADDRESS);
     if (i2cFile == -1) {
         LOG_ERROR("Failed to open the Arduino I2C device");
@@ -28,7 +28,6 @@ bool Arduino::init() {
     }
     LOG_GREEN_INFO("Protocol version ", version, " is compatible");
     return true;
-#endif
 }
 
 void Arduino::setServoPower(bool power) {

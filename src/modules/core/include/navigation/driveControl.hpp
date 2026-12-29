@@ -9,7 +9,7 @@ class DriveControl : private drive_interface {
 
         // Checks the drive protocol version and resets the state. Returns false
         // on failure.
-        bool init();
+        bool init(bool emulate = false);
 
         // Read only
         position_t target{};
