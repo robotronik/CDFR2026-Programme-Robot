@@ -196,7 +196,10 @@ int Pathfind::plan(position_t start, position_t goal, position_t path[], double&
     // clearance (the robot has to touch it), so mark it for the planner. Only
     // stones qualify, so a wall or corner near the goal is never exempted.
     input_.contact_obstacle = -1;
-    double best = 300.0; // mm: farther than this is not the target stone
+    // A take pose stands off from the stone by the gripper offset plus the approach
+    // standoff (up to ~455 mm for the rear wall faces), so the goal can be much
+    // farther from the stone centre than the contact itself.
+    double best = 500.0; // mm: farther than this is not the target stone
     for (int i = 0; i < input_.obstacle_count; ++i) {
         if (obstacleType_[i] != ObstacleType::QuarryStone &&
             obstacleType_[i] != ObstacleType::LooseStone)

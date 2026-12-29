@@ -204,6 +204,25 @@ bool ActuatorFace::dropAllStonesAndWait() {
     return true;
 }
 
+// Release a single carried stone and wait for the air circuit to settle. The
+// other stones stay on the face, so its count only drops by one.
+bool ActuatorFace::dropOneStoneAndWait(int index) {
+    if (index < 0 || index >= 3) {
+        LOG_INFO("Invalid stone index: ", index);
+        return false;
+    }
+    if (dropAllStep == 0) {
+        dropStone(index);
+        dropAllStartTime = _millis();
+        dropAllStep = 1;
+        return false;
+    }
+    if (_millis() - dropAllStartTime < RELEASE_WAIT_MS) return false;
+    disableElectro(index);
+    dropAllStep = 0;
+    return true;
+}
+
 // θ2 (deg, 0 = arm pointing down) for a tilt θ1 (deg, 0 flat .. 90 up); NaN if out of reach
 static double armAngle(double theta1) {
     constexpr double L1 = 320 + 20, L4 = 52, L5 = 76, L6 = 42.75, L8 = 220, d = 86.75, L3 = 212.6, L7 = 56;
@@ -238,9 +257,54 @@ bool ActuatorFace::rotate(int position) {
     if (!rotationDone || !armDone) return false;
 
     // Finish at the target, otherwise advance one step toward it.
-    if (atTarget) return true;
+    if (atTarget) {
+        if (position == 1)
+            shapeCarriedStones();
+        return true;
+    }
     rotateSequenceStep += position == 1 ? 1 : -1;
     return false;
+}
+
+static position_t faceTangent(const position_t& face) {
+    const double rad = face.a * DEG_TO_RAD;
+    return position_t{-sin(rad), cos(rad), 0.0};
+}
+
+void Tower::shapeCarriedStones() {
+    // A tower load carries three separate pillars (one per tower zone): lay them
+    // out side by side, standing on their edge.
+    const position_t tangent = faceTangent(offset);
+    int count = 0;
+    for (int i = 0; i < 3; ++i)
+        if (stones[i].carrying) ++count;
+    int index = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (!stones[i].carrying) continue;
+        const double along = (index - (count - 1) * 0.5) * STONE_WIDTH;
+        stones[i].vertical = true;
+        stones[i].heightLevel = 0;
+        stoneOffsets[i] = position_t{tangent.x * along, tangent.y * along, 0.0};
+        ++index;
+    }
+}
+
+void Gate::shapeCarriedStones() {
+    // Door load: two vertical pillars side by side, lintel on top at level 3.
+    const position_t tangent = faceTangent(offset);
+    for (int i = 0; i < 3; ++i) {
+        if (!stones[i].carrying) continue;
+        if (i < 2) {
+            const double along = (i == 0 ? -0.5 : 0.5) * STONE_WIDTH;
+            stones[i].vertical = true;
+            stones[i].heightLevel = 0;
+            stoneOffsets[i] = position_t{tangent.x * along, tangent.y * along, 0.0};
+        } else {
+            stones[i].vertical = false;
+            stones[i].heightLevel = 3;
+            stoneOffsets[i] = position_t{0.0, 0.0, 0.0};
+        }
+    }
 }
 
 // ------------------------------------------------------
@@ -257,9 +321,9 @@ bool gripperAvailable(int face, const bool held[GRIPPER_COUNT]) {
     if (face < 0 || face >= GRIPPER_COUNT) return false;
     if (held[face]) return false;
     // Back walls need the gate on the same side loaded first: wall3 (4) needs
-    // the tower (1), wall4 (5) needs the gate (0). y is left-positive.
-    constexpr int kGateLeft = 0;   // gate
-    constexpr int kGateRight = 1;  // tower
+    // the gate (0), wall4 (5) needs the tower (1). y is left-positive.
+    constexpr int kGateRight = 0;  // gate
+    constexpr int kGateLeft = 1;   // tower
     constexpr int kBackRight = 4;  // wall3
     constexpr int kBackLeft = 5;   // wall4
     if (face == kBackRight && !held[kGateRight]) return false;

@@ -196,7 +196,12 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
                    const std::vector<Polygon>& raw, bool hasTargetStone,
                    const Polygon& targetStone, double start_heading, double goal_heading,
                    bool carrying, std::vector<Vec>& out_pts, std::vector<double>& out_headings) {
-    if (poly.size() < 2) return false;
+    if (poly.size() < 2) {
+        if (poly.empty()) return false;
+        out_pts = poly;
+        out_headings = {goal_heading};
+        return true;
+    }
 
     constexpr double kStepDeg = 15.0;   // heading candidates
     constexpr double kSampleMm = 60.0;  // arc-length sample spacing
@@ -247,11 +252,13 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
         (footprint.radius + REQUIRED_CLEARANCE) * (footprint.radius + REQUIRED_CLEARANCE);
     std::vector<const Polygon*> near;
     near.reserve(raw.size());
-    for (int i = 1; i < N; ++i) {
+    for (int i = 0; i < N; ++i) {
         near.clear();
         for (const Polygon& ob : raw)
             if (aabb_gap_sq(ob, out_pts[i]) < reach2) near.push_back(&ob);
-        const double required = REQUIRED_CLEARANCE;
+        // The robot may already be parked close to something at the start; only
+        // collision-free is required there (it can rotate before driving off).
+        const double required = i == 0 ? 0.0 : REQUIRED_CLEARANCE;
         int good = 0;
         for (int k = 0; k < K; ++k) {
             PlacedFootprint pose(footprint, hdg[k], out_pts[i]);
@@ -269,6 +276,12 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
                 // may pass through it: chassis *and* carried stones stay
                 // contact-free of it.
                 if (hasTargetStone && sameShape(ob, targetStone)) {
+                    // The stone being taken imposes no driving clearance, but
+                    // neither the chassis nor a carried stone may overlap it.
+                    if (!poseFits(fast, parts, ob, 0.0)) {
+                        fits = false;
+                        break;
+                    }
                     continue;
                 }
                 // The chassis keeps the driving clearance
@@ -284,6 +297,7 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
         tight[i] = 1.0 - double(good) / double(K);
         if (good == 0) return false; // no heading fits here at all: not drivable
     }
+    const double tight0 = tight[0];
     tight[0] = N > 1 ? tight[1] : 0.0;
 
     // Pivoting happens at a sample, so every heading the pivot sweeps through has
@@ -310,6 +324,15 @@ bool plan_headings(const std::vector<Vec>& poly, const Footprint& footprint,
     const double ref = goal_heading;
     const double freeTurn = rate * step; // degrees a step may spend at no surcharge
     dp[0][startIdx] = 0.0;
+    // Allow pivoting on the spot at the start before driving off: on a short
+    // path the first sample may already be too tight to turn at.
+    for (int k = 0; k < K; ++k) {
+        if (k == startIdx || !feas[0][k]) continue;
+        const int steps = int(std::lround(wrap180(hdg[k] - hdg[startIdx]) / kStepDeg));
+        if (pivotBlocked(0, startIdx, steps)) continue;
+        const double turn = std::fabs(wrap180(hdg[k] - hdg[startIdx]));
+        dp[0][k] = kSpinW * turn * (1.0 + kTightW * tight0);
+    }
     for (int i = 1; i < N; ++i) {
         const double segTight = std::max(tight[i - 1], tight[i]);
         for (int k = 0; k < K; ++k) {

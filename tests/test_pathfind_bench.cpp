@@ -15,14 +15,146 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <string>
 #include <vector>
 
+#include "Robot.hpp"
 #include "navigation/convexPathfind.hpp"
 #include "utils/logger.hpp"
+#include "utils/utils.h"
 
 using namespace planner;
 
 namespace {
+
+int heldCount(const Robot& robot) {
+    bool held[GRIPPER_COUNT];
+    robot.gripperHeld(held);
+    int n = 0;
+    for (bool h : held) n += h;
+    return n;
+}
+
+// Match start, wall faces wired: the front pair fills and the builds empty it, twice, then the last wall, then home.
+// The gate and tower faces stay off: their arm (rotate()) waits for servos the emulated Arduino always reports at 0 deg.
+// The robot follows the navigation's set point tick by tick. Timed: the decision compute (every available() in
+// bestAction(), the Held-Karp included), the planner (each run() call: the navigation plans inside), and the
+// decision as a whole, from bestAction() to the first drive order.
+bool takeBuildMatch() {
+    constexpr double kDecisionBudgetMs = 1000.0;
+    constexpr double kTickBudgetMs = LOOP_TIME_MS / 2.0; // half the 20 ms loop, the rest is sensors and drive
+    using Clock = std::chrono::steady_clock;
+    auto msSince = [](Clock::time_point t) { return std::chrono::duration<double, std::milli>(Clock::now() - t).count(); };
+
+    Robot robot;
+    robot.colorTeam = TeamColor::Blue;
+    robot.wall1.disabled = robot.wall2.disabled = robot.wall3.disabled = robot.wall4.disabled = false;
+    robot.gate.disabled = robot.tower.disabled = true;
+    robot.drive.enable();
+    robot.drive.setCoordinates(START_POSITION);
+    robot.table.reset();
+    robot.table.startTime = _millis(); // home only comes in the last 10 s
+    robot.actions.Reset();
+    VirtualStrategy* strategy = robot.actions.currentStrategy();
+
+    bool ok = true;
+    std::string sequence;
+    int takes = 0, errors = 0, ticks = 0;
+    double worstChooseMs = 0.0, worstDecisionMs = 0.0, worstTickMs = 0.0;
+    VirtualAction* action = nullptr;
+    bool deciding = false;
+    int decisionTicks = 0;
+    double decisionMs = 0.0;
+    const auto benchStart = Clock::now();
+    // Real time, not ticks: a drop waits RELEASE_WAIT_MS of wall clock while the ticks cost nothing.
+    for (; msSince(benchStart) < 60000.0 && errors < 3; ticks++) {
+        robot.pathfind.updateWorld();
+        if (action == nullptr) {
+            const auto t0 = Clock::now();
+            action = strategy->bestAction();
+            const double ms = msSince(t0);
+            worstChooseMs = std::max(worstChooseMs, ms);
+            if (action == nullptr) break;
+            sequence += action->name + " ";
+            if (action->name == "TakeStone" && ++takes > 1 && heldCount(robot) != 0) {
+                LOG_ERROR("Take/build bench: take ", takes, " starts with stones still carried");
+                ok = false;
+            }
+            deciding = true;
+            decisionTicks = 0;
+            decisionMs = ms;
+        }
+        const auto t0 = Clock::now();
+        const ReturnFSM ret = action->run();
+        const double ms = msSince(t0);
+        worstTickMs = std::max(worstTickMs, ms);
+        const position_t& p = robot.drive.position;
+        const position_t& t = robot.drive.target;
+        if (deciding) {
+            decisionMs += ms;
+            ++decisionTicks;
+            if (t.x != p.x || t.y != p.y || t.a != p.a || ret != ReturnFSM::Working) {
+                // Real time: a loop period per tick spent deciding, or the compute when it is longer.
+                const double total = std::max(decisionMs, (decisionTicks - 1) * double(LOOP_TIME_MS) + ms);
+                LOG_INFO("  ", action->name.c_str(), " decision ", total, " ms over ", decisionTicks, " ticks");
+                worstDecisionMs = std::max(worstDecisionMs, total);
+                deciding = false;
+            }
+        }
+        // The drive closes 90 % of the gap per tick, never exactly on the goal (the planner refuses a start sitting
+        // exactly on its goal, which a real robot never does).
+        robot.drive.position.x += 0.9 * (t.x - p.x);
+        robot.drive.position.y += 0.9 * (t.y - p.y);
+        robot.drive.position.a += 0.9 * normalize_angle(t.a - p.a);
+        if (ret == ReturnFSM::Working) continue;
+        if (ret == ReturnFSM::Error) {
+            sequence += "(error) ";
+            ++errors;
+        }
+        if (action->name == "TakeStone" && ret == ReturnFSM::Done) {
+            LOG_INFO("  take ", takes, " holds ", heldCount(robot), " stacks");
+            // One stack per take is enough here: the two front faces fill a take, and the five team wall zones take
+            // two full rounds and a one-stack round.
+            if (heldCount(robot) < 1) {
+                LOG_ERROR("Take/build bench: take ", takes, " filled ", heldCount(robot), " face(s)");
+                ok = false;
+            }
+        }
+        action = nullptr;
+    }
+
+    LOG_INFO("Take/build bench - sequence: ", sequence.c_str());
+    LOG_INFO("  ", ticks, " ticks; decision compute (bestAction) worst ", worstChooseMs, " ms, budget ",
+             kTickBudgetMs, " ms; worst run() tick, planner included, ", worstTickMs,
+             " ms; worst decision to the first drive order ", worstDecisionMs, " ms");
+    if (takes != 3 || errors != 0 || heldCount(robot) != 0) {
+        LOG_ERROR("Take/build bench: ", takes, " takes, ", errors, " errors, ", heldCount(robot),
+                  " stacks left at the end");
+        ok = false;
+    }
+    if (action != nullptr) {
+        LOG_ERROR("Take/build bench: ", action->name.c_str(), " still running after 60 s");
+        ok = false;
+    }
+    if (worstDecisionMs > kDecisionBudgetMs) {
+        LOG_ERROR("Take/build bench: a decision over ", kDecisionBudgetMs, " ms");
+        ok = false;
+    }
+    if (worstChooseMs > kTickBudgetMs) {
+        LOG_ERROR("Take/build bench: the decision compute is over ", kTickBudgetMs, " ms in one tick");
+        ok = false;
+    }
+    // Last 10 s: home wins. Open the centre wall so the robot can still get back inside.
+    robot.table.wallZone[2].stones.clear();
+    robot.pathfind.updateWorld();
+    robot.table.startTime = _millis() - 91000;
+    VirtualAction* last = strategy->bestAction();
+    if (last == nullptr || last->name != "NavHome") {
+        LOG_ERROR("Take/build bench: home is not chosen at the end");
+        ok = false;
+    }
+    return ok;
+}
 
 constexpr int kGoalCap = 20; // goals per scene (matches PATHFIND_MAX_GOALS)
 
@@ -189,5 +321,6 @@ bool test_pathfind_bench() {
         ok = false;
     }
     if (ok) LOG_INFO("Pathfind bench - shared search matches the naive baseline and is faster");
+    ok &= takeBuildMatch();
     return ok;
 }
