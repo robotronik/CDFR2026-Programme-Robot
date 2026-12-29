@@ -5,7 +5,7 @@
 #include "defs/structs.hpp"
 #include "lidar/LidarDriver.hpp"
 
-#define SIZEDATALIDAR 15000
+#define SIZEDATALIDAR LIDAR_MAX_SCAN_POINTS
 
 class Robot;
 
